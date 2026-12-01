@@ -6,8 +6,9 @@ const path = require("node:path");
 const { execFile } = require("node:child_process");
 const { WebContentsView, ipcMain, session } = require("electron");
 const P = require("./plugins.js");
+const S = require("./selos.js");
 
-module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa, mudou }) {
+module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa, mudou, chave = () => null }) {
   const DIR = path.join(CONFIG, "plugins"), ARQ_LOCK = path.join(CONFIG, "plugins.lock.json"), REMOVIDOS = path.join(DIR, ".removidos");
   let lock = { versao: P.LOCK_VERSAO, plugins: {} };
   const instalados = new Map();    // id -> { manifesto, dir, status, css, arquivos(Map), hash }
@@ -16,8 +17,20 @@ module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa,
   let proxRev = 1;
 
   // ------------------------------------------------------------ disco
-  const leLock = () => { try { lock = P.limpaLock(JSON.parse(fs.readFileSync(ARQ_LOCK, "utf8"))); } catch { lock = { versao: P.LOCK_VERSAO, plugins: {} }; } };
-  const salvaLock = () => { fs.mkdirSync(CONFIG, { recursive: true }); fs.writeFileSync(ARQ_LOCK + ".tmp", JSON.stringify(lock, null, 2)); fs.renameSync(ARQ_LOCK + ".tmp", ARQ_LOCK); };   // grava e troca: nunca pela metade
+  // O lock e SELADO com uma chave que fica FORA desta pasta (a pasta de dados do app): o agente de IA escreve aqui e poderia editar um plugin, recalcular o hash e
+  // reescrever o lock. Sem o selo valido, nada do lock e aceito: todos os plugins ficam desligados ate a pessoa revisar de novo.
+  let lockInvalido = false;
+  const leLock = () => {
+    lockInvalido = false;
+    let cru = null; try { cru = JSON.parse(fs.readFileSync(ARQ_LOCK, "utf8")); } catch { lock = { versao: P.LOCK_VERSAO, plugins: {} }; return; }   // sem arquivo: lock vazio e valido
+    lock = P.limpaLock(cru);
+    lockInvalido = !S.confere(chave(), lock, cru && cru.selo);
+  };
+  const salvaLock = () => {
+    const k = chave(); if (!S.chaveOk(k)) throw new Error("sem a chave de selo: nao consigo gravar a aprovacao");
+    fs.mkdirSync(CONFIG, { recursive: true }); fs.writeFileSync(ARQ_LOCK + ".tmp", JSON.stringify({ ...lock, selo: S.sela(k, lock) }, null, 2)); fs.renameSync(ARQ_LOCK + ".tmp", ARQ_LOCK);   // grava e troca: nunca pela metade
+    lockInvalido = false;
+  };
 
   // Lista os arquivos de uma pasta (so regulares; link simbolico, soquete etc. recusam o plugin inteiro). Calcula o hash de cada um.
   function coleta(dir, { pulaGit = false } = {}) {
@@ -54,6 +67,7 @@ module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa,
         const r = P.validaManifesto(JSON.parse(conteudo.get("plugin.json")?.toString("utf8") || "null"));
         if (r.erro || r.manifesto.id !== id) { item.status = "quebrado"; item.erro = r.erro || "o id do manifesto não bate com a pasta"; continue; }
         item.manifesto = r.manifesto;
+        if (lockInvalido) { item.status = "alterado"; item.erro = "o plugins.lock.json foi editado fora do navegador (sem o selo): revise o plugin"; continue; }
         if (item.hash !== l.hash) { item.status = "alterado"; continue; }   // mudou depois da aprovacao: fica DESLIGADO ate a pessoa revisar
         if (r.manifesto.estilo && conteudo.has(r.manifesto.estilo)) item.css = conteudo.get(r.manifesto.estilo).toString("utf8").slice(0, 200000);
       } catch (e) { item.status = fs.existsSync(dir || "") ? "quebrado" : "ausente"; item.erro = e.message; }
@@ -119,6 +133,7 @@ module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa,
     if (fs.existsSync(alvo)) { fs.mkdirSync(REMOVIDOS, { recursive: true }); fs.renameSync(alvo, path.join(REMOVIDOS, `${m.id}-${Date.now()}`)); }   // a versao antiga vai de lado, nunca e apagada
     fs.mkdirSync(alvo, { recursive: true });
     for (const [rel, buf] of p.conteudo) { const destino = P.resolveDentro(alvo, rel); if (!destino) throw new Error("caminho fora do plugin: " + rel); fs.mkdirSync(path.dirname(destino), { recursive: true }); fs.writeFileSync(destino, buf); }
+    if (lockInvalido) for (const [outro, l] of Object.entries(lock.plugins)) if (outro !== m.id) lock.plugins[outro] = { ...l, hash: "0".repeat(64), aprovadas: [], arquivos: {} };   // hash zerado + sem permissoes ja os desliga; o "ativo" que a pessoa escolheu nao e tocado   // aprovar UM plugin nao abencoa os outros de um lock que nao era confiavel
     const antes = lock.plugins[m.id];
     lock.plugins[m.id] = { origem: p.origem, commit: p.commit, versao: m.versao, aprovadas: [...m.permissoes], hash: p.hash, ativo: antes ? antes.ativo !== false : true, instaladoEm: Date.now(), arquivos: Object.fromEntries(p.arquivos) };
     salvaLock(); descarta(id);

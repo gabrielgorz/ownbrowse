@@ -300,3 +300,20 @@ test("importar: fusao nunca apaga nem altera o que ja existe, e importar duas ve
   assert.deepEqual(h, { adicionados: 1, atualizados: 1 }); assert.equal(mapa.get("https://a.com/").t, 200); assert.equal(mapa.get("https://a.com/").titulo, "A2");
   assert.deepEqual(I.amostra([{ url: "https://www.exemplo.com/segredo?token=1", titulo: "Painel" }, { url: "https://b.com/x", titulo: "" }]), ["Painel (exemplo.com)", "b.com"]);   // a amostra nunca mostra a URL inteira
 });
+
+const S = require("../selos.js");
+test("selos: so vale o que foi selado com a chave, e qualquer mudanca invalida", () => {
+  const k = S.novaChave(), k2 = S.novaChave(), obj = { versao: 1, plugins: { "a-b": { hash: "x", aprovadas: ["comandos"], ativo: true } } };
+  assert.ok(S.chaveOk(k) && !S.chaveOk("curta") && !S.chaveOk(null)); assert.notEqual(k, k2);
+  const selo = S.sela(k, obj);
+  assert.ok(S.confere(k, obj, selo));
+  assert.equal(S.sela(k, { plugins: obj.plugins, versao: 1 }), selo);                                    // ordem das chaves nao importa
+  assert.ok(!S.confere(k2, obj, selo));                                                                  // outra chave (o agente nao a tem)
+  const forjado = JSON.parse(JSON.stringify(obj)); forjado.plugins["a-b"].aprovadas.push("abas.controlar");
+  assert.ok(!S.confere(k, forjado, selo));                                                               // permissao acrescentada
+  const forjado2 = JSON.parse(JSON.stringify(obj)); forjado2.plugins["a-b"].hash = "recalculado-pelo-agente";
+  assert.ok(!S.confere(k, forjado2, selo));                                                              // hash recalculado
+  for (const ruim of [undefined, null, "", "abc", selo.slice(1), selo + "0", 5, {}]) assert.ok(!S.confere(k, obj, ruim), String(ruim));
+  assert.ok(!S.confere("naochave", obj, selo));
+  assert.equal(S.canonico({ b: 1, a: [2, { d: 1, c: 2 }] }), '{"a":[2,{"c":2,"d":1}],"b":1}');
+});

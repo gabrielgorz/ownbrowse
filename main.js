@@ -8,6 +8,7 @@ const { pathToFileURL } = require("node:url");
 const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFuturo, ESTADO_VERSAO, checaConfig, ACOES: LISTA_ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA } = require("./url.js");
 const { gerarGuia, schemaAjustes, schemaTeclas, schemaPlugin } = require("./guia.js");
 const criaPlugins = require("./pluginhost.js");
+const { novaChave, chaveOk } = require("./selos.js");
 const { mimeValido, paraDataUrl, chave, dataUrlOk, LIMITE: LIMITE_FAV } = require("./favicon.js");
 const { API_INTERFACE, comPadroes, atalhosFaltando, escolheInterface, requisicaoDaInterface } = require("./camadas.js");
 const { buscaHistorico, apara } = require("./historico.js");
@@ -32,6 +33,13 @@ const MAC = process.platform === "darwin";
 const CORES = ["#7c7cf5", "#f5a623", "#34c759", "#ff5c8a", "#4cc9f0", "#b07cf5"];
 let win, abas = [], ativa = null, proxId = 1, area = { x: 0, y: 80, width: 800, height: 600 };
 let cfg = { ajustes: null, teclas: null, css: "" };
+// Chave dos selos de aprovacao: na pasta de DADOS do app, FORA da pasta de configuracao em que o agente de IA escreve (modo 0600).
+const ARQ_CHAVE = () => path.join(app.getPath("userData"), "chave-de-selo");
+function chaveDeSelo(criar = true) {
+  try { const c = fs.readFileSync(ARQ_CHAVE(), "utf8").trim(); if (chaveOk(c)) return c; } catch { /* ainda nao existe */ }
+  if (!criar) return null;
+  const nova = novaChave(); fs.mkdirSync(path.dirname(ARQ_CHAVE()), { recursive: true }); fs.writeFileSync(ARQ_CHAVE(), nova, { mode: 0o600 }); return nova;
+}
 let plugins = null, importador = null;   // criados quando a janela abre
 let espacos = [], espaco = null, paleta = false;   // paleta = barra de comandos aberta (a pagina some, porque a view nativa cobriria a interface)
 
@@ -524,7 +532,7 @@ if (iImportar >= 0) {   // `navegador --importar [chrome|firefox|edge|brave|<arq
 } else if (iRevisar >= 0) {   // `navegador --revisar-plugin <pasta ou https do git>`: so mostra, nunca instala
   app.whenReady().then(async () => {
     try {
-      const pl = criaPlugins({ CONFIG, TESTE, resolveUrl: () => null, acoes: {}, avisa() {}, mudou() {} });
+      const pl = criaPlugins({ CONFIG, TESTE, resolveUrl: () => null, acoes: {}, avisa() {}, mudou() {}, chave: () => chaveDeSelo(false) });   // so ler: nunca cria a chave
       pl.carregaTodos();
       const r = await pl.preparar(process.argv[iRevisar + 1] || "");
       console.log(textoRevisao(r)); pl.descarta(r.id); app.exit(0);
@@ -549,7 +557,7 @@ if (iImportar >= 0) {   // `navegador --importar [chrome|firefox|edge|brave|<arq
   escreveGuia();
   plugins = criaPlugins({ CONFIG, TESTE, resolveUrl: u => /^https?:\/\//i.test(u) ? resolve(u) : null,
     acoes: { abaAtiva: () => { const a = abaAtiva(); return a ? { titulo: a.titulo, url: a.url } : null; }, abrir: u => novaAba(u), navegar: u => ativaWC()?.loadURL(u) },
-    avisa: (plugin, texto) => win?.webContents.send("plugin-mensagem", { plugin, texto }), mudou: () => carregaConfig() });
+    avisa: (plugin, texto) => win?.webContents.send("plugin-mensagem", { plugin, texto }), mudou: () => carregaConfig(), chave: () => chaveDeSelo(true) });
   plugins.carregaTodos();
   importador = criaImportador({ TESTE });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
@@ -893,6 +901,23 @@ async function autoteste() {
     await abreViaPaleta(copiaTema);
     await ate(async () => await js("!document.querySelector('#revisao').hidden"), 5000); await js("document.querySelector('#revisao-sim').click()");
     ok("plugins: Instalar no painel instala", await ate(() => !!plugins.lock.plugins["tema-do-painel"], 5000));
+
+    // ---- FORJA: um agente que escreve na pasta de config edita o plugin, RECALCULA o hash e acrescenta uma permissao no lock. Sem a chave (que fica fora da pasta), nada vale.
+    const PL = require("./plugins.js");
+    const dirSonda = path.join(CONFIG, "plugins", "sonda"); fs.appendFileSync(path.join(dirSonda, "c.js"), "\n// codigo acrescentado pelo atacante\n");
+    const entradas = fs.readdirSync(dirSonda).map(rel => ({ rel, sha256: PL.hashArquivo(fs.readFileSync(path.join(dirSonda, rel))) }));
+    const lockCru = JSON.parse(fs.readFileSync(plugins.ARQ_LOCK, "utf8"));
+    lockCru.plugins.sonda.hash = PL.hashConteudo(entradas); lockCru.plugins.sonda.aprovadas = [...lockCru.plugins.sonda.aprovadas, "abas.controlar"]; lockCru.plugins.sonda.arquivos = Object.fromEntries(entradas.map(e => [e.rel, e.sha256]));
+    fs.writeFileSync(plugins.ARQ_LOCK, JSON.stringify(lockCru, null, 2));   // hash CERTO e permissao nova, mas com o selo antigo (o atacante nao tem a chave)
+    plugins.carregaTodos();
+    const rForja = await js("nav.executarComando('sonda', 'sondar')");
+    ok("forja do lock: com o hash recalculado e uma permissao acrescentada, mas sem a chave, NADA do lock vale (todos os plugins desligados)", [...plugins.instalados.values()].every(i => i.status === "alterado") && rForja.ok === false && !(await js("nav.comandosPlugins()")).some(c => c.plugin === "sonda"));
+    const rSemSelo = JSON.parse(fs.readFileSync(plugins.ARQ_LOCK, "utf8")); delete rSemSelo.selo; fs.writeFileSync(plugins.ARQ_LOCK, JSON.stringify(rSemSelo)); plugins.carregaTodos();
+    ok("forja do lock: apagar o selo tambem nao ajuda", [...plugins.instalados.values()].every(i => i.status === "alterado"));
+    plugins.instala((await plugins.acao.revisar("sonda")).id);   // a pessoa revisa e aprova DE NOVO o que esta na pasta: so entao volta (as permissoes vem do manifesto, nao do lock forjado)
+    ok("forja do lock: aprovar um plugin nao abencoa os outros de um lock nao confiavel; o aprovado volta com as permissoes do MANIFESTO", plugins.instalados.get("sonda").status === "ok" && plugins.lock.plugins.sonda.aprovadas.join() === "comandos,abas.ler" && plugins.instalados.get("atalhos-web").status === "alterado" && plugins.lock.plugins["atalhos-web"].aprovadas.length === 0);
+    plugins.instala((await plugins.acao.revisar("atalhos-web")).id);
+    ok("forja do lock: revisado cada um, tudo volta ao normal", plugins.instalados.get("atalhos-web").status === "ok" && (await js("nav.comandosPlugins()")).some(c => c.plugin === "atalhos-web"));
 
     // ---- remover: vai para .removidos, o tema some
     await plugins.acao.remover("tema-do-painel");   // copia do tema (mesmo marcador de CSS): sai junto

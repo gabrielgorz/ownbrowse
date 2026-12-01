@@ -35,6 +35,7 @@
       "url.js",
       "guia.js",
       "camadas.js",
+      "selos.js",
       "importhost.js",
       "importar.js",
       "plugins.js",

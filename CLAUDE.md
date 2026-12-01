@@ -17,6 +17,8 @@ Este é um navegador em Electron cuja **interface é feita de arquivos**. Quando
 
 **Importação:** tudo que vem de outro navegador é dado NÃO confiável: passe por `limpaEntrada` (só `http(s)`, tamanhos e quantidades limitados) e escreva o parser como função **pura** em `importar.js`, com teste hostil. Nunca abra o arquivo ORIGINAL com o SQLite: copie para uma pasta temporária e leia a cópia (`importhost.js`). Datas do Chrome passam de 2^53: leia inteiros do `node:sqlite` como `BigInt`. **Testes jamais podem ler dados reais do usuário:** em modo de teste a descoberta de perfis fica desligada (só valem os perfis injetados por `NAVEGADOR_PERFIS`), e o autoteste afirma isso. Se precisar olhar dado real, pergunte antes e mostre só contagens.
 
+**Agente de IA e aprovações:** o que o agente escreve é a camada da pessoa; **o que ele não pode forjar fica FORA da pasta de config** (`chave-de-selo`, `agente.json`, `mudancas/`). Toda aprovação nova (lock de plugins, comando do agente) é **selada** com `selos.js`; nunca grave uma aprovação sem selo nem leia uma sem conferir. O comando do agente nunca usa shell, nunca recebe o pedido como argumento (só pela entrada padrão), nunca inclui `Bash` nem modo que pule permissões. O Claude Code real **não roda em teste**: use o agente de mentira (`NAVEGADOR_AGENTE_FALSO`, só com `--teste`).
+
 Ao adicionar uma ação de tecla ou um campo de `ajustes.json`: registre em `url.js` (`ACOES_DESC` / `CAMPOS_AJUSTES`, fonte única), implemente em `main.js`
 (`HANDLERS`), atualize `defaults/` se tiver padrão, e rode `npm test` e `npm run selftest`: eles falham se o guia, o validador ou o código divergirem.
 

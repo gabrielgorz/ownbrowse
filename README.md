@@ -50,6 +50,11 @@ O navegador é feito para a pessoa (ou a IA dela) mudar o que quiser: `estilo.cs
 ajuste valem com o padrão sem mexer no seu arquivo, atalhos novos só são listados, e se uma versão mudar a API da interface o navegador usa a padrão, avisa e **mantém o seu clone intacto**.
 Preferências para a IA vão em `minhas-instrucoes.md`. Detalhes em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 5.1.
 
+## Pedir uma mudança pelo "+"
+No navegador, abra o **"+"** (ou `Cmd/Ctrl+T`) e **digite o que você quer diferente**: aparece **"Pedir ao agente"** (ou `Cmd/Ctrl+Enter` para pedir direto). O seu agente de IA (hoje o **Claude Code**) faz a mudança nos arquivos da sua personalização.
+Na primeira vez você **aprova o comando exato**. Antes de cada pedido o navegador **tira uma foto**, depois mostra **o que mudou arquivo por arquivo** e deixa você **Desfazer** (nada é apagado). O agente só pode ler e editar arquivos, **não roda comandos**, e plugins que ele criar **só entram depois da sua revisão**.
+**Não foi testado com o Claude Code de verdade**, só com um agente de teste; o primeiro uso real é a prova. Limites em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 5.2.
+
 ## Plugins (v0: temas e comandos)
 Um plugin é uma pasta (ou um repositório git `https`) com um `plugin.json`. Instale pela barra de comandos: **"Instalar plugin…"**, cole o endereço ou o caminho, e leia a revisão (permissões com nível, commit exato, arquivos).
 **Nada é instalado sem o seu "Instalar"**, atualizar mostra o que mudou e pede aprovação de novo, e **editar um plugin depois de aprovado o desliga** até você revisar. Remover move para `plugins/.removidos/`.

@@ -32,7 +32,7 @@ conta, login ou serviço próprio; IA embutida que envie dados para um servidor 
 │  janela · abas · espaços · menu/teclas · config · estado · dormir abas        │
 │  única parte com acesso ao sistema (arquivos, janela). Valida TUDO que recebe. │
 └──────────┬───────────────────────────────┬────────────────────────────────────┘
-           │ IPC (35 canais, ver §4)       │ cria/destrói
+           │ IPC (41 canais, ver §4)       │ cria/destrói
 ┌──────────▼──────────┐          ┌─────────▼─────────┐   ┌───────────────────┐
 │ interface (shell/)  │          │ aba 1 (site)      │   │ aba N (site)      │
 │ HTML+CSS+JS próprio │          │ sandbox, sem Node │   │ sandbox, sem Node │
@@ -47,6 +47,7 @@ conta, login ou serviço próprio; IA embutida que envie dados para um servidor 
 | `url.js` | regras puras e testadas: resolver endereço, esquemas permitidos, validar config e estado; **fonte única** das ações de tecla e dos campos de ajuste |
 | `guia.js` | gera o guia do agente a partir de `url.js` e do CSS |
 | `historico.js`, `downloads.js`, `permissoes.js`, `marcadores.js`, `favicon.js` | regras puras testadas: histórico, nome seguro de arquivo baixado, permissões de sites, marcadores, tipo e tamanho de ícone |
+| `agente.js` · `agentehost.js` · `selos.js` | pedir mudança ao agente: regras puras (pedido, prompt, comando, diff) · aprovação, foto, execução e desfazer · selos HMAC das aprovações |
 | `importar.js` · `importhost.js` | importação: regras puras de formato, limpeza e fusão · descoberta de perfis, cópia segura e leitura de SQLite |
 | `plugins.js` · `pluginhost.js` · `plugin-preload.js` · `exemplos/` | plugins: regras puras (manifesto, permissões, caminhos, origem, hash, diff, lock) · quarentena, instalação e execução isolada · a única ponte do plugin (`window.plugin`) · plugins modelo |
 | `shell/` | a interface (HTML, CSS, JS sem framework, sem `innerHTML`) |
@@ -63,6 +64,8 @@ Cada aba é uma `WebContentsView`. A página dela é desenhada pelo processo pri
 |---|---|---|---|
 | `ajustes.json`, `teclas.json`, `estilo.css` | `~/.config/navegador` (`NAVEGADOR_HOME` muda) | usuário ou agente | valem ao vivo (<1 s); inválido = mantém a última versão boa e mostra o erro |
 | `AGENTS.md`, `CLAUDE.md`, `schema/`, `referencia/` | mesma pasta | **o navegador**, a cada início | gerados do código, nunca ficam desatualizados |
+| `meus-plugins/` | mesma pasta de config | a pessoa (ou o agente, a pedido dela) | plugins escritos e **ainda não instalados**; nunca executados |
+| `agente.json`, `chave-de-selo`, `mudancas/` | pasta de dados do app (**fora** da pasta em que o agente escreve) | o navegador | aprovação selada do comando do agente, a chave dos selos (0600) e as fotos antes/depois de cada pedido (guarda as 20 últimas) |
 | `plugins/`, `plugins.lock.json` | mesma pasta de config | o navegador, **a pedido da pessoa** | camada dela: instalados só com a aprovação dela; adulterar desliga o plugin (§6.5) |
 | `favicons/` | pasta de dados do app | o navegador | ícones dos sites em cache; buscados pelo **processo principal**, não pela interface; poda após 60 dias |
 | `interface/`, `minhas-instrucoes.md` | mesma pasta de config | **a pessoa** | camada dela (§5.1): nunca tocados por atualização |
@@ -84,18 +87,18 @@ Lacunas conhecidas: não há impressão, janela anônima, nem pastas de marcador
 | Nível | Quem | Pode | Não pode |
 |---|---|---|---|
 | 1. Processo principal | o código do navegador | tudo | — |
-| 2. Interface (`shell/`) | código do navegador | chamar os 35 canais de `window.nav` | Node, arquivos, **rede nenhuma** (ícones chegam prontos do principal), navegar para fora |
+| 2. Interface (`shell/`) | código do navegador | chamar os 41 canais de `window.nav` | Node, arquivos, **rede nenhuma** (ícones chegam prontos do principal), navegar para fora |
 | 3. Config do usuário | o usuário e o agente dele | mudar valores validados | executar código |
 | 4. Sites | qualquer um | rodar JS na página | Node, a interface, esquemas `file:`/`javascript:`/`data:` |
 
 Medidas já em vigor e testadas: `sandbox`, `contextIsolation`, `nodeIntegration: false` em todo conteúdo; CSP na interface (`default-src 'none'`); a interface nunca navega
 nem abre janela; `will-navigate` e `window.open` filtrados por `permitida()` (só `http:`/`https:`); a interface troca DOM, nunca `innerHTML`.
 
-Os 35 canais de IPC (`pronto`, `area`, `nova-aba`, `fechar-aba`, `ativar-aba`, `mover-aba`, `fixar`, `espaco-ativar`, `espaco-criar`, `historico`, `historico-limpar`,
+Os 41 canais de IPC (`pronto`, `area`, `nova-aba`, `fechar-aba`, `ativar-aba`, `mover-aba`, `fixar`, `espaco-ativar`, `espaco-criar`, `historico`, `historico-limpar`,
 `download-mostrar`, `download-cancelar`, `busca-pagina`, `busca-pagina-fim`, `permissao-responder`, `permissoes-site`, `permissao-revogar`, `marcadores`, `marcador-alternar`,
-`paleta`, `dividir`, `sair-divisao`, `abrir`, `acao`, e os de plugins: `plugin-instalar`, `plugin-decidir`, `plugin-listar`, `plugin-comandos`, `plugin-acao`, `plugin-executar-comando`, e os de importação: `importar-fontes`, `importar-ler`, `importar-aplicar`, `importar-descartar`) recebem dado não confiável e **validam no principal**: `abrir` passa por `resolve()`, `acao` aceita uma lista fixa,
+`paleta`, `dividir`, `sair-divisao`, `abrir`, `acao`, e os de plugins: `plugin-instalar`, `plugin-decidir`, `plugin-listar`, `plugin-comandos`, `plugin-acao`, `plugin-executar-comando`, e os de importação: `importar-fontes`, `importar-ler`, `importar-aplicar`, `importar-descartar`, e os do agente: `agente-estado`, `agente-preparar`, `agente-aprovar`, `agente-pedir`, `agente-cancelar`, `agente-desfazer`) recebem dado não confiável e **validam no principal**: `abrir` passa por `resolve()`, `acao` aceita uma lista fixa,
 `download-mostrar` só age sobre um download que o próprio app criou, a busca limita o tamanho do texto, e `marcador-alternar`, `permissao-revogar` e `permissoes-site` agem sempre
-sobre a **aba ativa** (a interface não escolhe qual site); `plugin-decidir` só instala o que passou pela quarentena e só com `aceitar === true`; `importar-ler` só aceita uma fonte que foi **descoberta** (por id) ou um arquivo `.md`/`.json` de caminho completo, e `importar-aplicar` só grava com `marcadores === true` e/ou `historico === true`. Há ainda 2 canais **do lado do plugin** (`plugin-api` e `plugin-erro`), de nível de confiança menor, em que cada chamada é conferida contra as permissões aprovadas (§6). **Regra para novos comandos:** uma linha em `preload.js`, um handler em `main.js` que valida a entrada, e um teste.
+sobre a **aba ativa** (a interface não escolhe qual site); `plugin-decidir` só instala o que passou pela quarentena e só com `aceitar === true`; `importar-ler` só aceita uma fonte que foi **descoberta** (por id) ou um arquivo `.md`/`.json` de caminho completo, e `importar-aplicar` só grava com `marcadores === true` e/ou `historico === true`; `agente-pedir` valida o pedido (1 a 2000 caracteres, sem controle), só roda com aprovação **selada** válida e **um pedido por vez**, e `agente-desfazer` só aceita o id de uma foto que o próprio app tirou (`/^\d{10,16}$/`). Há ainda 2 canais **do lado do plugin** (`plugin-api` e `plugin-erro`), de nível de confiança menor, em que cada chamada é conferida contra as permissões aprovadas (§6). **Regra para novos comandos:** uma linha em `preload.js`, um handler em `main.js` que valida a entrada, e um teste.
 
 **Permissões de sites** (câmera, microfone, localização, notificações): o Electron **aprova tudo** se ninguém tratar o pedido, então o navegador decide em três níveis
 (`permissoes.js`): o que não expõe a pessoa é liberado (`fullscreen`, `clipboard-sanitized-write`, `pointerLock`); o que ela pode decidir (câmera/microfone, localização, notificações,
@@ -146,6 +149,31 @@ Garantias, cada uma coberta por teste:
 
 Regra para contribuir: ao adicionar ação ou campo, registrar em `url.js`, implementar em `main.js` e rodar `npm test` e `npm run selftest`. **Ao mudar `window.nav` (`preload.js`) de
 forma incompatível, subir `API_INTERFACE` em `camadas.js` e dizer na nota de versão.**
+
+### 5.2 Pedir uma mudança ao agente, pelo "+" **[HOJE, v0]**
+
+O "+" abre a barra de comandos; ao digitar um texto aparece **"Pedir ao agente: «…»"** (ou Cmd/Ctrl+Enter para pedir direto). A pessoa descreve o que quer diferente e o navegador pede ao agente de IA **dela** que faça a mudança nos arquivos da camada dela (§5.1).
+
+**O que acontece, em ordem**
+1. **Aprovação do comando exato (só na primeira vez):** o navegador acha o `claude` (no `PATH` ou, se o app foi aberto pelo Finder, perguntando ao shell de login) e mostra o comando completo e o que ele poderá fazer. Só vale depois do "Aprovar".
+2. **Foto antes:** copia a camada da pessoa (`ajustes`, `teclas`, `estilo.css`, `minhas-instrucoes.md`, `interface/`, `plugins/`, `meus-plugins/`) para a **pasta de dados do app, fora da pasta em que o agente escreve**.
+3. **Execução:** `claude -p --tools Read,Edit,Write,Glob,Grep --permission-mode acceptEdits --no-session-persistence --setting-sources project --disable-slash-commands`, na pasta de configuração, **sem shell**, com o pedido e as regras pela **entrada padrão** (nunca como argumento). Sem `Bash`: o agente **não roda comandos**. Limite de 5 minutos e botão Cancelar.
+4. **Resultado:** o que o agente disse e **o diff arquivo a arquivo** (novos, alterados, removidos). A mudança já vale ao vivo (recarga automática).
+5. **Manter ou Desfazer:** Desfazer devolve a camada ao que era e move para `removidos-no-desfazer/` o que o agente criou: **nada é apagado**. Esc nunca desfaz.
+
+**Plugin criado pelo agente:** ele escreve em `meus-plugins/<id>/` (nunca em `plugins/`), e o navegador oferece "Revisar e instalar", que cai na **mesma revisão humana** do §6.5. O agente não instala nada.
+
+**Aprovações seladas (correção de um furo que este recurso tornou concreto).** O `plugins.lock.json` fica na pasta em que o agente escreve. Sem proteção, um agente enganado poderia editar um plugin, **recalcular o hash e reescrever o lock**, e a "aprovação" passaria. Agora o lock e a aprovação do agente
+levam um **selo HMAC** cuja chave fica em `chave-de-selo` (modo 0600), **na pasta de dados do app, fora da pasta que o agente escreve**. Lock sem selo válido = **todos os plugins desligados** até serem revisados de novo, e aprovar um plugin **não abençoa os outros** de um lock não confiável. Coberto por teste (hash recalculado + permissão acrescentada + selo apagado).
+
+**Limites honestos**
+- **O Claude Code real nunca rodou em teste.** Tudo foi provado com um agente de mentira (um script que edita arquivos). Li a ajuda do `claude` e usei só opções que ela lista, mas **a execução de ponta a ponta com ele não foi verificada**. O primeiro uso real é o teste de verdade.
+- **O confinamento a esta pasta é do Claude Code**, não nosso: `acceptEdits` só aceita edição dentro da pasta de trabalho, e `--tools` tira o `Bash`. Se isso falhar, a foto e o desfazer só cobrem a camada da pessoa, **não o resto do computador**.
+- O selo protege contra um agente **confinado à pasta de config**. Um agente com acesso total ao computador lê a chave, e nenhum selo o impede.
+- Só o **Claude Code** (o que consigo verificar). Outros agentes não foram testados e **não há como apontar um comando arbitrário** sem passar pela aprovação.
+- Gasta o uso da conta do Claude da pessoa e leva de ~10 a 60 s. Não há andamento detalhado (só um contador).
+- Só cobre os níveis 1 a 3 (configuração, plugin, interface clonada). Não acrescenta capacidades que o programa não tem.
+- No Windows só aceita `claude.exe` (um `.cmd` exigiria um shell). Nunca rodou em Windows nem em Linux.
 
 ## 6. Plugins **[HOJE, v0]**
 

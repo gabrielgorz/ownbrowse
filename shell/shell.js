@@ -73,7 +73,7 @@ let avisoTimer = null;
 function mostraAviso(quem, texto) {   // sempre com o nome do plugin na frente: um plugin nao pode se passar pelo navegador
   const t = String(texto ?? "").trim(); if (!t) return;   // nunca mostra "undefined" nem um aviso vazio
   const a = $("#aviso-plugin"); a.textContent = `[${quem}] ${t}`; a.hidden = false;
-  clearTimeout(avisoTimer); avisoTimer = setTimeout(() => { a.hidden = true; }, 7000);
+  clearTimeout(avisoTimer); avisoTimer = setTimeout(() => { a.hidden = true; }, Math.min(20000, 5000 + t.length * 70));   // aviso longo fica mais tempo
 }
 nav.aoMensagemPlugin(m => mostraAviso(String(m.plugin).slice(0, 60), String(m.texto)));
 let revisaoId = null, revisaoTipo = "plugin";
@@ -127,6 +127,11 @@ function abreOverlay(titulo, nos, sim, nao) {
   $("#revisao-nao").hidden = !nao; if (nao) $("#revisao-nao").textContent = nao;
   $("#revisao").hidden = false; nav.paleta(true); (nao ? $("#revisao-nao") : $("#revisao-sim")).focus();
 }
+// O que a pessoa precisa saber depois de instalar: O QUE foi instalado, COMO usar e ONDE esta (um aviso so "instalado" deixava a pessoa sem saber onde procurar).
+function mensagemInstalado(x) {
+  const uso = (x.comandos || []).length ? ` Para usar, abra o + e digite: ${x.comandos.map(c => `«${c}»`).join(", ")}.` : x.tema ? " O tema já está valendo." : "";
+  return `${x.nome || "plugin"} ${x.versao || ""} instalado.${uso} Arquivos em ${x.pasta || "(pasta de plugins)"}. Para ver ou remover: + > Gerenciar plugins.`.replace(/\s+/g, " ");
+}
 function fechaOverlayAgente() { clearInterval(relogioAgente); $("#revisao").hidden = true; restauraBotoes(); nav.paleta(false); revisaoTipo = "plugin"; }
 async function pedeAgente(texto) {
   agenteTexto = texto; revisaoTipo = "agente-trabalhando"; const t0 = Date.now();
@@ -178,7 +183,7 @@ function fechaRevisao(aceitar) {
     });
     return;
   }
-  nav.decidirPlugin(id, aceitar).then(x => { if (!x.ok) mostraAviso("Plugin", x.erro); else if (aceitar) mostraAviso("Plugin", "instalado"); });
+  nav.decidirPlugin(id, aceitar).then(x => { if (!x.ok) mostraAviso("Plugin", x.erro); else if (aceitar) mostraAviso("Plugin", mensagemInstalado(x)); });
 }
 $("#revisao-sim").onclick = () => fechaRevisao(true);
 $("#revisao-nao").onclick = () => fechaRevisao(false);
@@ -267,6 +272,8 @@ function calculaItens() {
     for (const p of listaPlugins.filter(x => !q || `${x.nome} ${x.id}`.toLowerCase().includes(ql))) {
       const estado = p.status === "ok" ? (p.ativo ? "ativo" : "desativado") : p.status === "alterado" ? "ALTERADO: desligado até você revisar" : p.status;
       r.push({ rot: `${p.nome} ${p.versao}`, dica: `${estado} · ${p.permissoes.map(x => x.nome).join(", ") || "sem permissões"}`, info: true, f: () => {} });
+      if ((p.comandos || []).length) r.push({ rot: `   Comandos: ${p.comandos.join(" · ")}`, dica: "abra o + e digite o nome", info: true, f: () => {} });
+      if (p.pasta) r.push({ rot: `   Pasta: ${p.pasta}`, dica: "", info: true, f: () => {} });
       if (p.status === "alterado") r.push({ rot: `   Revisar as mudanças de «${p.nome}»`, dica: "Enter", f: () => nav.acaoPlugin(p.id, "revisar").then(abreRevisao) });
       else if (p.status === "ok") r.push({ rot: `   ${p.ativo ? "Desativar" : "Ativar"} «${p.nome}»`, dica: "", f: () => nav.acaoPlugin(p.id, p.ativo ? "desativar" : "ativar") });
       if (p.origem && p.status !== "ausente") r.push({ rot: `   Atualizar «${p.nome}» (revisa o que mudou)`, dica: p.origem.slice(0, 40), f: () => nav.acaoPlugin(p.id, "atualizar").then(abreRevisao) });

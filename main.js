@@ -921,6 +921,19 @@ async function autoteste() {
     plugins.instala((await plugins.acao.revisar("atalhos-web")).id);
     ok("forja do lock: revisado cada um, tudo volta ao normal", plugins.instalados.get("atalhos-web").status === "ok" && (await js("nav.comandosPlugins()")).some(c => c.plugin === "atalhos-web"));
 
+    // ---- depois de instalar, a pessoa SABE o que foi, como usar e onde esta (antes o aviso so dizia "instalado")
+    const copiaCmd = mkTmp(); copiaPasta(path.join(exe, "atalhos-web"), copiaCmd);
+    const man4 = JSON.parse(fs.readFileSync(path.join(copiaCmd, "plugin.json"), "utf8")); man4.id = "atalhos-do-painel"; man4.nome = "Atalhos do Painel"; fs.writeFileSync(path.join(copiaCmd, "plugin.json"), JSON.stringify(man4));
+    await js("document.querySelector('#aviso-plugin').hidden = true");
+    await abreViaPaleta(copiaCmd); await ate(async () => await js("!document.querySelector('#revisao').hidden"), 8000); await js("document.querySelector('#revisao-sim').click()");
+    const pastaNova = path.join(CONFIG, "plugins", "atalhos-do-painel");
+    ok("plugins: ao instalar, o aviso diz O QUE foi instalado, COMO usar (abra o +) e ONDE estao os arquivos", await ate(async () => { const t = await js("document.querySelector('#aviso-plugin').hidden ? '' : document.querySelector('#aviso-plugin').textContent"); return t.includes("Atalhos do Painel") && t.includes("abra o +") && t.includes("Abrir o Hacker News") && t.includes(pastaNova) && !t.includes("undefined"); }, 8000));
+    HANDLERS["gerenciar-plugins"](); await espera(700);
+    const listaTxt = await js("[...document.querySelectorAll('#paleta-lista li')].map(li => li.textContent).join(' | ')");
+    ok("plugins: 'Gerenciar plugins' mostra os comandos e a pasta de cada plugin", listaTxt.includes("Comandos: Abrir o Hacker News") && listaTxt.includes(`Pasta: ${pastaNova}`));
+    await js("document.querySelector('#paleta-q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await espera(300);
+    await plugins.acao.remover("atalhos-do-painel");
+
     // ---- remover: vai para .removidos, o tema some
     await plugins.acao.remover("tema-do-painel");   // copia do tema (mesmo marcador de CSS): sai junto
     await plugins.acao.remover("tema-grafite");

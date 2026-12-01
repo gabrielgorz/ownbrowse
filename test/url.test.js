@@ -326,7 +326,7 @@ test("agente: o pedido e validado antes de ir a qualquer lugar", () => {
 });
 test("agente: o prompt leva o pedido como dado e as regras que protegem o usuario", () => {
   const p = AG.montaPrompt("quero o tema claro");
-  assert.ok(p.includes('"""\nquero o tema claro\n"""') && p.includes("AGENTS.md") && p.includes("meus-plugins/<id>/") && p.includes("plugins.lock.json") && /NÃO tente instalar/.test(p) && /diga isso com clareza/.test(p));
+  assert.ok(p.includes('"""\nquero o tema claro\n"""') && p.includes("AGENTS.md") && p.includes("meus-plugins/<id>/") && p.includes("plugins.lock.json") && /NÃO tente instalar/.test(p) && /nunca diga que instalou/.test(p) && /diga isso com clareza/.test(p));
 });
 test("agente: o comando do Claude Code so le e edita arquivos, sem shell, sem sessao salva", () => {
   const a = AG.argvClaude();

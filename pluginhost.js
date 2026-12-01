@@ -83,7 +83,7 @@ module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa,
   const permissoesDe = lista => lista.map(nome => ({ nome, ...P.PERMISSOES[nome] }));
   const listar = () => [...instalados.values()].map(i => ({ id: i.id, nome: i.manifesto?.nome || i.id, versao: i.manifesto?.versao || lock.plugins[i.id]?.versao || "", descricao: i.manifesto?.descricao || "",
     autor: i.manifesto?.autor || "", ativo: lock.plugins[i.id]?.ativo !== false, status: i.status, erro: i.erro || "", origem: lock.plugins[i.id]?.origem || "", commit: lock.plugins[i.id]?.commit || null,
-    permissoes: permissoesDe(lock.plugins[i.id]?.aprovadas || []) })).sort((a, b) => a.id < b.id ? -1 : 1);
+    permissoes: permissoesDe(lock.plugins[i.id]?.aprovadas || []), comandos: (i.manifesto?.comandos || []).map(c => c.titulo), tema: !!i.manifesto?.estilo, pasta: i.dir || "" })).sort((a, b) => a.id < b.id ? -1 : 1);
 
   // ------------------------------------------------------------ quarentena e revisao
   async function preparar(entrada, { atualizarId = null } = {}) {
@@ -138,7 +138,7 @@ module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa,
     lock.plugins[m.id] = { origem: p.origem, commit: p.commit, versao: m.versao, aprovadas: [...m.permissoes], hash: p.hash, ativo: antes ? antes.ativo !== false : true, instaladoEm: Date.now(), arquivos: Object.fromEntries(p.arquivos) };
     salvaLock(); descarta(id);
     paraHost(m.id); carregaTodos(); mudou();
-    return m.id;
+    return { id: m.id, nome: m.nome, versao: m.versao, comandos: (m.comandos || []).map(c => c.titulo), tema: !!m.estilo, pasta: alvo };   // o que a pessoa precisa saber: o que foi, como usar e onde esta
   }
   // A pessoa revisou o que mudou num plugin que ela mesma editou (ou que foi adulterado): aceita o conteudo ATUAL como o novo aprovado.
   async function revisarAlterado(id) {
@@ -197,7 +197,7 @@ module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa,
   // ------------------------------------------------------------ interface (IPC com a barra de comandos e o painel de revisao)
   const tenta = fn => async (...a) => { try { return { ok: true, ...(await fn(...a)) }; } catch (e) { return { ok: false, erro: e.message }; } };
   ipcMain.handle("plugin-instalar", tenta(async (_e, origem) => ({ revisao: await preparar(String(origem ?? "")) })));
-  ipcMain.handle("plugin-decidir", tenta(async (_e, id, aceitar) => { if (aceitar === true) return { id: instala(Number(id)) }; descarta(Number(id)); return {}; }));
+  ipcMain.handle("plugin-decidir", tenta(async (_e, id, aceitar) => { if (aceitar === true) return instala(Number(id)); descarta(Number(id)); return {}; }));
   ipcMain.handle("plugin-listar", () => listar());
   ipcMain.handle("plugin-comandos", () => comandos());
   ipcMain.handle("plugin-acao", tenta(async (_e, id, nome, valor) => {

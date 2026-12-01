@@ -29,7 +29,7 @@ ${pedido}
 
 Regras:
 - Edite SÓ arquivos desta pasta. Use o menor nível que resolve: primeiro estilo.css, ajustes.json e teclas.json; depois um plugin; por último a interface clonada.
-- Plugins novos: escreva em meus-plugins/<id>/ (nunca em plugins/). NÃO tente instalar: a pessoa revisa e instala depois.
+- Plugins novos: escreva em meus-plugins/<id>/ (nunca em plugins/). NÃO tente instalar e **nunca diga que instalou**: diga que criou o plugin em meus-plugins/<id>/ e que a pessoa precisa revisar e instalar (o navegador mostra o botão "Revisar e instalar").
 - Nunca edite plugins.lock.json, AGENTS.md, CLAUDE.md, schema/ nem referencia/.
 - Se o pedido exigir algo que o navegador não oferece (veja os limites no AGENTS.md), diga isso com clareza em vez de improvisar.
 - Termine com 2 a 4 linhas: o que mudou e onde. Responda em português.`;

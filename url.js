@@ -43,12 +43,14 @@ const CAMPOS_AJUSTES = {
   busca: { tipo: "string", padrao: "https://duckduckgo.com/?q=%s", desc: "URL http(s) de busca; %s vira o que foi digitado" },
   inicio: { tipo: "string", padrao: "https://duckduckgo.com", desc: "URL http(s) que a aba nova abre" },
   dormir_apos_min: { tipo: "number", min: 0, max: 10080, padrao: 30, desc: "minutos parada até a aba dormir e liberar memória; 0 desliga" },
+  sessao_por_espaco: { tipo: "boolean", padrao: true, desc: "cada espaço tem cookies e logins próprios (como perfis separados); false = todos os espaços compartilham a mesma sessão" },
 };
 function validaAjustes(a) {
   if (!a || typeof a !== "object") return "ajustes.json precisa ser um objeto";
   if (!CAMPOS_AJUSTES.abas.valores.includes(a.abas)) return 'ajustes.abas precisa ser "arc" ou "topo"';
   if (typeof a.busca !== "string" || !a.busca.includes("%s") || !permitida(a.busca.replace("%s", "x"))) return "ajustes.busca precisa ser uma URL http(s) com %s";
   if (!permitida(a.inicio)) return "ajustes.inicio precisa ser uma URL http(s)";
+  if (a.sessao_por_espaco !== undefined && typeof a.sessao_por_espaco !== "boolean") return "ajustes.sessao_por_espaco precisa ser true ou false";
   if (a.dormir_apos_min !== undefined && !(typeof a.dormir_apos_min === "number" && a.dormir_apos_min >= 0 && a.dormir_apos_min <= 10080)) return "ajustes.dormir_apos_min precisa ser um numero de minutos entre 0 (desligado) e 10080";
   return null;
 }
@@ -64,14 +66,17 @@ function validaTeclas(t) {
 
 // Estado que sobrevive ao fechar o navegador (espacos e abas fixas). Le de um arquivo que pode ter sido editado/corrompido: limpa tudo.
 const COR = /^#[0-9a-f]{6}$/i;
+const ESTADO_VERSAO = 1;   // suba ao mudar o formato de estado.json e escreva a migracao em limpaEstado
+// Arquivo gravado por uma versao MAIS NOVA do app: nao leia nem sobrescreva (o main o guarda de lado e comeca vazio).
+const estadoFuturo = d => !!d && Number.isInteger(d.versao) && d.versao > ESTADO_VERSAO;
 function limpaEstado(d) {
-  if (!d || !Array.isArray(d.espacos)) return null;
+  if (!d || !Array.isArray(d.espacos) || estadoFuturo(d) || (d.versao !== undefined && !Number.isInteger(d.versao))) return null;   // sem "versao" = formato 1 (anterior ao campo)
   const espacos = d.espacos.filter(e => e && Number.isInteger(e.id) && typeof e.nome === "string" && COR.test(e.cor)).slice(0, 20).map(e => ({
     id: e.id, nome: e.nome.slice(0, 40), cor: e.cor,
     fixas: (Array.isArray(e.fixas) ? e.fixas : []).filter(f => f && permitida(f.url)).slice(0, 100).map(f => ({
       url: f.url, titulo: String(f.titulo || "").slice(0, 200), favicon: /^https?:\/\//.test(f.favicon || "") ? f.favicon : "" })) }));
   if (!espacos.length) return null;
-  return { espacos, espacoAtivo: espacos.some(e => e.id === d.espacoAtivo) ? d.espacoAtivo : espacos[0].id };
+  return { versao: ESTADO_VERSAO, espacos, espacoAtivo: espacos.some(e => e.id === d.espacoAtivo) ? d.espacoAtivo : espacos[0].id };
 }
 
 // Confere os tres arquivos de uma pasta de config SEM abrir janela (o app usa o mesmo para `--check`). Devolve a lista de erros.
@@ -85,4 +90,4 @@ function checaConfig(dir) {
   if (!fs.existsSync(path.join(dir, "estilo.css"))) erros.push("estilo.css: arquivo não existe");
   return erros;
 }
-module.exports = { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, checaConfig, ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA };
+module.exports = { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFuturo, ESTADO_VERSAO, checaConfig, ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA };

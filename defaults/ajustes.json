@@ -2,5 +2,6 @@
   "abas": "arc",
   "busca": "https://duckduckgo.com/?q=%s",
   "inicio": "https://duckduckgo.com",
-  "dormir_apos_min": 30
+  "dormir_apos_min": 30,
+  "sessao_por_espaco": true
 }

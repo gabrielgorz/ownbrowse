@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado } = require("../url.js");
+const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFuturo } = require("../url.js");
 
 test("resolve: dominio, busca, esquema perigoso", () => {
   assert.equal(resolve("github.com"), "https://github.com/");
@@ -25,7 +25,7 @@ test("valida config", () => {
   assert.ok(validaTeclas({ "T": "nova-aba" }));
 });
 test("limpaEstado: aceita o bom, descarta lixo e esquema perigoso", () => {
-  const bom = { espacos: [{ id: 1, nome: "Principal", cor: "#7c7cf5", fixas: [{ url: "https://a.com/", titulo: "A", favicon: "https://a.com/i.png" }] }], espacoAtivo: 1 };
+  const bom = { versao: 1, espacos: [{ id: 1, nome: "Principal", cor: "#7c7cf5", fixas: [{ url: "https://a.com/", titulo: "A", favicon: "https://a.com/i.png" }] }], espacoAtivo: 1 };
   assert.deepEqual(limpaEstado(bom), bom);
   const sujo = { espacos: [{ id: 1, nome: "X", cor: "red", fixas: [] }, { id: 2, nome: "Y", cor: "#112233", fixas: [{ url: "javascript:1" }, { url: "file:///x" }, { url: "https://ok.com", favicon: "javascript:1" }] }], espacoAtivo: 99 };
   const r = limpaEstado(sujo);
@@ -34,6 +34,11 @@ test("limpaEstado: aceita o bom, descarta lixo e esquema perigoso", () => {
   assert.equal(r.espacos[0].fixas[0].favicon, "");          // favicon que nao e http(s) e descartado
   assert.equal(r.espacoAtivo, 2);                           // ativo inexistente cai no primeiro
   assert.equal(limpaEstado(null), null);
+  const { versao, ...semVersao } = bom;
+  assert.deepEqual(limpaEstado(semVersao), bom);                          // arquivo antigo, sem o campo, e lido como versao 1
+  assert.equal(limpaEstado({ ...bom, versao: 2 }), null);                 // de versao futura: nao interpreta
+  assert.equal(limpaEstado({ ...bom, versao: "1" }), null);
+  assert.ok(estadoFuturo({ versao: 99 }) && !estadoFuturo(bom) && !estadoFuturo(null));
   assert.equal(limpaEstado({ espacos: [] }), null);
 });
 

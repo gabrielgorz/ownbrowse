@@ -1,10 +1,10 @@
 // Processo principal: janela, espacos, abas (uma WebContentsView por aba), menu de teclas e a vigia dos arquivos de config/.
 // Roda igual no macOS, Windows e Linux: so usa caminhos do `path`, atalhos "CommandOrControl" e nada especifico de sistema.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, checaConfig, ACOES: LISTA_ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA } = require("./url.js");
+const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFuturo, ESTADO_VERSAO, checaConfig, ACOES: LISTA_ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA } = require("./url.js");
 const { gerarGuia, schemaAjustes, schemaTeclas } = require("./guia.js");
 
 const TESTE = process.argv.includes("--teste"), MEDIR = process.argv.includes("--medir"), CHECK = process.argv.includes("--check");
@@ -72,7 +72,11 @@ function vigia() {
 const ARQ_ESTADO = () => path.join(app.getPath("userData"), "estado.json");
 function carregaEstado() {
   let d = null;
-  try { d = limpaEstado(JSON.parse(fs.readFileSync(ARQ_ESTADO(), "utf8"))); } catch { /* primeira vez ou arquivo ruim: comeca do zero */ }
+  try {
+    const cru = JSON.parse(fs.readFileSync(ARQ_ESTADO(), "utf8"));
+    if (estadoFuturo(cru)) fs.copyFileSync(ARQ_ESTADO(), `${ARQ_ESTADO()}.versao-futura-${Date.now()}`);   // de uma versao mais nova: guarda de lado em vez de sobrescrever
+    d = limpaEstado(cru);
+  } catch { /* primeira vez ou arquivo ruim: comeca do zero */ }
   espacos = d?.espacos || [{ id: 1, nome: "Principal", cor: CORES[0], fixas: [] }];
   espaco = d?.espacoAtivo ?? espacos[0].id;
   for (const e of espacos) for (const f of e.fixas) {   // fixa nasce dormindo: aparece na barra sem gastar memoria ate voce clicar
@@ -83,7 +87,7 @@ let salvando;
 function salva() {
   clearTimeout(salvando);
   salvando = setTimeout(() => {
-    const dados = { espacoAtivo: espaco, espacos: espacos.map(e => ({ id: e.id, nome: e.nome, cor: e.cor,
+    const dados = { versao: ESTADO_VERSAO, espacoAtivo: espaco, espacos: espacos.map(e => ({ id: e.id, nome: e.nome, cor: e.cor,
       fixas: abas.filter(a => a.fixa && a.espaco === e.id).map(a => ({ url: a.url, titulo: a.titulo, favicon: a.favicon || "" })) })) };
     try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.writeFileSync(ARQ_ESTADO(), JSON.stringify(dados, null, 2)); } catch (e) { console.error("nao salvou o estado:", e.message); }
   }, 400);
@@ -123,7 +127,9 @@ function escondeView() { const a = abaAtiva(); if (a?.view) win.contentView.remo
 
 // Cria (ou recria, ao acordar) a pagina de uma aba. Conteudo de site: sem Node, sem preload, isolado e em sandbox. Nada da interface vaza para ele.
 function criaView(a) {
-  const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
+  // Sessao (cookies, logins) por espaco, como perfis; ajustes.sessao_por_espaco=false junta todos numa so.
+  const particao = cfg.ajustes?.sessao_por_espaco === false ? "persist:principal" : `persist:espaco-${a.espaco}`;
+  const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: particao } });
   const wc = view.webContents;
   a.view = view;
   wc.on("page-title-updated", (_e, t) => { a.titulo = t; estado(); if (a.fixa) salva(); });
@@ -290,10 +296,14 @@ async function autoteste() {
     await js(`nav.fixar(${ativa})`); await espera(900);
     const salvo = JSON.parse(fs.readFileSync(ARQ_ESTADO(), "utf8"));
     ok("fixar grava no estado", salvo.espacos[0].fixas.length === 1 && salvo.espacos[0].fixas[0].url.startsWith("https://example.org"));
-    ok("estado salvo e valido para reabrir", limpaEstado(salvo)?.espacos[0].fixas.length === 1);
+    ok("estado salvo e valido para reabrir, com versao", limpaEstado(salvo)?.espacos[0].fixas.length === 1 && salvo.versao === ESTADO_VERSAO);
 
     await js("nav.criarEspaco('Trabalho')"); await espera(3000);
     ok("novo espaco tem a propria aba", espacos.length === 2 && abaAtiva().espaco === espacos[1].id && abas.filter(a => a.espaco === espaco).length === 1);
+
+    await session.fromPartition(`persist:espaco-${espacos[1].id}`).cookies.set({ url: "https://example.com", name: "t", value: "1" });
+    const noOutro = await session.fromPartition(`persist:espaco-${espacos[0].id}`).cookies.get({ name: "t" });
+    ok("sessao por espaco: cookie de um espaco nao aparece no outro", noOutro.length === 0 && (await abaAtiva().view.webContents.session.cookies.get({ name: "t" })).length === 1);
 
     fs.writeFileSync(css, cssOrig + "\n:root { --cor-destaque: #e11d48; }\n");
     ok("estilo recarrega sozinho", await ate(async () => (await js("getComputedStyle(document.documentElement).getPropertyValue('--cor-destaque').trim()")) === "#e11d48"));

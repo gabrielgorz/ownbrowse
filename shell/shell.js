@@ -33,7 +33,7 @@ function desenha(e) {
   $("#favoritos").replaceChildren(...doEspaco.filter(a => a.fixa).map(a => el("button", { className: "fav" + (a.id === e.ativa ? " ativa" : "") + (a.dormindo ? " dormindo" : ""), title: a.titulo || a.url,
     onclick: () => nav.ativarAba(a.id), oncontextmenu: ev => { ev.preventDefault(); nav.fixar(a.id); } }, favicon(a), a.carregando && el("span", { className: "gira" }))));
   // abas soltas do espaco
-  const linhas = doEspaco.filter(a => !a.fixa).map(a => el("div", { className: "aba" + (a.id === e.ativa ? " ativa" : "") + (a.dormindo ? " dormindo" : ""), title: (a.dormindo ? "Dormindo (sem memória usada) · " : "") + a.url, onclick: () => nav.ativarAba(a.id) },
+  const linhas = doEspaco.filter(a => !a.fixa).map(a => el("div", { className: "aba" + (a.id === e.ativa ? " ativa" : "") + (e.divisao && e.divisao.includes(a.id) && a.id !== e.ativa ? " lado" : "") + (a.dormindo ? " dormindo" : ""), title: (a.dormindo ? "Dormindo (sem memória usada) · " : "") + a.url, onclick: () => nav.ativarAba(a.id) },
     a.carregando ? el("span", { className: "gira" }) : favicon(a),
     el("span", { className: "titulo", textContent: a.titulo || a.url }),
     el("span", { className: "acoes" },
@@ -95,6 +95,7 @@ function abrePaleta(m, prefixo = "") {
   const a = E.abas.find(x => x.id === E.ativa);
   $("#paleta").hidden = false;
   nav.paleta(true);   // esconde a pagina (a view nativa cobriria esta tela)
+  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : "Pesquise, digite um endereço ou um comando";
   $("#paleta-q").value = prefixo || (m === "atual" && a && a.url !== "about:blank" ? a.url : "");
   sel = 0; sugestoes = []; desenhaLista(); buscaSugestoes();
   $("#paleta-q").focus(); $("#paleta-q").select();
@@ -104,6 +105,11 @@ function calculaItens() {
   const q = $("#paleta-q").value.trim(), ql = q.toLowerCase(), r = [];
   const ativaAba = E.abas.find(x => x.id === E.ativa);
   const espNome = (E.espacos.find(x => x.id === E.espaco) || {}).nome;
+  if (modo === "dividir") {   // escolher a segunda pagina da divisao de tela
+    if (q) r.push({ rot: `Abrir «${q}» ao lado`, dica: "Enter", f: () => nav.abrir(q, "dividir") });
+    for (const a of E.abas.filter(x => x.id !== E.ativa && x.espaco === E.espaco && (!q || `${x.titulo} ${x.url}`.toLowerCase().includes(ql))).slice(0, 8)) r.push({ rot: `Dividir com ${a.titulo || a.url}`, dica: "aba", ab: a, f: () => nav.dividir(a.id) });
+    return r;
+  }
   const ehNovoEspaco = /^espa[cç]o\s/i.test(q);
   if (ehNovoEspaco) r.push({ rot: `Criar espaço «${q.replace(/^espa[cç]o\s+/i, "")}»`, dica: "Enter", f: () => nav.criarEspaco(q.replace(/^espa[cç]o\s+/i, "")) });
   else if (q) r.push({ rot: `${modo === "atual" ? "Ir para" : "Abrir"} «${q}»`, dica: "Enter", f: () => nav.abrir(q, modo) });
@@ -114,6 +120,8 @@ function calculaItens() {
   const acoes = [
     { rot: "Nova aba", f: () => nav.novaAba() },
     { rot: "Limpar o histórico", f: () => nav.limparHistorico() },
+    { rot: "Dividir a tela…", f: () => abrePaleta("dividir") },
+    ...(E.divisao ? [{ rot: "Sair da divisão de tela", f: () => nav.sairDivisao() }] : []),
     { rot: ativaAba?.fixa ? "Desafixar esta aba" : "Fixar esta aba", f: () => ativaAba && nav.fixar(ativaAba.id) },
     { rot: "Fechar esta aba", f: () => ativaAba && nav.fecharAba(ativaAba.id) },
     { rot: "Recarregar", f: () => nav.acao("recarregar") },

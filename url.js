@@ -31,6 +31,8 @@ const ACOES_DESC = {
   "foco-endereco": "o mesmo que paleta-endereco (nome antigo)",
   "fechar-aba": "fecha a aba atual (uma aba fixa só dorme)",
   "fixar-aba": "fixa ou desafixa a aba atual (fixas viram favoritos e persistem)",
+  "dividir-tela": "divide a tela: a aba atual e outra lado a lado (abre a barra de comandos para escolher a outra)",
+  "sair-divisao": "volta a mostrar uma página só",
   "buscar-na-pagina": "abre a busca dentro da página atual (Enter vai ao próximo resultado, Shift+Enter ao anterior, Esc fecha)",
   "espaco-proximo": "vai para o próximo espaço",
   "aba-proxima": "próxima aba do espaço", "aba-anterior": "aba anterior do espaço",

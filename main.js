@@ -138,6 +138,7 @@ function salva() {
 const HANDLERS = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
   "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
+  "dividir-tela": () => abrePaleta("dividir"), "sair-divisao": () => saiDivisao(),
   "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
   "recarregar": () => ativaWC()?.reload(), "voltar": () => ativaWC()?.navigationHistory.goBack(), "avancar": () => ativaWC()?.navigationHistory.goForward(),
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
@@ -153,18 +154,38 @@ function montaMenu() {
 const ativaWC = () => abas.find(a => a.id === ativa)?.view?.webContents;
 const abaAtiva = () => abas.find(a => a.id === ativa);
 function estado() {
-  win?.webContents.send("abas", { ativa, espaco, espacos: espacos.map(({ id, nome, cor }) => ({ id, nome, cor })),
+  win?.webContents.send("abas", { ativa, espaco, divisao: divisao ? divisao.ids : null, espacos: espacos.map(({ id, nome, cor }) => ({ id, nome, cor })),
     abas: abas.map(a => ({ id: a.id, titulo: a.titulo, url: a.url, carregando: a.carregando, dormindo: a.dormindo, favicon: a.favicon || "", fixa: !!a.fixa, espaco: a.espaco })) });
 }
-function posiciona() { abaAtiva()?.view?.setBounds({ x: Math.round(area.x), y: Math.round(area.y), width: Math.round(area.width), height: Math.round(area.height) }); }
-function mostraView() {
-  const a = abaAtiva();
-  if (!a?.view || paleta) return;
-  win.contentView.addChildView(a.view);
-  try { a.view.setBorderRadius(10); } catch { /* versao sem suporte: fica com canto reto */ }
-  posiciona(); a.view.webContents.focus();
+// Quais paginas estao na janela agora: nenhuma com a barra de comandos aberta, uma, ou duas lado a lado (divisao de tela).
+let divisao = null;   // { ids: [esquerda, direita] } ou null
+const naJanela = new Set();
+const idsVisiveis = () => paleta ? [] : (divisao && divisao.ids.includes(ativa) ? divisao.ids : (ativa === null ? [] : [ativa]));
+const viewDe = id => abas.find(a => a.id === id)?.view;
+function posiciona() {
+  const ids = idsVisiveis(), GAP = 6, W = Math.round(area.width), X = Math.round(area.x), Y = Math.round(area.y), H = Math.round(area.height);
+  if (ids.length === 2) {
+    const esq = Math.floor((W - GAP) / 2);
+    viewDe(ids[0])?.setBounds({ x: X, y: Y, width: esq, height: H });
+    viewDe(ids[1])?.setBounds({ x: X + esq + GAP, y: Y, width: W - esq - GAP, height: H });
+  } else if (ids.length === 1) viewDe(ids[0])?.setBounds({ x: X, y: Y, width: W, height: H });
 }
-function escondeView() { const a = abaAtiva(); if (a?.view) win.contentView.removeChildView(a.view); }
+function sincroniza() {   // poe na janela exatamente as paginas que devem estar; as outras saem (a view nativa cobriria a interface)
+  const quer = new Set(idsVisiveis().map(viewDe).filter(Boolean));
+  for (const v of [...naJanela]) if (!quer.has(v)) { try { win.contentView.removeChildView(v); } catch { /* ja removida */ } naJanela.delete(v); }
+  for (const v of quer) if (!naJanela.has(v)) { win.contentView.addChildView(v); try { v.setBorderRadius(10); } catch { /* versao sem suporte: canto reto */ } naJanela.add(v); }
+  posiciona();
+  if (!paleta) abaAtiva()?.view?.webContents.focus();
+}
+function desanexa(v) { if (v && naJanela.has(v)) { try { win.contentView.removeChildView(v); } catch { /* ja removida */ } naJanela.delete(v); } }
+function dividir(idOutra) {
+  const o = abas.find(x => x.id === idOutra), a = abaAtiva();
+  if (!o || !a || o.id === a.id || o.espaco !== a.espaco) return;
+  if (o.dormindo) acorda(o);
+  divisao = { ids: [a.id, o.id] };
+  sincroniza(); estado();
+}
+function saiDivisao() { if (!divisao) return; divisao = null; sincroniza(); estado(); }
 
 // Cria (ou recria, ao acordar) a pagina de uma aba. Conteudo de site: sem Node, sem preload, isolado e em sandbox. Nada da interface vaza para ele.
 function criaView(a) {
@@ -176,6 +197,7 @@ function criaView(a) {
   a.view = view;
   wc.on("page-title-updated", (_e, t) => { a.titulo = t; estado(); if (a.fixa) salva(); });
   wc.on("page-favicon-updated", (_e, icones) => { const f = icones.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; estado(); if (a.fixa) salva(); } });
+  wc.on("focus", () => { if (divisao?.ids.includes(a.id) && ativa !== a.id) { ativa = a.id; a.ultimoUso = Date.now(); estado(); } });   // clicar no outro lado da divisao o torna a aba ativa
   wc.on("found-in-page", (_e, r) => { if (a.id === ativa) win?.webContents.send("busca-resultado", { ativo: r.activeMatchOrdinal, total: r.matches }); });
   wc.on("did-start-loading", () => { a.carregando = true; estado(); });
   wc.on("did-stop-loading", () => { a.carregando = false; estado(); registraVisita(wc.getURL(), wc.getTitle()); });
@@ -194,34 +216,34 @@ function novaAba(entrada) {
   a.view.webContents.loadURL(url);
   return a;
 }
+function acorda(a) { criaView(a); a.dormindo = false; a.carregando = true; a.view.webContents.loadURL(a.url); }   // recarrega o endereco (shortcut: o historico de voltar/avancar da aba se perde ao dormir)
 function ativaAba(id) {
   const nova = abas.find(x => x.id === id);
   if (!nova) return;
-  const velha = abaAtiva();
-  if (velha?.view) { win.contentView.removeChildView(velha.view); velha.ultimoUso = Date.now(); }
+  if (divisao && !divisao.ids.includes(id)) divisao = null;   // ir para outra aba sai da divisao
+  const velha = abaAtiva(); if (velha) velha.ultimoUso = Date.now();
   ativa = id;
   if (nova.espaco !== espaco) { espaco = nova.espaco; salva(); }
-  if (nova.dormindo) { criaView(nova); nova.dormindo = false; nova.carregando = true; nova.view.webContents.loadURL(nova.url); }   // acorda: recarrega o endereco (shortcut: o historico de voltar/avancar da aba se perde ao dormir)
+  if (nova.dormindo) acorda(nova);
   nova.ultimoUso = Date.now();
-  mostraView();
+  sincroniza();
   estado();
 }
-function dormeAba(a) { if (a.view && !a.view.webContents.isDestroyed()) a.view.webContents.close(); a.view = null; a.dormindo = true; }
+function dormeAba(a) { desanexa(a.view); if (a.view && !a.view.webContents.isDestroyed()) a.view.webContents.close(); a.view = null; a.dormindo = true; if (divisao?.ids.includes(a.id)) divisao = null; }
 function fechaAba(id) {
   const i = abas.findIndex(a => a.id === id);
   if (i < 0) return;
   const a = abas[i];
   const doEspaco = abas.filter(x => x.espaco === a.espaco && x.id !== id);
   if (a.fixa) {   // fechar uma fixa so a poe para dormir (como no Arc); para tirar, desafixe
-    if (ativa === id) escondeView();
     dormeAba(a);
     const outra = doEspaco.filter(x => !x.dormindo).sort((x, y) => y.ultimoUso - x.ultimoUso)[0];
     if (ativa === id) { outra ? ativaAba(outra.id) : (ativa = null, novaAba()); } else estado();
     return;
   }
-  if (ativa === id) escondeView();
+  if (divisao?.ids.includes(id)) divisao = null;   // fechar uma aba da divisao a desfaz
   abas.splice(i, 1);
-  if (a.view) a.view.webContents.close();
+  if (a.view) { desanexa(a.view); a.view.webContents.close(); }
   if (ativa === id) {
     const vizinha = doEspaco.find(x => abas.indexOf(x) >= i) || doEspaco.at(-1);   // a aba que ficou no lugar da fechada, ou a ultima
     ativa = null;
@@ -234,7 +256,8 @@ function ativaEspaco(id) {
   if (!espacos.some(e => e.id === id)) return;
   const alvo = abas.filter(a => a.espaco === id).sort((x, y) => y.ultimoUso - x.ultimoUso)[0];
   espaco = id; salva();
-  if (alvo) ativaAba(alvo.id); else { escondeView(); ativa = null; novaAba(); }
+  divisao = null;
+  if (alvo) ativaAba(alvo.id); else { ativa = null; novaAba(); }
 }
 function vaiEspaco(d) { const i = espacos.findIndex(e => e.id === espaco); ativaEspaco(espacos[(i + d + espacos.length) % espacos.length].id); }
 function criaEspaco(nome) {
@@ -266,11 +289,15 @@ ipcMain.on("busca-pagina", (_e, texto, direcao) => {   // busca dentro da pagina
   wc.findInPage(t, { forward: direcao !== "tras", findNext: direcao === "frente" || direcao === "tras" });
 });
 ipcMain.on("busca-pagina-fim", () => ativaWC()?.stopFindInPage("clearSelection"));
-ipcMain.on("paleta", (_e, aberta) => { paleta = !!aberta; paleta ? escondeView() : mostraView(); });
+ipcMain.on("paleta", (_e, aberta) => { paleta = !!aberta; sincroniza(); });
+ipcMain.on("dividir", (_e, id) => dividir(id));
+ipcMain.on("sair-divisao", () => saiDivisao());
 ipcMain.on("abrir", (_e, entrada, modo) => {
   const u = resolve(String(entrada), cfg.ajustes?.busca);
   if (!u) return;
-  if (modo === "atual" && ativaWC()) ativaWC().loadURL(u); else novaAba(u);
+  if (modo === "atual" && ativaWC()) ativaWC().loadURL(u);
+  else if (modo === "dividir" && ativa !== null) { const antes = ativa, n = novaAba(u); ativa = antes; divisao = { ids: [antes, n.id] }; sincroniza(); estado(); }   // abre ao lado da atual
+  else novaAba(u);
 });
 ipcMain.on("acao", (_e, nome) => { if (["recarregar", "voltar", "avancar", "inspecionar-interface"].includes(nome)) HANDLERS[nome](); });
 
@@ -280,7 +307,7 @@ function dormeAbasParadas() {
   if (!min) return;
   let mudou = false;
   for (const a of abas) {
-    if (a.id === ativa || a.dormindo || a.carregando || Date.now() - a.ultimoUso < min * 60000) continue;
+    if (a.id === ativa || divisao?.ids.includes(a.id) || a.dormindo || a.carregando || Date.now() - a.ultimoUso < min * 60000) continue;
     const wc = a.view.webContents;
     if (wc.isDestroyed() || wc.isCurrentlyAudible()) continue;   // nao dorme a que toca som
     dormeAba(a); mudou = true;
@@ -373,6 +400,21 @@ async function autoteste() {
     const dlDir = app.getPath("downloads"), dl = downloads[0];
     ok("download: salva dentro da pasta de downloads, com nome sanitizado e o conteudo certo", baixou && path.dirname(dl.caminho) === dlDir && !/[<>/\\]/.test(dl.nome) && fs.readFileSync(dl.caminho, "utf8") === "ola" && fs.readdirSync(dlDir).length === 1, dl?.nome);
     srv.close(); fechaAba(abaDl.id); await espera(300);
+
+    // ---- divisao de tela: duas paginas lado a lado
+    const primeira = abaAtiva(), segunda = novaAba("example.com");
+    await ate(() => !segunda.carregando, 6000); ativaAba(primeira.id);
+    dividir(segunda.id); await espera(300);
+    const bl = primeira.view.getBounds(), br = segunda.view.getBounds();
+    ok("divisao: duas paginas lado a lado, sem se sobrepor, ocupando a area toda", naJanela.size === 2 && bl.x < br.x && bl.x + bl.width <= br.x && Math.abs((br.x + br.width) - (bl.x + bl.width + 6 + br.width)) <= 1 && Math.abs(bl.width - br.width) <= 1 && br.x + br.width <= Math.round(area.x + area.width) + 1, `${bl.width}+${br.width}`);
+    segunda.view.webContents.emit("focus"); await espera(200);
+    ok("divisao: clicar no outro lado o torna a aba ativa, e a divisao continua", ativa === segunda.id && divisao?.ids.length === 2 && naJanela.size === 2);
+    await js("document.querySelector('#pill').click()"); await espera(300);
+    ok("divisao: a barra de comandos esconde as duas paginas e devolve as duas", naJanela.size === 0 && (await js("document.querySelector('#paleta-q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true")) && await ate(() => naJanela.size === 2));
+    saiDivisao(); await espera(200);
+    ok("divisao: sair deixa so a pagina ativa", naJanela.size === 1 && divisao === null && viewDe(ativa) === [...naJanela][0]);
+    dividir(primeira.id); await espera(200); fechaAba(segunda.id); await espera(300);
+    ok("divisao: fechar uma das abas desfaz a divisao", divisao === null && naJanela.size === 1);
 
     // ---- busca na pagina, numa pagina local com "banana" tres vezes
     const srv2 = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<p>banana uva banana pera banana</p>"); });

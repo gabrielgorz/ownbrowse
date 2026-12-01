@@ -42,6 +42,7 @@ img.favicon { background: transparent; }
 .aba { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 8px; border-radius: 9px; color: var(--texto-suave); position: relative; }
 .aba:hover { background: var(--vidro); color: var(--texto); }
 .aba.ativa { background: var(--vidro-forte); color: var(--texto); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.aba.lado { background: var(--vidro); box-shadow: inset 2px 0 0 var(--cor-destaque); color: var(--texto); }
 .aba.dormindo .titulo { opacity: .6; }
 .aba .titulo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aba .acoes { display: none; gap: 2px; }

@@ -1,0 +1,40 @@
+# Testa nos tres sistemas a cada push e pull request. E a UNICA forma de testar Windows e Linux sem ter as maquinas.
+# Nada aqui publica nada: so le o codigo (permissions: contents: read).
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  testes:
+    name: testes (${{ matrix.os }})
+    strategy:
+      fail-fast: false          # um sistema quebrado nao esconde o resultado dos outros
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Logica pura
+        run: npm test
+      - name: "Autoteste da interface (Linux: tela virtual e --no-sandbox)"
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run selftest:ci
+      - name: Autoteste da interface
+        if: runner.os != 'Linux'
+        run: npm run selftest
+      - name: "Medicao de peso (informativa, ainda sem limite por sistema)"
+        if: runner.os != 'Linux'
+        run: npm run medir
+        continue-on-error: true
+      - name: Config padrao valida (confere os arquivos de defaults/ contra o validador)
+        run: npm run check
+        env:
+          NAVEGADOR_HOME: ${{ github.workspace }}/defaults

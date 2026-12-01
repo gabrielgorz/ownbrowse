@@ -131,3 +131,32 @@ test("marcadores: limpeza do arquivo descarta lixo e repetidos", () => {
   assert.deepEqual(limpaMarcadores(d), [{ url: "https://ok.com", titulo: "ok", t: 1 }]);
   assert.deepEqual(limpaMarcadores(null), []); assert.deepEqual(limpaMarcadores({ versao: 9, itens: [] }), []); assert.deepEqual(limpaMarcadores({ itens: "x" }), []);
 });
+
+const { API_INTERFACE, padroesAjustes, comPadroes, atalhosFaltando, escolheInterface, requisicaoDaInterface } = require("../camadas.js");
+test("camadas: ajuste novo ganha o padrao sem reescrever o arquivo do usuario", () => {
+  const usuario = { abas: "topo", tema: "claro" };   // arquivo antigo: nao tem dormir_apos_min nem historico
+  const r = comPadroes(CAMPOS_AJUSTES, usuario);
+  assert.equal(r.abas, "topo"); assert.equal(r.tema, "claro");                     // o que o usuario escolheu vale
+  assert.equal(r.dormir_apos_min, 30); assert.equal(r.historico, true);            // o que faltava vem do padrao
+  assert.deepEqual(usuario, { abas: "topo", tema: "claro" });                      // e o objeto/arquivo dele nao muda
+  assert.deepEqual(Object.keys(padroesAjustes(CAMPOS_AJUSTES)), Object.keys(CAMPOS_AJUSTES));
+});
+test("camadas: atalhos novos sao listados, nunca recolocados", () => {
+  const padrao = { "CommandOrControl+T": "paleta-nova-aba", "CommandOrControl+F": "buscar-na-pagina", "CommandOrControl+W": "fechar-aba" };
+  const usuario = { "CommandOrControl+T": "paleta-nova-aba", "Alt+W": "fechar-aba" };   // trocou W por Alt+W e nao tem o F
+  assert.deepEqual(atalhosFaltando(padrao, usuario), [{ tecla: "CommandOrControl+F", acao: "buscar-na-pagina" }]);   // fechar-aba ja tem outra tecla: nao conta
+  assert.deepEqual(atalhosFaltando(padrao, {}).length, 3); assert.deepEqual(atalhosFaltando({}, usuario), []);
+});
+test("camadas: so usa a interface do usuario se estiver inteira e na API certa", () => {
+  const ok = { temDir: true, temIndex: true, manifesto: { api: API_INTERFACE } };
+  assert.equal(escolheInterface(ok).usar, "usuario");
+  assert.equal(escolheInterface({ temDir: false }).usar, "padrao"); assert.equal(escolheInterface({ temDir: false }).aviso, undefined);   // sem clone: nada a avisar
+  for (const ruim of [{ ...ok, temIndex: false }, { ...ok, manifesto: null }, { ...ok, manifesto: { api: "1" } }, { ...ok, manifesto: { api: API_INTERFACE + 1 } }, { ...ok, manifesto: { api: API_INTERFACE - 1 } }]) {
+    const r = escolheInterface(ruim); assert.equal(r.usar, "padrao"); assert.match(r.aviso, /pasta/);   // cai na padrao e diz por que, sem mexer no clone
+  }
+});
+test("camadas: a interface nunca busca codigo na rede", () => {
+  for (const u of ["file:///x/index.html", "data:text/css,a", "devtools://x", "blob:abc"]) assert.ok(requisicaoDaInterface(u, "script"), u);
+  assert.ok(requisicaoDaInterface("https://site.com/favicon.ico", "image"));       // favicons
+  for (const [u, tipo] of [["https://evil.com/x.js", "script"], ["http://evil.com/x", "xhr"], ["https://evil.com/", "mainFrame"], ["https://evil.com/s.css", "stylesheet"], ["ws://evil.com", "webSocket"], ["ftp://x/y", "image"]]) assert.ok(!requisicaoDaInterface(u, tipo), u + " " + tipo);
+});

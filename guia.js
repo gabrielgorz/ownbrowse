@@ -27,7 +27,10 @@ function schemaTeclas(acoes) {
     description: "tecla (formato do Electron, ex.: CommandOrControl+T) -> ação" };
 }
 
-function gerarGuia({ home, acoes, campos, css, versao }) {
+function gerarGuia({ home, acoes, campos, css, versao, atalhosFaltando = [], temInterface = false, apiInterface = 1 }) {
+  const faltam = atalhosFaltando.length
+    ? "### Atalhos padrão que esta pessoa ainda não tem\n\n| Tecla | Ação |\n|---|---|\n" + atalhosFaltando.map(x => `| \`${x.tecla}\` | \`${x.acao}\` |`).join("\n") + "\n\nPergunte antes de acrescentar; se ela aceitar, adicione ao `teclas.json`."
+    : "Esta pessoa já tem um atalho para cada ação padrão.";
   const { variaveis, seletores } = leCss(css);
   const linhasCampos = Object.entries(campos).map(([k, c]) => `| \`${k}\` | ${c.tipo}${c.valores ? ` (${c.valores.map(v => `\`${v}\``).join(" ou ")})` : ""}${c.min !== undefined ? ` ${c.min}–${c.max}` : ""} | \`${JSON.stringify(c.padrao)}\` | ${c.desc} |`).join("\n");
   const linhasAcoes = Object.entries(acoes).map(([k, d]) => `| \`${k}\` | ${d} |`).join("\n");
@@ -64,9 +67,40 @@ Não pode (e não tente): mudar o código do navegador por aqui, afrouxar o isol
 | \`estilo.css\` | você | o visual | ao vivo |
 | \`AGENTS.md\`, \`CLAUDE.md\`, \`schema/\`, \`referencia/\` | **o navegador**, a cada início | este guia, os esquemas e a referência | não edite: não persiste |
 | \`erro.txt\` | o navegador | por que uma edição foi recusada | some quando tudo está certo |
+| \`minhas-instrucoes.md\` | **a pessoa** (ou você, a pedido dela) | preferências que valem sempre | nunca é sobrescrito |
+| \`interface/\` | a pessoa | uma cópia da interface que ela mudou (veja "Mudar a interface por inteiro") | ao vivo; nunca é atualizada |
 | \`*.reset-<hora>\` | a saída de emergência | cópia do que havia antes de repor o padrão | só leitura |
 
 O estado que muda sozinho (espaços e abas fixas) fica em outra pasta, \`estado.json\` na pasta de dados do aplicativo. **Não o edite com o navegador aberto.**
+
+## Camadas e atualizações: o que é da pessoa nunca é tocado
+
+- **Do programa** (muda a cada atualização): o aplicativo, \`defaults/\` e os arquivos **gerados** desta pasta (\`AGENTS.md\`, \`CLAUDE.md\`, \`schema/\`, \`referencia/\`).
+- **Da pessoa** (uma atualização **nunca** apaga, sobrescreve nem reordena): \`ajustes.json\`, \`teclas.json\`, \`estilo.css\`, \`interface/\` (se existir),
+  \`minhas-instrucoes.md\` e qualquer arquivo que você criar aqui. Para guardar uma preferência da pessoa, escreva em \`minhas-instrucoes.md\`, e **leia-o** se existir.
+- Um campo novo de \`ajustes.json\` introduzido por uma versão nova **vale com o valor padrão sem alterar o arquivo da pessoa**. Atalhos novos **não** são acrescentados
+  (ela pode ter removido um de propósito): são listados abaixo para você oferecer.
+
+${faltam}
+
+## Mudar a interface por inteiro (clonar)
+
+O visual (\`estilo.css\`) e as configurações cobrem a maior parte dos pedidos. Para mudar a **estrutura** (onde ficam as coisas, novos painéis, outro comportamento da barra
+lateral), **clone a interface e edite o clone**:
+
+\`\`\`
+navegador --clonar-interface        # no repositório: npm run clonar-interface
+\`\`\`
+
+Isso copia a interface para \`interface/\` (com \`interface.json\`). **A partir daí ela é da pessoa e nunca é atualizada.** O navegador a recarrega sozinho ao editar. Regras:
+
+- A interface só fala com o navegador pela API \`window.nav\` (lista em \`referencia/nav-api.md\`). Ela **não** muda o motor, as abas nem o armazenamento: isso é do programa.
+  Se o pedido exige algo que \`window.nav\` não tem, diga que precisa de uma mudança no programa (ou, no futuro, de um plugin). Não invente chamadas.
+- A interface **não busca código na rede**: scripts, estilos e requisições são bloqueados (só imagens http(s), para os ícones dos sites). Não tente contornar isso.
+- \`interface.json\` guarda \`api\` (o contrato, hoje **${apiInterface}**) e \`clonadoDe\` (a versão). Se uma atualização mudar a API, o navegador usa a interface padrão,
+  **mostra um aviso e mantém a pasta da pessoa intacta**. Compare \`interface/\` com \`referencia/interface/\` (a versão atual) e atualize o clone.
+- Voltar ao padrão: renomeie ou apague \`interface/\`, ou use \`${TECLA_EMERGENCIA}\` (o clone vira \`interface.reset-<hora>\`).
+- Estado agora: ${temInterface ? "**esta pessoa já tem uma interface clonada**" : "esta pessoa usa a interface padrão"}.
 
 ## \`ajustes.json\`
 
@@ -87,21 +121,21 @@ ${linhasAcoes}
 
 ## \`estilo.css\`
 
-Sobrescreve o visual. As **variáveis** são a interface estável: prefira mudá-las. Seus valores padrão (de \`referencia/base.css\`):
+Sobrescreve o visual. As **variáveis** são a interface estável: prefira mudá-las. Seus valores padrão (de \`referencia/interface/base.css\`):
 
 | Variável | Padrão |
 |---|---|
 ${linhasVars}
 
 \`--cor-espaco\` é trocada pelo navegador conforme o espaço ativo (cada espaço tem a sua cor); para uma cor fixa, defina \`--cor-destaque\`.
-Os **seletores** abaixo existem hoje; eles **podem mudar entre versões**, então use CSS livre só quando uma variável não bastar, e leia \`referencia/base.css\` antes:
+Os **seletores** abaixo existem hoje; eles **podem mudar entre versões**, então use CSS livre só quando uma variável não bastar, e leia \`referencia/interface/base.css\` antes:
 
 ${seletores.map(s => `\`${s}\``).join(" ")}
 
 ### Receitas
 
 - **Mais escuro:** \`:root { --fundo: #08080b; --vidro: rgba(255,255,255,.05); }\`
-- **Ajustar só o tema claro:** as variáveis do claro ficam no bloco \`@media (prefers-color-scheme: light)\` de \`referencia/base.css\`; para mudar uma, repita esse bloco no seu \`estilo.css\`.
+- **Ajustar só o tema claro:** as variáveis do claro ficam no bloco \`@media (prefers-color-scheme: light)\` de \`referencia/interface/base.css\`; para mudar uma, repita esse bloco no seu \`estilo.css\`.
 - **Cor fixa em todos os espaços:** \`body { background: #1b1b22; }\`
 - **Página sem cantos arredondados:** \`:root { --raio: 0; }\`
 - **Barra lateral mais estreita:** \`:root { --largura-lateral: 210px; }\`
@@ -109,7 +143,8 @@ ${seletores.map(s => `\`${s}\``).join(" ")}
 
 ## Referência
 
-- \`referencia/base.css\` e \`referencia/index.html\`: o CSS e a estrutura da interface, para ver os seletores reais.
+- \`referencia/interface/\`: a interface padrão **desta versão** (HTML, CSS e JS), para ver os seletores reais e comparar com um clone.
+- \`referencia/nav-api.md\`: as chamadas de \`window.nav\`.
 - Nada aqui altera o motor, os sites nem o armazenamento: só a interface.
 `;
 }

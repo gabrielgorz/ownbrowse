@@ -6,12 +6,13 @@ const os = require("node:os");
 const path = require("node:path");
 const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFuturo, ESTADO_VERSAO, checaConfig, ACOES: LISTA_ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA } = require("./url.js");
 const { gerarGuia, schemaAjustes, schemaTeclas } = require("./guia.js");
+const { API_INTERFACE, comPadroes, atalhosFaltando, escolheInterface, requisicaoDaInterface } = require("./camadas.js");
 const { buscaHistorico, apara } = require("./historico.js");
 const { nomeSeguro, unico } = require("./downloads.js");
 const { limpaMarcadores, alterna, VERSAO: MARC_VERSAO } = require("./marcadores.js");
 const { VERSAO: PERM_VERSAO, PEDE, LIBERADAS, origemDe, textoPedido, decisao, limpaPermissoes } = require("./permissoes.js");
 
-const TESTE = process.argv.includes("--teste"), MEDIR = process.argv.includes("--medir"), CHECK = process.argv.includes("--check");
+const TESTE = process.argv.includes("--teste"), MEDIR = process.argv.includes("--medir"), CHECK = process.argv.includes("--check"), CLONAR = process.argv.includes("--clonar-interface");
 // Pasta de configuracao do USUARIO (o agente edita aqui). Teste e medicao usam uma pasta temporaria: nunca tocam na sua.
 const CONFIG = process.env.NAVEGADOR_HOME || ((TESTE || MEDIR) ? fs.mkdtempSync(path.join(os.tmpdir(), "navegador-cfg-")) : path.join(os.homedir(), ".config", "navegador"));
 // Teste e medicao nunca tocam no seu estado de verdade (espacos e abas fixas).
@@ -34,19 +35,51 @@ function semeia() {   // copia o padrao so do que FALTA: nunca sobrescreve o que
 function escreveGuia() {   // arquivos GERADOS (iguais aos do Herdr): refletem o que o codigo aceita, e por isso nunca ficam desatualizados
   const grava = (rel, texto) => { const p = path.join(CONFIG, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, texto); };
   const css = fs.readFileSync(path.join(__dirname, "shell", "base.css"), "utf8");
-  grava("AGENTS.md", gerarGuia({ home: CONFIG, acoes: ACOES_DESC, campos: CAMPOS_AJUSTES, css, versao: app.getVersion() }));
+  let usuarioTeclas = {}, padraoTeclas = {};
+  try { usuarioTeclas = JSON.parse(fs.readFileSync(path.join(CONFIG, "teclas.json"), "utf8")); } catch { /* sem teclas validas: tudo conta como faltando */ }
+  try { padraoTeclas = JSON.parse(fs.readFileSync(path.join(__dirname, "defaults", "teclas.json"), "utf8")); } catch { /* sem padrao */ }
+  grava("AGENTS.md", gerarGuia({ home: CONFIG, acoes: ACOES_DESC, campos: CAMPOS_AJUSTES, css, versao: app.getVersion(), atalhosFaltando: atalhosFaltando(padraoTeclas, usuarioTeclas),
+    temInterface: fs.existsSync(path.join(CONFIG, "interface")), apiInterface: API_INTERFACE }));
   grava("CLAUDE.md", "# Instruções\n\nLeia `AGENTS.md`, nesta pasta. Ele é escrito pelo Navegador a cada início e descreve tudo o que você pode mudar.\n");
   grava("schema/ajustes.schema.json", JSON.stringify(schemaAjustes(CAMPOS_AJUSTES), null, 2) + "\n");
   grava("schema/teclas.schema.json", JSON.stringify(schemaTeclas(ACOES_DESC), null, 2) + "\n");
-  grava("referencia/base.css", css);
-  grava("referencia/index.html", fs.readFileSync(path.join(__dirname, "shell", "index.html"), "utf8"));
+  for (const velho of ["referencia/base.css", "referencia/index.html"]) fs.rmSync(path.join(CONFIG, velho), { force: true });   // gerados por versoes antigas
+  for (const n of fs.readdirSync(path.join(__dirname, "shell"))) grava(`referencia/interface/${n}`, fs.readFileSync(path.join(__dirname, "shell", n), "utf8"));   // a interface padrao DESTA versao, para comparar com um clone
+  const nomes = [...fs.readFileSync(path.join(__dirname, "preload.js"), "utf8").matchAll(/\b([a-zA-Z]+):\s*(?:\([^)]*\)|[a-zA-Z_]+)\s*=>/g)].map(m => m[1]);   // toda `nome: (...) =>` do preload
+  grava("referencia/nav-api.md", `# window.nav (API da interface, versão ${API_INTERFACE})\n\nGerado de preload.js. Funções que começam com \`ao\` registram um ouvinte; as demais enviam um comando ao navegador, que **valida tudo** do lado dele.\n\n${[...new Set(nomes)].map(n => "- `nav." + n + "`").join("\n")}\n`);
+}
+// ---------------------------------------------------------------- interface: a padrao (do programa) ou um clone do usuario (nunca atualizado)
+const DIR_INTERFACE = () => path.join(CONFIG, "interface");
+let interfaceAtual = { usar: "padrao" };
+function infoInterface() {
+  const dir = DIR_INTERFACE(); let manifesto = null;
+  try { manifesto = JSON.parse(fs.readFileSync(path.join(dir, "interface.json"), "utf8")); } catch { /* ausente ou ruim: escolheInterface decide */ }
+  return escolheInterface({ temDir: fs.existsSync(dir), temIndex: fs.existsSync(path.join(dir, "index.html")), manifesto });
+}
+const arquivoInterface = () => interfaceAtual.usar === "usuario" ? path.join(DIR_INTERFACE(), "index.html") : path.join(__dirname, "shell", "index.html");
+function carregaInterface() { interfaceAtual = infoInterface(); return win.loadFile(arquivoInterface()); }
+function clonaInterface() {   // copia a interface padrao para a pasta do usuario. Nunca sobrescreve.
+  const dir = DIR_INTERFACE();
+  if (fs.existsSync(dir)) throw new Error(`${dir} já existe: renomeie ou apague antes (nunca sobrescrevo o que é seu)`);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const n of fs.readdirSync(path.join(__dirname, "shell"))) fs.copyFileSync(path.join(__dirname, "shell", n), path.join(dir, n));
+  fs.writeFileSync(path.join(dir, "interface.json"), JSON.stringify({ api: API_INTERFACE, clonadoDe: { versao: app.getVersion() } }, null, 2) + "\n");
+}
+function assinaturaInterface() {   // muda quando um arquivo da interface do usuario e criado, editado ou apagado
+  const dir = DIR_INTERFACE(); if (!fs.existsSync(dir)) return "";
+  const lista = []; const anda = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (lista.length > 400) return; e.isDirectory() ? anda(p) : lista.push(`${p}:${fs.statSync(p).mtimeMs}:${fs.statSync(p).size}`); } };
+  try { anda(dir); } catch { return "erro"; }
+  return lista.join("|");
 }
 // Saida de emergencia (tecla fixa, fora do teclas.json): guarda a config atual como *.reset-<hora> e volta ao padrao.
 function repoeConfig() {
   const t = Date.now();
   for (const n of ARQS_CONFIG) { const p = path.join(CONFIG, n); if (fs.existsSync(p)) fs.renameSync(p, `${p}.reset-${t}`); }
+  const dirI = DIR_INTERFACE(), tinhaClone = fs.existsSync(dirI);
+  if (tinhaClone) fs.renameSync(dirI, `${dirI}.reset-${t}`);   // o clone da interface tambem vai de lado (nada e apagado)
   semeia();
   carregaConfig();
+  if (win && tinhaClone) carregaInterface();
 }
 
 // ---------------------------------------------------------------- config (arquivos que o agente edita)
@@ -54,7 +87,7 @@ function le(nome) { return fs.readFileSync(path.join(CONFIG, nome), "utf8"); }
 function carregaConfig() {
   const erros = [];
   const novo = { ...cfg };
-  try { const a = JSON.parse(le("ajustes.json")); const e = validaAjustes(a); e ? erros.push(`ajustes.json: ${e}`) : (novo.ajustes = a); } catch (e) { erros.push(`ajustes.json: ${e.message}`); }
+  try { const a = JSON.parse(le("ajustes.json")); const e = validaAjustes(a); e ? erros.push(`ajustes.json: ${e}`) : (novo.ajustes = comPadroes(CAMPOS_AJUSTES, a)); } catch (e) { erros.push(`ajustes.json: ${e.message}`); }
   try { const t = JSON.parse(le("teclas.json")); const e = validaTeclas(t); e ? erros.push(`teclas.json: ${e}`) : (novo.teclas = t); } catch (e) { erros.push(`teclas.json: ${e.message}`); }
   try { novo.css = le("estilo.css"); } catch (e) { erros.push(`estilo.css: ${e.message}`); }
   marcaVista = marcas();
@@ -63,7 +96,7 @@ function carregaConfig() {
   const arq = path.join(CONFIG, "erro.txt");
   if (erros.length) fs.writeFileSync(arq, erros.join("\n") + "\n"); else fs.rmSync(arq, { force: true });
   montaMenu();
-  win?.webContents.send("config", { ajustes: cfg.ajustes, css: cfg.css, erros });
+  win?.webContents.send("config", { ajustes: cfg.ajustes, css: cfg.css, erros: interfaceAtual.aviso ? [...erros, interfaceAtual.aviso] : erros });   // o aviso da interface nao e erro de config: so aparece, nao vai para erro.txt
 }
 const marcas = () => ARQS_CONFIG.map(n => { try { return fs.statSync(path.join(CONFIG, n)).mtimeMs; } catch { return 0; } }).join(",");
 let marcaVista = "";
@@ -71,7 +104,8 @@ function vigia() {
   let t;
   fs.watch(CONFIG, (_ev, nome) => { if (nome === "erro.txt") return; clearTimeout(t); t = setTimeout(carregaConfig, 150); });
   // fs.watch perde eventos de vez em quando (macOS, Windows, pastas sincronizadas): conferir as datas a cada 1 s garante que a edicao sempre chega
-  setInterval(() => { if (marcas() !== marcaVista) carregaConfig(); }, 1000);
+  let sigI = assinaturaInterface();
+  setInterval(() => { if (marcas() !== marcaVista) carregaConfig(); const n = assinaturaInterface(); if (n !== sigI) { sigI = n; carregaInterface().then(() => carregaConfig()).catch(() => {}); } }, 1000);   // editar, criar ou apagar a interface do usuario a recarrega
 }
 
 // ---------------------------------------------------------------- estado que persiste: espacos e abas fixas (userData/estado.json)
@@ -389,7 +423,12 @@ function dormeAbasParadas() {
 }
 
 // ---------------------------------------------------------------- partida
-if (CHECK) {   // `navegador --check`: confere a config sem abrir janela (codigo 0 = ok)
+if (CLONAR) {   // `navegador --clonar-interface`: sem janela
+  app.whenReady().then(() => {
+    try { semeia(); clonaInterface(); console.log(`Interface clonada em ${DIR_INTERFACE()}. Ela agora é sua e nunca é atualizada; edite à vontade (o navegador recarrega sozinho).`); app.exit(0); }
+    catch (e) { console.log(e.message); app.exit(1); }
+  });
+} else if (CHECK) {   // `navegador --check`: confere a config sem abrir janela (codigo 0 = ok)
   app.whenReady().then(() => {
     if (!fs.existsSync(CONFIG)) { console.log(`Ainda não há configuração em ${CONFIG}: ela é criada com o padrão no primeiro início.`); return app.exit(0); }   // checar nunca escreve nada
     const erros = checaConfig(CONFIG);
@@ -397,6 +436,8 @@ if (CHECK) {   // `navegador --check`: confere a config sem abrir janela (codigo
     app.exit(erros.length ? 1 : 0);
   });
 } else app.whenReady().then(() => {
+  // A interface (padrao ou clone) nunca busca codigo na rede: so arquivos locais, data: e imagens (favicons). As abas usam outras sessoes e nao passam por aqui.
+  session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !requisicaoDaInterface(d.url, d.resourceType) }));
   semeia();
   escreveGuia();
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
@@ -404,7 +445,7 @@ if (CHECK) {   // `navegador --check`: confere a config sem abrir janela (codigo
     ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } } : {}),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   if (!MAC) win.setMenuBarVisibility(false);   // sem barra de menu; os atalhos do teclas.json continuam valendo
-  win.loadFile(path.join(__dirname, "shell", "index.html"));
+  carregaInterface();
   win.webContents.on("will-navigate", e => e.preventDefault());                 // a interface nunca navega para fora
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.once("did-finish-load", () => {
@@ -578,7 +619,7 @@ async function autoteste() {
     const lerCfg = n => fs.readFileSync(path.join(CONFIG, n), "utf8");
     const guia = lerCfg("AGENTS.md");
     ok("guia do agente gerado, com toda acao e campo", LISTA_ACOES.every(a => guia.includes("`" + a + "`")) && Object.keys(CAMPOS_AJUSTES).every(c => guia.includes("`" + c + "`")) && lerCfg("CLAUDE.md").includes("AGENTS.md"));
-    ok("esquemas e referencia gerados", JSON.parse(lerCfg("schema/ajustes.schema.json")).properties.abas.enum.includes("arc") && lerCfg("referencia/base.css").includes("--cor-espaco") && fs.existsSync(path.join(CONFIG, "referencia", "index.html")));
+    ok("esquemas e referencia gerados", JSON.parse(lerCfg("schema/ajustes.schema.json")).properties.abas.enum.includes("arc") && lerCfg("referencia/interface/base.css").includes("--cor-espaco") && fs.existsSync(path.join(CONFIG, "referencia", "interface", "shell.js")) && lerCfg("referencia/nav-api.md").includes("nav.moverAba") && lerCfg("referencia/nav-api.md").includes("nav.aoMudarAbas"));
     ok("todo item de ACOES_DESC tem implementacao", JSON.stringify(Object.keys(HANDLERS).sort()) === JSON.stringify([...LISTA_ACOES].sort()));
     fs.writeFileSync(css, "/* meu estilo */\n"); semeia();
     ok("semear nunca sobrescreve o que o usuario editou", lerCfg("estilo.css") === "/* meu estilo */\n");
@@ -590,6 +631,47 @@ async function autoteste() {
     const guardou = fs.readdirSync(CONFIG).some(n => /^ajustes\.json\.reset-\d+$/.test(n));
     ok("emergencia: guarda a config quebrada e volta ao padrao", guardou && checaConfig(CONFIG).length === 0 && !fs.existsSync(path.join(CONFIG, "erro.txt")) && cfg.ajustes.abas === "arc");
     ok("tecla de emergencia nao pode ser remapeada", validaTeclas({ [TECLA_EMERGENCIA]: "nova-aba" }) !== null);
+
+    // ---- ATUALIZACAO: simula o que acontece quando uma versao nova inicia. Nada do usuario pode ser tocado.
+    const meuAj = JSON.stringify({ abas: "arc", busca: "https://duckduckgo.com/?q=%s", inicio: "https://duckduckgo.com" });   // arquivo antigo: sem os campos novos
+    fs.writeFileSync(css, "/* meu estilo */\n"); fs.writeFileSync(aj, meuAj);
+    fs.writeFileSync(path.join(CONFIG, "teclas.json"), JSON.stringify({ "CommandOrControl+T": "paleta-nova-aba" }));   // sem a maioria dos atalhos
+    fs.writeFileSync(path.join(CONFIG, "minhas-instrucoes.md"), "Prefiro tudo em português.\n");
+    const arqsUsuario = ["estilo.css", "ajustes.json", "teclas.json", "minhas-instrucoes.md"], fotoUsuario = () => arqsUsuario.map(lerCfg).join("\u0001");
+    const fotoAntes = fotoUsuario();
+    semeia(); escreveGuia();   // o que uma versao nova faz ao iniciar
+    ok("atualizacao: nenhum arquivo do usuario e tocado (nem reescrito, nem recolocado)", fotoUsuario() === fotoAntes);
+    ok("atualizacao: campo novo de ajustes vale com o padrao sem reescrever o arquivo", await ate(() => cfg.ajustes?.dormir_apos_min === 30 && cfg.ajustes.historico === true && cfg.ajustes.tema === "escuro") && lerCfg("ajustes.json") === meuAj);
+    const guia2 = lerCfg("AGENTS.md");
+    ok("atualizacao: o guia lista os atalhos novos que a pessoa nao tem e cita as instrucoes dela", guia2.includes("Atalhos padrão que esta pessoa ainda não tem") && guia2.includes("`buscar-na-pagina`") && guia2.includes("`marcar-pagina`") && guia2.includes("minhas-instrucoes.md"));
+
+    // ---- INTERFACE CLONADA: do usuario, nunca atualizada, recarrega ao editar, sem rede, com fallback
+    clonaInterface();
+    const clone = DIR_INTERFACE(), fotoClone = () => fs.readdirSync(clone).sort().map(n => n + ":" + fs.readFileSync(path.join(clone, n), "utf8")).join("\u0001");
+    ok("clonar: copia a interface e registra a API e a versao", fs.existsSync(path.join(clone, "shell.js")) && JSON.parse(lerCfg("interface/interface.json")).api === API_INTERFACE && !!JSON.parse(lerCfg("interface/interface.json")).clonadoDe?.versao);
+    let recusou = false; try { clonaInterface(); } catch { recusou = true; }
+    ok("clonar: nunca sobrescreve um clone que ja existe", recusou);
+    fs.appendFileSync(path.join(clone, "shell.js"), "\ndocument.body.dataset.meu = 'sim';\n");   // o usuario (ou a IA dele) edita o clone
+    ok("interface do usuario: e carregada, o codigo dela roda e recarrega sozinha ao editar", await ate(async () => win.webContents.getURL().includes("/interface/index.html") && (await js("document.body.dataset.meu")) === "sim", 10000));
+    await js("document.querySelector('#pill').click()"); await espera(300);
+    ok("interface do usuario: continua funcional (barra de comandos abre e fecha)", (await js("!document.querySelector('#paleta').hidden")) && (await js("document.querySelector('#paleta-q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true")) && await ate(() => naJanela.size >= 1));
+    // sem rede: tira a CSP do clone (como um clone mal feito faria) e tenta carregar um script de fora
+    const srv4 = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "application/javascript" }); r.end("window.pwned = 1;"); });
+    await new Promise(r => srv4.listen(0, "127.0.0.1", r));
+    const idx = path.join(clone, "index.html"); fs.writeFileSync(idx, fs.readFileSync(idx, "utf8").replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*/, ""));
+    await ate(async () => (await js("document.querySelectorAll('meta[http-equiv]').length")) === 0, 10000);
+    const rede = await js(`new Promise(r => { const s = document.createElement('script'); s.src = 'http://127.0.0.1:${srv4.address().port}/x.js'; s.onload = () => r('rodou'); s.onerror = () => r('bloqueado'); document.head.append(s); })`);
+    ok("interface: mesmo sem CSP, nao carrega codigo da rede", rede === "bloqueado" && (await js("window.pwned")) === undefined, rede);
+    srv4.close();
+    // API incompativel: volta a padrao, avisa, e NAO toca no clone
+    const fotoEditado = fotoClone(), manifesto = path.join(clone, "interface.json");
+    fs.writeFileSync(manifesto, JSON.stringify({ api: API_INTERFACE + 1 })); const fotoComApiErrada = fotoClone();
+    ok("API incompativel: usa a interface padrao e mostra o aviso", await ate(async () => !win.webContents.getURL().includes("/interface/index.html") && (await js("!document.querySelector('#erro').hidden && /API/.test(document.querySelector('#erro').textContent)")), 10000));
+    ok("API incompativel: a pasta do usuario fica exatamente como estava", fotoClone() === fotoComApiErrada && fotoEditado !== undefined);
+    // emergencia: o clone vai de lado e a padrao volta
+    repoeConfig();
+    ok("emergencia: o clone e guardado de lado (interface.reset-*), nada e apagado, e a padrao volta", fs.readdirSync(CONFIG).some(n => /^interface\.reset-\d+$/.test(n)) && !fs.existsSync(clone) && await ate(async () => win.webContents.getURL().includes("/shell/index.html") && (await js("typeof nav")) === "object", 10000));
+    fs.rmSync(path.join(CONFIG, "minhas-instrucoes.md"), { force: true });
 
     // capturePage falha de vez em quando com a janela coberta ("UnknownVizError"): tenta de novo; o print da janela inteira e opcional
     const captura = async wc => { for (let n = 0; n < 5; n++) { try { return await wc.capturePage(); } catch { await espera(500); } } return null; };

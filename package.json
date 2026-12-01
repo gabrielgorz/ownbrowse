@@ -10,7 +10,8 @@
     "medir": "electron . --medir",
     "check": "electron . --check",
     "empacotar": "electron-builder --dir",
-    "instalador": "electron-builder"
+    "instalador": "electron-builder",
+    "clonar-interface": "electron . --clonar-interface"
   },
   "license": "UNLICENSED",
   "private": true,
@@ -30,6 +31,7 @@
       "preload.js",
       "url.js",
       "guia.js",
+      "camadas.js",
       "historico.js",
       "downloads.js",
       "permissoes.js",

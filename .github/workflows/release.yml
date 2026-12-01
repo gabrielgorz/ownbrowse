@@ -1,0 +1,52 @@
+# Ao publicar uma tag vX.Y.Z: monta os instaladores nos tres sistemas e os anexa a uma Release do GitHub, com checksums.
+# Os instaladores NAO sao assinados (ver docs/ARQUITETURA.md, secao 10): macOS e Windows vao mostrar aviso de app nao confiavel.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write               # so para criar a Release
+jobs:
+  empacotar:
+    name: instalador (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Instalador
+        run: npx electron-builder --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"     # sem assinatura de codigo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-${{ matrix.os }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: error
+  publicar:
+    needs: empacotar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: pacotes
+          merge-multiple: true
+      - name: Checksums
+        run: cd pacotes && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Criar a Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" pacotes/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

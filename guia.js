@@ -146,9 +146,20 @@ A pessoa pode descrever uma mudança direto no navegador (o "+" abre a barra de 
 
 - **Foi tirada uma foto** dos arquivos da pessoa antes de você começar, e ela verá exatamente o que você mudou e poderá **desfazer**. Mesmo assim, mude o mínimo necessário.
 - Seu comando só tem as ferramentas de **ler e editar arquivos**: você não roda comandos, e **não instala plugins**. Escreva plugins novos em \`meus-plugins/<id>/\` (**nunca** em \`plugins/\`); depois do seu trabalho o navegador oferece "Revisar e instalar", e quem aprova é a pessoa. **Nunca diga que instalou**: diga que criou o plugin e que ela precisa revisar e instalar; e diga como ela vai usá-lo (por exemplo, "abra o + e digite o nome do comando").
-- Os arquivos que você pode mudar: \`ajustes.json\`, \`teclas.json\`, \`estilo.css\`, \`minhas-instrucoes.md\`, \`interface/\` (se ela já clonou) e \`meus-plugins/\`. **Nunca** \`plugins.lock.json\`, \`plugins/\`, \`AGENTS.md\`, \`CLAUDE.md\`, \`schema/\` nem \`referencia/\`.
+- Os arquivos que você pode mudar: \`ajustes.json\`, \`teclas.json\`, \`estilo.css\`, \`minhas-instrucoes.md\`, \`terminais.json\` (só propostas), \`interface/\` (se ela já clonou) e \`meus-plugins/\`. **Nunca** \`plugins.lock.json\`, \`plugins/\`, \`AGENTS.md\`, \`CLAUDE.md\`, \`schema/\` nem \`referencia/\`.
 - Se o pedido exigir algo que o navegador não oferece (bloquear anúncios, mexer no conteúdo das páginas, terminal, extensões do Chrome, painéis com dados externos), **diga isso com clareza** e proponha o que dá para fazer. Não improvise nem finja que fez.
 - Feche com 2 a 4 linhas: o que mudou e onde. Responda em português.
+
+## Terminais (um terminal com IA dentro do navegador)
+
+O navegador abre terminais de verdade em abas (\`+\` > "Novo terminal…"): o shell do sistema, o Claude Code (se estiver instalado) e os que **você propuser** em \`terminais.json\`. **Quem aprova é a pessoa, não você.**
+
+- Para sugerir um terminal (por exemplo "um terminal com o Codex"), escreva em \`terminais.json\`, nesta pasta: \`{ "terminais": [{ "nome": "Codex", "comando": "codex", "args": [], "cwd": "~" }] }\`. Isso é só uma **proposta**: ela aparece em "Novo terminal…" como "Revisar e aprovar", e **nada roda** até a pessoa ver o comando exato e aprovar.
+- \`comando\` é um **programa** (nome ou caminho), **nunca uma linha de shell**: sem aspas, \`;\`, \`&\`, \`|\`, \`$\`, \`<\`, \`>\`, \`(\`, \`)\`, \`*\`, \`?\`. Os \`args\` são uma lista, passada ao programa sem interpretação de shell. \`cwd\` é \`~\`, \`~/pasta\` ou um caminho completo.
+- Propostas inválidas são recusadas com o motivo (aparecem na mesma lista). No máximo 20 propostas e 8 terminais abertos.
+- **Se você mudar o comando de uma proposta já aprovada**, ela volta a pedir aprovação; a antiga continua valendo como estava. Não tente editar nada fora desta pasta para "aprovar".
+- Um terminal pode fazer **tudo** o que a pessoa faz no computador. Proponha só programas que ela conhece e pediu, e diga na sua resposta que ela precisa revisar e aprovar.
+- Sites e plugins **não** conseguem abrir terminais. Você não abre terminais: só propõe.
 
 ## \`ajustes.json\`
 

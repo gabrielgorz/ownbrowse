@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld("nav", {
   importarFontes: () => ipcRenderer.invoke("importar-fontes"), importarLer: alvo => ipcRenderer.invoke("importar-ler", alvo), importarAplicar: (id, escolha) => ipcRenderer.invoke("importar-aplicar", id, escolha), importarDescartar: id => ipcRenderer.send("importar-descartar", id),
   agenteEstado: () => ipcRenderer.invoke("agente-estado"), agentePreparar: () => ipcRenderer.invoke("agente-preparar"), agenteAprovar: id => ipcRenderer.invoke("agente-aprovar", id),
   agentePedir: texto => ipcRenderer.invoke("agente-pedir", texto), agenteCancelar: () => ipcRenderer.invoke("agente-cancelar"), agenteDesfazer: id => ipcRenderer.invoke("agente-desfazer", id),
+  terminalLista: () => ipcRenderer.invoke("terminal-lista"), terminalPreparar: chave => ipcRenderer.invoke("terminal-preparar", chave), terminalAprovar: id => ipcRenderer.invoke("terminal-aprovar", id),
+  terminalAbrir: perfilId => ipcRenderer.invoke("terminal-abrir", perfilId), terminalRevogar: perfilId => ipcRenderer.invoke("terminal-revogar", perfilId),
   abrir: (entrada, modo) => ipcRenderer.send("abrir", entrada, modo), paleta: aberta => ipcRenderer.send("paleta", aberta), acao: n => ipcRenderer.send("acao", n),
   aoMudarAbas: fn => ouve("abas", fn), aoMudarConfig: fn => ouve("config", fn), aoAbrirPaleta: fn => ouve("paleta", fn), aoMudarDownloads: fn => ouve("downloads", fn), aoAbrirBusca: fn => ouve("busca-abrir", fn), aoPedirPermissao: fn => ouve("permissao-pedido", fn), aoMensagemPlugin: fn => ouve("plugin-mensagem", fn), aoResultadoBusca: fn => ouve("busca-resultado", fn),
 });

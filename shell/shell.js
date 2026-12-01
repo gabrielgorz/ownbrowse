@@ -7,12 +7,13 @@ const el = (tag, props = {}, ...filhos) => {
 };
 const SVG = "http://www.w3.org/2000/svg";
 const ICONES = { voltar: "M15 5l-7 7 7 7", avancar: "M9 5l7 7-7 7", recarregar: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", mais: "M12 5v14M5 12h14", fechar: "M6 6l12 12M18 6L6 18",
-  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14", cima: "M6 15l6-6 6 6", baixo: "M6 9l6 6 6-6", faisca: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z", estrela: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
+  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14", cima: "M6 15l6-6 6 6", baixo: "M6 9l6 6 6-6", terminal: "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5", faisca: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z", estrela: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
 const icone = nome => { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(SVG, "path"); p.setAttribute("d", ICONES[nome]); s.append(p); return s; };
 let E = { abas: [], ativa: null, espaco: null, espacos: [] };   // ultimo estado vindo do processo principal
 
 const dominio = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
 function favicon(a) {   // icone do site; sem ele, uma bolinha com a inicial
+  if (a.tipo === "terminal") return el("span", { className: "favicon icone-terminal" }, icone("terminal"));   // aba de terminal: icone proprio, nunca o que o programa pedir
   if ((a.favicon || "").startsWith("data:image/")) { const i = el("img", { className: "favicon", src: a.favicon, alt: "" }); i.onerror = () => i.replaceWith(inicial(a)); return i; }
   return inicial(a);
 }
@@ -44,8 +45,9 @@ function desenha(e) {
 
   // endereco atual (o "pill"): so o dominio, como no Arc; clicar abre a barra de comandos
   for (const id of ["#pill", "#pill2"]) {
-    const t = ativaAba && ativaAba.url !== "about:blank" ? dominio(ativaAba.url) || ativaAba.url : "Pesquise ou digite um endereço";
-    $(id).replaceChildren(icone(ativaAba?.url.startsWith("https:") ? "cadeado" : "busca"), el("span", { className: "pill-texto" + (ativaAba && ativaAba.url !== "about:blank" ? "" : " vazio"), textContent: t }));
+    const ehTerm = ativaAba?.tipo === "terminal";
+    const t = ehTerm ? `Terminal: ${ativaAba.titulo}` : ativaAba && ativaAba.url !== "about:blank" ? dominio(ativaAba.url) || ativaAba.url : "Pesquise ou digite um endereço";
+    $(id).replaceChildren(icone(ehTerm ? "terminal" : ativaAba?.url.startsWith("https:") ? "cadeado" : "busca"), el("span", { className: "pill-texto" + (ehTerm || (ativaAba && ativaAba.url !== "about:blank") ? "" : " vazio"), textContent: t }));
     $(id).title = ativaAba?.url || "";
   }
   for (const id of ["#estrela", "#estrela2"]) { $(id).replaceChildren(icone("estrela")); $(id).classList.toggle("marcado", !!ativaAba?.marcado); $(id).title = ativaAba?.marcado ? "Remover dos marcadores" : "Marcar esta página"; }
@@ -164,8 +166,24 @@ function mostraResultadoAgente(r) {
       el("button", { className: "rev-botao", textContent: "Revisar e instalar…", onclick: () => { fechaOverlayAgente(); nav.instalarPlugin(p.caminho).then(abreRevisao); } }))),
     !r.podeDesfazer && !r.falhou ? el("p", { className: "rev-nota", textContent: "Nada foi alterado." }) : null], r.podeDesfazer ? "Manter" : "Fechar", r.podeDesfazer ? "Desfazer" : null);
 }
+function abreAprovacaoTerminal(res) {
+  if (!res.ok) { mostraAviso("Terminal", res.erro); return; }
+  const r = res.revisao; revisaoId = r.id; revisaoTipo = "terminal-aprovacao";
+  abreOverlay(`Aprovar o terminal «${r.nome}»?`, [
+    el("p", { textContent: "Um terminal só abre depois de você aprovar o comando exato. Esta decisão é sua e fica guardada fora da pasta que o agente de IA pode editar." }),
+    el("div", { className: "rev-bloco" }, el("b", { textContent: "Comando exato" }), el("div", { className: "rev-item", textContent: r.comando }), el("div", { className: "rev-item", textContent: `Pasta inicial: ${r.cwd}` })),
+    r.origem === "terminais.json" ? el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: "Proposto em terminais.json" }), el("div", { className: "rev-nota", textContent: "Esse arquivo pode ter sido escrito pelo seu agente de IA. Confira o comando acima antes de aprovar." })) : null,
+    el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: "Cuidado" }), el("div", { className: "rev-nota", textContent: "Um terminal pode fazer tudo o que você faz no computador: ler e apagar arquivos, ler senhas guardadas, instalar programas. Aprove só programas em que você confia. Sites e plugins não conseguem abrir terminais." })),
+    r.viaShellDeLogin ? el("p", { className: "rev-nota", textContent: "Iniciado pelo shell de login, para o programa achar o mesmo PATH do seu terminal. Os argumentos são passados direto, sem interpretação de shell." }) : null], "Aprovar e abrir", "Cancelar");
+}
 function fechaRevisao(aceitar) {
   if (revisaoTipo === "agente-trabalhando") { nav.agenteCancelar(); return; }   // a tela fica ate o resultado chegar
+  if (revisaoTipo === "terminal-aprovacao") {
+    if (!aceitar) { fechaOverlayAgente(); return; }
+    const id = revisaoId;
+    nav.terminalAprovar(id).then(x => { if (!x.ok) { fechaOverlayAgente(); mostraAviso("Terminal", x.erro); return; } fechaOverlayAgente(); nav.terminalAbrir(x.perfilId).then(y => { if (!y.ok) mostraAviso("Terminal", y.erro); }); });
+    return;
+  }
   if (revisaoTipo === "agente-aprovacao") {
     if (!aceitar) { fechaOverlayAgente(); return; }
     nav.agenteAprovar(agenteAprovId).then(x => { if (x.ok) pedeAgente(agenteTexto); else { fechaOverlayAgente(); mostraAviso("Agente", x.erro); } });
@@ -235,15 +253,15 @@ function aplicaConfig({ ajustes, css, erros }) {
 function medeArea() { const r = $("#conteudo").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
 
 // ---------------------------------------------------------------- barra de comandos
-let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], listaPlugins = [], fontesImportar = [];   // sugestoes = historico que casa com o que foi digitado
+let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], listaPlugins = [], fontesImportar = [], termLista = { itens: [], recusados: [] };   // sugestoes = historico que casa com o que foi digitado
 let pedido = 0;
-function buscaSugestoes() { if (modo === "importar") nav.importarFontes().then(r => { fontesImportar = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
+function buscaSugestoes() { nav.terminalLista().then(r => { termLista = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "importar") nav.importarFontes().then(r => { fontesImportar = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
 function abrePaleta(m, prefixo = "") {
   modo = m;
   const a = E.abas.find(x => x.id === E.ativa);
   $("#paleta").hidden = false;
   nav.paleta(true);   // esconde a pagina (a view nativa cobriria esta tela)
-  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : m === "plugin-instalar" ? "Cole o endereço https do git ou o caminho da pasta do plugin" : m === "agente" ? "Descreva o que você quer mudar no navegador" : m === "importar" ? "Escolha de onde importar" : m === "importar-arquivo" ? "Caminho completo do arquivo do Arc (.md ou .json)" : m === "plugins" ? "Filtrar plugins" : "Pesquise, digite um endereço ou um comando";
+  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : m === "plugin-instalar" ? "Cole o endereço https do git ou o caminho da pasta do plugin" : m === "terminais" ? "Escolha um terminal" : m === "agente" ? "Descreva o que você quer mudar no navegador" : m === "importar" ? "Escolha de onde importar" : m === "importar-arquivo" ? "Caminho completo do arquivo do Arc (.md ou .json)" : m === "plugins" ? "Filtrar plugins" : "Pesquise, digite um endereço ou um comando";
   $("#paleta-q").value = prefixo || (m === "atual" && a && a.url !== "about:blank" ? a.url : "");
   sel = 0; sugestoes = []; desenhaLista(); buscaSugestoes();
   $("#paleta-q").focus(); $("#paleta-q").select();
@@ -253,6 +271,15 @@ function calculaItens() {
   const q = $("#paleta-q").value.trim(), ql = q.toLowerCase(), r = [];
   const ativaAba = E.abas.find(x => x.id === E.ativa);
   const espNome = (E.espacos.find(x => x.id === E.espaco) || {}).nome;
+  if (modo === "terminais") {   // aprovados abrem; os outros precisam da SUA aprovacao do comando exato antes
+    for (const t of termLista.itens.filter(x => !q || x.nome.toLowerCase().includes(ql))) {
+      if (t.estado === "aprovado") { r.push({ rot: `Abrir terminal «${t.nome}»`, dica: t.abertos ? `${t.abertos} aberto(s)` : "aprovado", term: true, f: () => nav.terminalAbrir(t.perfilId).then(x => { if (!x.ok) mostraAviso("Terminal", x.erro); }) });
+        r.push({ rot: `   Revogar a aprovação de «${t.nome}»`, dica: "", f: () => nav.terminalRevogar(t.perfilId).then(() => mostraAviso("Terminal", `aprovação de «${t.nome}» revogada`)) }); }
+      else r.push({ rot: `${t.estado === "mudou" ? "O comando mudou: revisar e aprovar" : "Revisar e aprovar"} «${t.nome}»…`, dica: t.origem === "terminais.json" ? "proposto em terminais.json" : "do navegador", term: true, f: () => nav.terminalPreparar(t.chave).then(abreAprovacaoTerminal) });
+    }
+    for (const x of termLista.recusados) r.push({ rot: `terminais.json: ${x.nome ? "«" + x.nome + "»: " : ""}${x.motivo}`, dica: "recusado", info: true, f: () => {} });
+    return r;
+  }
   if (modo === "agente") { if (q) r.push({ rot: `Pedir ao agente: «${q}»`, dica: "Enter", agente: true, f: () => pedeAgente(q) }); return r; }
   if (modo === "importar") {   // lista so o que EXISTE (nada foi lido ainda); ler uma fonte so acontece ao escolhê-la, e mesmo assim nada e importado antes do seu OK
     for (const f of fontesImportar.filter(x => !q || x.nome.toLowerCase().includes(ql))) r.push({ rot: `Ler favoritos e histórico de ${f.nome}`, dica: "só lê uma cópia", f: () => nav.importarLer(f.id).then(abreRevisaoImportar) });
@@ -299,6 +326,7 @@ function calculaItens() {
   for (const h of sugestoes.filter(h => !abertas.has(h.url) && !nosFavs.has(h.url)).slice(0, 5)) r.push({ rot: h.titulo || h.url, dica: dominio(h.url), hist: true, f: () => nav.abrir(h.url, modo) });
   for (const c of cmdsPlugin.filter(c => !q || c.titulo.toLowerCase().includes(ql))) r.push({ rot: c.titulo, dica: `plugin · ${c.pluginNome}`, plug: true, f: () => nav.executarComando(c.plugin, c.id).then(x => { if (!x.ok) mostraAviso(c.pluginNome, x.erro); }) });
   const acoes = [
+    { rot: "Novo terminal…", f: () => abrePaleta("terminais") },
     { rot: "Pedir uma mudança ao agente…", f: () => abrePaleta("agente") },
     { rot: "Importar de outro navegador…", f: () => abrePaleta("importar") },
     { rot: "Instalar plugin…", f: () => abrePaleta("plugin-instalar") },
@@ -322,7 +350,7 @@ function desenhaLista() {
   itens = calculaItens();
   sel = Math.min(sel, Math.max(0, itens.length - 1));
   $("#paleta-lista").replaceChildren(...itens.map((it, i) => el("li", { className: i === sel ? "sel" : "", onmousemove: () => { if (sel !== i) { sel = i; desenhaLista(); } }, onclick: () => executa(i) },
-    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.agente ? "faisca" : it.plug ? "mais" : it.fav ? "estrela" : it.hist ? "relogio" : it.dica === "comando" ? "mais" : "busca"),
+    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.term ? "terminal" : it.agente ? "faisca" : it.plug ? "mais" : it.fav ? "estrela" : it.hist ? "relogio" : it.dica === "comando" ? "mais" : "busca"),
     el("span", { className: "rotulo", textContent: it.rot }), el("span", { className: "dica", textContent: it.dica || "" }))));
 }
 function executa(i) { const it = itens[i]; if (!it) return; fechaPaleta(); it.f(); }

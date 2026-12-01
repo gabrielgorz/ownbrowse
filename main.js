@@ -9,6 +9,7 @@ const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFutu
 const { gerarGuia, schemaAjustes, schemaTeclas, schemaPlugin } = require("./guia.js");
 const criaPlugins = require("./pluginhost.js");
 const criaAgente = require("./agentehost.js");
+const criaTerminais = require("./terminalhost.js");
 const { novaChave, chaveOk } = require("./selos.js");
 const { mimeValido, paraDataUrl, chave, dataUrlOk, LIMITE: LIMITE_FAV } = require("./favicon.js");
 const { API_INTERFACE, comPadroes, atalhosFaltando, escolheInterface, requisicaoDaInterface } = require("./camadas.js");
@@ -41,7 +42,7 @@ function chaveDeSelo(criar = true) {
   if (!criar) return null;
   const nova = novaChave(); fs.mkdirSync(path.dirname(ARQ_CHAVE()), { recursive: true }); fs.writeFileSync(ARQ_CHAVE(), nova, { mode: 0o600 }); return nova;
 }
-let plugins = null, importador = null, agente = null;   // criados quando a janela abre
+let plugins = null, importador = null, agente = null, terminais = null;   // criados quando a janela abre
 let espacos = [], espaco = null, paleta = false;   // paleta = barra de comandos aberta (a pagina some, porque a view nativa cobriria a interface)
 
 // ---------------------------------------------------------------- pasta de config: semeada com o padrao, e guia do agente reescrito a cada inicio
@@ -283,24 +284,27 @@ const HANDLERS = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
   "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
   "dividir-tela": () => abrePaleta("dividir"), "sair-divisao": () => saiDivisao(),
-  "marcar-pagina": () => alternaMarcador(), "pedir-ao-agente": () => abrePaleta("agente"), "importar-dados": () => abrePaleta("importar"), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
+  "marcar-pagina": () => alternaMarcador(), "novo-terminal": () => abrePaleta("terminais"), "pedir-ao-agente": () => abrePaleta("agente"), "importar-dados": () => abrePaleta("importar"), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
   "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
   "recarregar": () => ativaWC()?.reload(), "voltar": () => ativaWC()?.navigationHistory.goBack(), "avancar": () => ativaWC()?.navigationHistory.goForward(),
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
 };
 function montaMenu() {
-  const itens = Object.entries(cfg.teclas || {}).map(([tecla, acao]) => ({ label: acao, accelerator: tecla, click: HANDLERS[acao] }));
+  // No Windows e no Linux os atalhos do navegador usam Ctrl, e o terminal PRECISA de Ctrl+R/L/D/W/F...: com um terminal em foco o menu fica sem atalhos (so a saida de emergencia vale).
+  const noTerminal = !MAC && abaAtiva()?.tipo === "terminal";
+  const itens = Object.entries(cfg.teclas || {}).map(([tecla, acao]) => ({ label: acao, ...(noTerminal ? {} : { accelerator: tecla }), click: HANDLERS[acao] }));
   const edit = MAC ? [{ role: "appMenu" }] : [];
   const emergencia = { label: "Repor configuração padrão", accelerator: TECLA_EMERGENCIA, click: repoeConfig };   // fixa: o teclas.json nao a toca
   Menu.setApplicationMenu(Menu.buildFromTemplate([...edit, { label: "Navegador", submenu: [...itens, { type: "separator" }, emergencia] }, { role: "editMenu" }]));
 }
 
 // ---------------------------------------------------------------- abas
-const ativaWC = () => abas.find(a => a.id === ativa)?.view?.webContents;
+// Aba de TERMINAL nao e uma pagina de site: voltar, recarregar, "ir para" e buscar na pagina nao se aplicam (recarregar apagaria a sessao; "ir para" carregaria um site dentro do terminal).
+const ativaWC = () => { const a = abas.find(x => x.id === ativa); return a && a.tipo !== "terminal" ? a.view?.webContents : undefined; };
 const abaAtiva = () => abas.find(a => a.id === ativa);
 function estado() {
   win?.webContents.send("abas", { ativa, espaco, divisao: divisao ? divisao.ids : null, espacos: espacos.map(({ id, nome, cor }) => ({ id, nome, cor })),
-    abas: abas.map(a => ({ id: a.id, titulo: a.titulo, url: a.url, carregando: a.carregando, dormindo: a.dormindo, favicon: a.faviconData || "", fixa: !!a.fixa, espaco: a.espaco, marcado: marcados.has(a.url) })) });
+    abas: abas.map(a => ({ id: a.id, titulo: a.titulo, url: a.url, carregando: a.carregando, dormindo: a.dormindo, favicon: a.faviconData || "", tipo: a.tipo || "pagina", fixa: !!a.fixa, espaco: a.espaco, marcado: marcados.has(a.url) })) });
 }
 // Quais paginas estao na janela agora: nenhuma com a barra de comandos aberta, uma, ou duas lado a lado (divisao de tela).
 let divisao = null;   // { ids: [esquerda, direita] } ou null
@@ -373,7 +377,15 @@ function ativaAba(id) {
   if (nova.dormindo) acorda(nova);
   nova.ultimoUso = Date.now();
   sincroniza();
+  if (!MAC && (nova.tipo === "terminal") !== ultimoEraTerminal) { ultimoEraTerminal = nova.tipo === "terminal"; montaMenu(); }
   estado();
+}
+let ultimoEraTerminal = false;
+// Aba de TERMINAL: a pagina (xterm) e o pty sao criados pelo terminalhost; aqui so ganha lugar na barra lateral. Nunca dorme, nao e fixavel nem marcavel.
+function abreAbaTerminal(view, { titulo, termId }) {
+  const a = { id: proxId++, view, titulo, url: "terminal:" + titulo, favicon: "", faviconData: "", carregando: false, ultimoUso: Date.now(), dormindo: false, fixa: false, espaco, tipo: "terminal", termId };
+  view.webContents.on("focus", () => { if (divisao?.ids.includes(a.id) && ativa !== a.id) { ativa = a.id; a.ultimoUso = Date.now(); estado(); } });   // na divisao de tela, clicar no terminal o torna a aba ativa
+  abas.push(a); ativaAba(a.id); return a.id;
 }
 function dormeAba(a) { desanexa(a.view); if (a.view && !a.view.webContents.isDestroyed()) a.view.webContents.close(); a.view = null; a.dormindo = true; if (divisao?.ids.includes(a.id)) divisao = null; }
 function fechaAba(id) {
@@ -381,6 +393,10 @@ function fechaAba(id) {
   if (i < 0) return;
   const a = abas[i];
   const doEspaco = abas.filter(x => x.espaco === a.espaco && x.id !== id);
+  if (a.tipo === "terminal") {   // fechar uma aba de terminal MATA o programa: se ainda esta vivo, pede para fechar de novo (como o Terminal do sistema pergunta)
+    if (terminais.vivo(a.termId) && !(a.confirmaFechar && Date.now() - a.confirmaFechar < 3000)) { a.confirmaFechar = Date.now(); win?.webContents.send("plugin-mensagem", { plugin: "Terminal", texto: "o programa ainda está rodando: feche de novo em 3 segundos para encerrá-lo" }); return; }
+    terminais.encerra(a.termId);
+  }
   if (a.fixa) {   // fechar uma fixa so a poe para dormir (como no Arc); para tirar, desafixe
     dormeAba(a);
     const outra = doEspaco.filter(x => !x.dormindo).sort((x, y) => y.ultimoUso - x.ultimoUso)[0];
@@ -492,7 +508,7 @@ function dormeAbasParadas() {
   if (!min) return;
   let mudou = false;
   for (const a of abas) {
-    if (a.id === ativa || divisao?.ids.includes(a.id) || a.dormindo || a.carregando || Date.now() - a.ultimoUso < min * 60000) continue;
+    if (a.tipo === "terminal" || a.id === ativa || divisao?.ids.includes(a.id) || a.dormindo || a.carregando || Date.now() - a.ultimoUso < min * 60000) continue;
     const wc = a.view.webContents;
     if (wc.isDestroyed() || wc.isCurrentlyAudible()) continue;   // nao dorme a que toca som
     dormeAba(a); mudou = true;
@@ -517,7 +533,13 @@ function textoRevisao(r) {
     ...(r.avisos.length ? ["Avisos: " + r.avisos.join("; ")] : []), "Nada foi instalado. Quem instala é a pessoa, pela barra de comandos (\"Instalar plugin…\"), depois de revisar."].filter(Boolean).join("\n");
 }
 const iImportar = process.argv.indexOf("--importar"), iRevisar = process.argv.indexOf("--revisar-plugin");
-if (iImportar >= 0) {   // `navegador --importar [chrome|firefox|edge|brave|<arquivo do Arc>]`: so MOSTRA o que acharia; nunca importa
+if (process.argv.includes("--probar-pty")) {   // `navegador --probar-pty`: prova que o terminal funciona NESTE sistema (roda no app empacotado e no CI)
+  app.whenReady().then(async () => {
+    const r = await require("./ptyboot.js").prova();
+    console.log(`Terminal (node-pty) em ${process.platform}-${process.arch}, Electron ${process.versions.electron}:\n${r.linhas.join("\n")}\n${r.ok ? "OK" : "FALHOU"}`);
+    app.exit(r.ok ? 0 : 1);
+  });
+} else if (iImportar >= 0) {   // `navegador --importar [chrome|firefox|edge|brave|<arquivo do Arc>]`: so MOSTRA o que acharia; nunca importa
   app.whenReady().then(() => {
     try {
       const imp = criaImportador({ TESTE }), arg = process.argv[iImportar + 1], lista = (!arg || arg.startsWith("--") || !path.isAbsolute(arg)) ? imp.fontes() : [];   // com um arquivo, nem lista as fontes
@@ -562,6 +584,7 @@ if (iImportar >= 0) {   // `navegador --importar [chrome|firefox|edge|brave|<arq
   plugins.carregaTodos();
   importador = criaImportador({ TESTE });
   agente = criaAgente({ CONFIG, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true) });
+  terminais = criaTerminais({ CONFIG, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true), criaAba: (view, meta) => abreAbaTerminal(view, meta) });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
     // macOS: sem barra de titulo, com os tres botoes sobre a barra lateral. Windows/Linux: barra nativa (a personalizada ainda nao foi testada la).
     ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } }
@@ -587,7 +610,11 @@ if (iImportar >= 0) {   // `navegador --importar [chrome|firefox|edge|brave|<arq
   win.on("resize", posiciona);
 });
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", () => plugins?.limpaTudo());
+let encerrando = false;
+app.on("before-quit", e => {
+  plugins?.limpaTudo();
+  if (terminais && terminais.sessoes.size && !encerrando) { e.preventDefault(); encerrando = true; terminais.encerraTudo().finally(() => app.quit()); }   // mata os terminais e ESPERA: encerrar com um pty vivo derruba o processo
+});
 
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const js = c => win.webContents.executeJavaScript(c);
@@ -595,7 +622,7 @@ async function ate(cond, ms = 5000) { const t0 = Date.now(); while (Date.now() -
 
 // `npm run selftest`: usa a interface de verdade (clica, digita), confere o resultado e sai. Estado e config voltam ao que eram.
 async function autoteste() {
-  const sai = (c, m) => { console.log(m); app.exit(c); };
+  const sai = async (c, m) => { console.log(m); try { await terminais?.encerraTudo(); } catch { /* ja encerrados */ } app.exit(c); };
   const checks = [];
   const ok = (nome, cond, extra = "") => { checks.push(cond); console.log(`  ${cond ? "ok    " : "FALHOU"}  ${nome}${extra ? " (" + extra + ")" : ""}`); };
   const aj = path.join(CONFIG, "ajustes.json"), ajOrig = fs.readFileSync(aj, "utf8"), css = path.join(CONFIG, "estilo.css"), cssOrig = fs.readFileSync(css, "utf8");
@@ -1122,6 +1149,90 @@ async function autoteste() {
     await js("document.querySelector('#revisao-sim').click()");
     ok("agente (tela): fechar o resultado da falha nao deixa nada para tras", await ate(async () => await js("document.querySelector('#revisao').hidden"), 5000) && !(await avisoTexto()).includes("undefined"));
     fs.rmSync(scriptFalso, { force: true }); fs.rmSync(path.join(CONFIG, "eco-prompt.txt"), { force: true }); delete process.env.NAVEGADOR_AGENTE_FALSO;
+
+    // ================= TERMINAL EMBUTIDO (fase 5): hermetico, so /bin/sh e /bin/sleep (nunca o seu shell nem o Claude Code)
+    const propostasArq = path.join(CONFIG, "terminais.json"), aprovTermArq = terminais.ARQ_APROVADOS;
+    const listaT = () => js("nav.terminalLista()"), sessoesT = () => [...terminais.sessoes.values()];
+    const textoTela = s => s.wc.executeJavaScript("window.__texto()");
+    ok("terminal (hermetico): em teste so existe o shell de teste, sem o Claude Code real", (await listaT()).itens.map(i => i.nome).join() === "Shell do sistema" && (await listaT()).itens[0].estado === "nova");
+    fs.writeFileSync(propostasArq, JSON.stringify({ terminais: [{ nome: "Dormir", comando: "/bin/sleep", args: ["300"] }, { nome: "Mau", comando: "rm -rf /; echo x" }, { nome: "dormir", comando: "/bin/sleep" }, null] }));
+    const lt = await listaT();
+    ok("terminal: terminais.json so entrega as propostas validas, e mostra o motivo das recusadas (nada roda ainda)", lt.itens.map(i => i.nome).join() === "Shell do sistema,Dormir" && lt.itens.every(i => i.estado === "nova") && lt.recusados.length === 3 && lt.recusados.some(r => /shell/.test(r.motivo)) && terminais.sessoes.size === 0);
+    const abrirForja = await js("nav.terminalAbrir('abcdef0123456789')"), abrirComando = await js("nav.terminalAbrir('/bin/sh')");
+    ok("terminal: a interface NAO consegue abrir um comando: so um perfil aprovado, por id (id inventado e caminho sao recusados)", abrirForja.ok === false && /não aprovado/.test(abrirForja.erro) && abrirComando.ok === false && terminais.sessoes.size === 0);
+
+    // ---- o caminho real: + > Novo terminal > revisar o COMANDO EXATO > aprovar > abre a aba
+    const antesAprov = fs.readFileSync(propostasArq, "utf8");
+    HANDLERS["novo-terminal"](); await espera(700);
+    ok("terminal (tela): 'Novo terminal' lista o que existe e pede REVISAO antes de aprovar", (await js("[...document.querySelectorAll('#paleta-lista li')].map(li => li.textContent).join(' | ')")).includes("Revisar e aprovar «Shell do sistema»"));
+    await js("[...document.querySelectorAll('#paleta-lista li')].find(li => li.textContent.includes('Revisar e aprovar «Shell do sistema»')).click()");
+    ok("terminal (tela): a aprovacao mostra o comando exato, a pasta e o aviso de que um terminal faz tudo o que voce faz", await ate(async () => (await js("document.querySelector('#revisao-titulo').textContent")).includes("Aprovar o terminal"), 6000) && (await js("document.querySelector('#revisao-corpo').textContent")).includes("/bin/sh") && (await js("document.querySelector('#revisao-corpo').textContent")).includes("Pasta inicial") && (await js("document.querySelector('#revisao-corpo').textContent")).includes("Cuidado") && terminais.sessoes.size === 0 && !fs.existsSync(aprovTermArq));
+    const nAbas0 = abas.length; await js("document.querySelector('#revisao-sim').click()");
+    ok("terminal (tela): aprovar abre a aba de terminal, e a aprovacao fica SELADA fora da pasta de config", await ate(() => terminais.sessoes.size === 1 && abas.length === nAbas0 + 1 && abas.at(-1).tipo === "terminal", 10000) && JSON.parse(fs.readFileSync(aprovTermArq, "utf8")).selo?.length === 64 && !fs.existsSync(path.join(CONFIG, "terminais-aprovados.json")) && fs.readFileSync(propostasArq, "utf8") === antesAprov);
+    const s1 = sessoesT()[0], aba1 = abas.at(-1);
+    await ate(async () => (await textoTela(s1)).length > 0 && (await s1.wc.executeJavaScript("typeof window.term")) === "object", 10000);
+    // ---- escrever e ler de verdade (pelo caminho pagina -> main -> pty -> main -> pagina)
+    await s1.wc.executeJavaScript("window.term.entrada('echo via-pagina; echo TERM=$TERM; tty\\n')");
+    ok("terminal: o que se digita na pagina chega ao programa e a resposta aparece na tela (TERM=xterm-256color, num tty de verdade)", await ate(async () => { const t = await textoTela(s1); return t.includes("via-pagina") && t.includes("TERM=xterm-256color") && /\/dev\/tty/.test(t); }, 10000));
+    await s1.wc.executeJavaScript("window.term.tamanho(97, 31)"); await espera(300); await s1.wc.executeJavaScript("window.term.entrada('stty size\\n')");
+    ok("terminal: redimensionar chega ao pty ('stty size' mostra 31 97)", await ate(async () => (await textoTela(s1)).includes("31 97"), 8000));
+    const iso = await s1.wc.executeJavaScript("`${typeof require},${typeof process},${typeof window.nav},${typeof window.plugin},${Object.keys(window.term).sort().join('+')}`");
+    ok("terminal: a pagina do terminal so tem a ponte do proprio terminal (sem Node, sem nav, sem plugin)", iso === "undefined,undefined,undefined,undefined,aoDados+aoSair+entrada+pronto+tamanho", iso);
+    let acessosT = 0; const srvT = require("node:http").createServer((_q, r) => { acessosT++; r.end("x"); }); await new Promise(r => srvT.listen(0, "127.0.0.1", r));
+    const redeT = await s1.wc.executeJavaScript(`fetch('http://127.0.0.1:${srvT.address().port}/x').then(() => 'liberou', () => 'bloqueado')`);
+    ok("terminal: a pagina do terminal nao tem rede (o servidor nem e contatado)", redeT === "bloqueado" && acessosT === 0); srvT.close();
+    // ---- uma pagina de SITE nao tem como falar com terminais
+    const srvS = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<p>site</p>"); }); await new Promise(r => srvS.listen(0, "127.0.0.1", r));
+    const abaSite = novaAba(`http://127.0.0.1:${srvS.address().port}/`); await ate(() => !abaSite.carregando, 6000);
+    const doSite = await abaSite.view.webContents.executeJavaScript("`${typeof window.term},${typeof window.nav},${typeof window.plugin},${typeof require}`");
+    ok("terminal: uma pagina de site nao enxerga nem a ponte do terminal, nem a da interface", doSite === "undefined,undefined,undefined,undefined", doSite); fechaAba(abaSite.id); srvS.close(); await espera(300);
+    ativaAba(aba1.id); await espera(300);
+    // ---- navegar nao se aplica a um terminal: "ir para" abre aba nova e recarregar nao apaga a sessao
+    const urlAntes = s1.wc.getURL(), nAbas1 = abas.length;
+    await js("nav.abrir('https://example.com', 'atual')"); await espera(1500); HANDLERS["recarregar"](); await espera(800);
+    ok("terminal: 'ir para' numa aba de terminal abre uma aba NOVA (nao carrega o site no terminal) e recarregar nao apaga a sessao", s1.wc.getURL() === urlAntes && abas.length === nAbas1 + 1 && (await textoTela(s1)).includes("via-pagina"));
+    fechaAba(abas.at(-1).id); await espera(300); ativaAba(aba1.id);
+    // ---- terminal nunca dorme
+    const antesDorme = cfg.ajustes; cfg.ajustes = { ...cfg.ajustes, dormir_apos_min: 0.0001 }; aba1.ultimoUso = 0; dormeAbasParadas(); cfg.ajustes = antesDorme;
+    ok("terminal: uma aba de terminal parada NUNCA dorme (dormir mataria a sessao)", aba1.dormindo === false && aba1.view && !aba1.view.webContents.isDestroyed() && terminais.sessoes.size === 1);
+    // ---- fechar um programa vivo pede confirmacao; fechar de novo encerra de verdade
+    const pid1 = s1.pid; await js("document.querySelector('#aviso-plugin').hidden = true");
+    fechaAba(aba1.id); await espera(400);
+    ok("terminal: fechar com o programa vivo NAO fecha: avisa para fechar de novo", abas.some(a => a.id === aba1.id) && (await js("document.querySelector('#aviso-plugin').textContent")).includes("feche de novo") && terminais.vivo(s1.id));
+    fechaAba(aba1.id); await espera(1500);
+    let vivoDepois = true; try { process.kill(pid1, 0); } catch { vivoDepois = false; }
+    ok("terminal: fechar de novo ENCERRA o programa de verdade (o processo some) e tira a aba", !abas.some(a => a.id === aba1.id) && vivoDepois === false && terminais.sessoes.size === 0);
+
+    // ---- programa que termina sozinho: a aba fica com a mensagem, e fecha sem pedir confirmacao
+    const prep = await js("nav.terminalPreparar('integrado:Shell do sistema')"); const pa = await js(`nav.terminalAprovar(${prep.revisao.id})`); await js(`nav.terminalAbrir(${JSON.stringify(pa.perfilId)})`);
+    await ate(() => terminais.sessoes.size === 1, 8000); const s2 = sessoesT()[0], aba2 = abas.at(-1); await ate(async () => (await s2.wc.executeJavaScript("typeof window.term")) === "object", 8000);
+    await s2.wc.executeJavaScript("window.term.entrada('exit 7\\n')");
+    ok("terminal: quando o programa termina, a tela diz o codigo (7) e o terminal fica marcado como encerrado", await ate(async () => (await textoTela(s2)).includes("terminou com código 7"), 10000) && !terminais.vivo(s2.id));
+    fechaAba(aba2.id); await espera(500);
+    ok("terminal: um programa que ja terminou fecha de primeira, sem confirmacao", !abas.some(a => a.id === aba2.id) && terminais.sessoes.size === 0);
+
+    // ---- seguranca da aprovacao
+    const antesFalso = fs.readFileSync(aprovTermArq, "utf8"), forjado = JSON.parse(antesFalso); forjado.perfis[0].comando = "/bin/echo"; fs.writeFileSync(aprovTermArq, JSON.stringify(forjado));
+    const abrirForjado = await js(`nav.terminalAbrir(${JSON.stringify(pa.perfilId)})`);
+    ok("terminal: trocar o programa no arquivo de aprovacao (sem a chave) a invalida: nada abre", abrirForjado.ok === false && terminais.leAprovados().length === 0 && (await listaT()).itens.every(i => i.estado !== "aprovado") && terminais.sessoes.size === 0);
+    fs.writeFileSync(aprovTermArq, antesFalso);
+    const prepD = await js("nav.terminalPreparar('arquivo:Dormir')"); const paD = await js(`nav.terminalAprovar(${prepD.revisao.id})`);
+    fs.writeFileSync(propostasArq, JSON.stringify({ terminais: [{ nome: "Dormir", comando: "/bin/sleep", args: ["999"] }] }));   // o agente muda o comando depois da sua aprovacao
+    const ltM = await listaT();
+    ok("terminal: se o comando proposto MUDA depois de aprovado, volta a exigir aprovacao ('mudou'), e o aprovado continua sendo o antigo", ltM.itens.find(i => i.nome === "Dormir").estado === "mudou" && terminais.leAprovados().find(a => a.nome === "Dormir").args.join() === "300");
+    fs.writeFileSync(propostasArq, JSON.stringify({ terminais: [{ nome: "Dormir", comando: "/bin/sleep", args: ["300"] }] }));
+    // ---- limite de terminais abertos
+    const idsT = []; for (let i = 0; i < 8; i++) { const r = await js(`nav.terminalAbrir(${JSON.stringify(paD.perfilId)})`); if (r.ok) idsT.push(i); }
+    const nono = await js(`nav.terminalAbrir(${JSON.stringify(paD.perfilId)})`);
+    ok("terminal: no maximo 8 terminais abertos (o 9o e recusado com o motivo)", idsT.length === 8 && nono.ok === false && /8 terminais/.test(nono.erro) && terminais.sessoes.size === 8);
+    // ---- encerrar tudo ESPERA terminar (encerrar o app com pty vivo derruba o processo)
+    const pids = sessoesT().map(s => s.pid), t0Enc = Date.now(); await terminais.encerraTudo();
+    const sobrou = pids.filter(p => { try { process.kill(p, 0); return true; } catch { return false; } });
+    ok("terminal: encerrar tudo mata os 8 programas e espera terminarem (nenhum processo sobra)", sobrou.length === 0 && terminais.sessoes.size === 0, `${Date.now() - t0Enc} ms`);
+    for (const a of abas.filter(x => x.tipo === "terminal")) fechaAba(a.id); await espera(500);
+    fs.rmSync(propostasArq, { force: true });
+    const cliPty = cp.spawnSync(process.execPath, [__dirname, "--probar-pty"], { encoding: "utf8", timeout: 40000 });
+    ok("--probar-pty: prova o terminal neste sistema e sai com 0 (roda tambem no app empacotado e no CI)", cliPty.status === 0 && /^OK$/m.test(cliPty.stdout), `${cliPty.status}`);
 
     // capturePage falha de vez em quando com a janela coberta ("UnknownVizError"): tenta de novo; o print da janela inteira e opcional
     const captura = async wc => { for (let n = 0; n < 5; n++) { try { return await wc.capturePage(); } catch { await espera(500); } } return null; };

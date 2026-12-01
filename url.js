@@ -43,6 +43,7 @@ const ACOES = Object.keys(ACOES_DESC);
 // Campos de ajustes.json: tambem fonte unica (validador, guia e JSON Schema). O autoteste confere que o validador aceita o padrao.
 const CAMPOS_AJUSTES = {
   abas: { tipo: "string", valores: ["arc", "topo"], padrao: "arc", desc: '"arc" = barra lateral com favoritos e espaços; "topo" = clássico, endereço e abas no alto' },
+  tema: { tipo: "string", valores: ["escuro", "claro", "sistema"], padrao: "escuro", desc: '"sistema" segue o claro/escuro do computador; vale também para os sites (prefers-color-scheme)' },
   busca: { tipo: "string", padrao: "https://duckduckgo.com/?q=%s", desc: "URL http(s) de busca; %s vira o que foi digitado" },
   inicio: { tipo: "string", padrao: "https://duckduckgo.com", desc: "URL http(s) que a aba nova abre" },
   dormir_apos_min: { tipo: "number", min: 0, max: 10080, padrao: 30, desc: "minutos parada até a aba dormir e liberar memória; 0 desliga" },
@@ -54,6 +55,7 @@ function validaAjustes(a) {
   if (!CAMPOS_AJUSTES.abas.valores.includes(a.abas)) return 'ajustes.abas precisa ser "arc" ou "topo"';
   if (typeof a.busca !== "string" || !a.busca.includes("%s") || !permitida(a.busca.replace("%s", "x"))) return "ajustes.busca precisa ser uma URL http(s) com %s";
   if (!permitida(a.inicio)) return "ajustes.inicio precisa ser uma URL http(s)";
+  if (a.tema !== undefined && !CAMPOS_AJUSTES.tema.valores.includes(a.tema)) return 'ajustes.tema precisa ser "escuro", "claro" ou "sistema"';
   if (a.historico !== undefined && typeof a.historico !== "boolean") return "ajustes.historico precisa ser true ou false";
   if (a.sessao_por_espaco !== undefined && typeof a.sessao_por_espaco !== "boolean") return "ajustes.sessao_por_espaco precisa ser true ou false";
   if (a.dormir_apos_min !== undefined && !(typeof a.dormir_apos_min === "number" && a.dormir_apos_min >= 0 && a.dormir_apos_min <= 10080)) return "ajustes.dormir_apos_min precisa ser um numero de minutos entre 0 (desligado) e 10080";

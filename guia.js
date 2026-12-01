@@ -101,6 +101,7 @@ ${seletores.map(s => `\`${s}\``).join(" ")}
 ### Receitas
 
 - **Mais escuro:** \`:root { --fundo: #08080b; --vidro: rgba(255,255,255,.05); }\`
+- **Ajustar só o tema claro:** as variáveis do claro ficam no bloco \`@media (prefers-color-scheme: light)\` de \`referencia/base.css\`; para mudar uma, repita esse bloco no seu \`estilo.css\`.
 - **Cor fixa em todos os espaços:** \`body { background: #1b1b22; }\`
 - **Página sem cantos arredondados:** \`:root { --raio: 0; }\`
 - **Barra lateral mais estreita:** \`:root { --largura-lateral: 210px; }\`

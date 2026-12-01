@@ -5,7 +5,13 @@
   --fundo: #101015; --texto: #f2f2f6; --texto-suave: rgba(242,242,246,.62); --borda: rgba(255,255,255,.10);
   --vidro: rgba(255,255,255,.07); --vidro-forte: rgba(255,255,255,.15);
   --cor-destaque: var(--cor-espaco); --raio: 10px; --fonte: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --superficie-paleta: #17171d;
   --largura-lateral: 260px; --margem-pagina: 8px; --altura-barra: 42px;
+}
+/* tema claro: o ajuste "tema" faz o Electron ligar este bloco (tambem para os sites). Mude uma variavel AQUI para ajustar so o tema claro. */
+@media (prefers-color-scheme: light) {
+  :root { --fundo: #f3f3f8; --texto: #1b1b22; --texto-suave: rgba(27,27,34,.62); --borda: rgba(0,0,0,.11); --vidro: rgba(0,0,0,.05); --vidro-forte: rgba(0,0,0,.10); --superficie-paleta: #ffffff; }
+  #conteudo { box-shadow: 0 8px 30px rgba(0,0,0,.18); }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; color: var(--texto); font: 13px/1.4 var(--fonte); overflow: hidden; user-select: none; -webkit-user-select: none; }
@@ -92,9 +98,9 @@ body[data-abas="topo"] #conteudo { margin: 0 var(--margem-pagina) var(--margem-p
 body[data-abas="topo"] #erro { margin: 0 var(--margem-pagina); }
 body[data-abas="topo"] #pill2 { flex: 1; }
 /* barra de comandos */
-#paleta { position: fixed; inset: 0; background: rgba(8,8,12,.55); backdrop-filter: blur(6px); display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; z-index: 10; }
+#paleta { position: fixed; inset: 0; background: rgba(8,8,12,.45); backdrop-filter: blur(6px); display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; z-index: 10; }
 #paleta[hidden] { display: none; }
-#paleta-caixa { width: min(620px, 90vw); border-radius: 16px; background: color-mix(in srgb, var(--cor-espaco) 14%, #17171d); border: 1px solid var(--borda); box-shadow: 0 24px 70px rgba(0,0,0,.55); overflow: hidden; }
+#paleta-caixa { width: min(620px, 90vw); border-radius: 16px; background: color-mix(in srgb, var(--cor-espaco) 14%, var(--superficie-paleta)); border: 1px solid var(--borda); box-shadow: 0 24px 70px rgba(0,0,0,.55); overflow: hidden; }
 #paleta-q { width: 100%; height: 54px; padding: 0 20px; background: transparent; border: 0; border-bottom: 1px solid var(--borda); color: var(--texto); font: inherit; font-size: 16px; outline: none; user-select: text; -webkit-user-select: text; }
 #paleta-lista { list-style: none; margin: 0; padding: 6px; max-height: 340px; overflow-y: auto; }
 #paleta-lista li { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 10px; color: var(--texto-suave); }

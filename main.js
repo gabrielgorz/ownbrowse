@@ -1,6 +1,6 @@
 // Processo principal: janela, espacos, abas (uma WebContentsView por aba), menu de teclas e a vigia dos arquivos de config/.
 // Roda igual no macOS, Windows e Linux: so usa caminhos do `path`, atalhos "CommandOrControl" e nada especifico de sistema.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session, shell } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session, shell, nativeTheme } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -56,6 +56,7 @@ function carregaConfig() {
   try { const t = JSON.parse(le("teclas.json")); const e = validaTeclas(t); e ? erros.push(`teclas.json: ${e}`) : (novo.teclas = t); } catch (e) { erros.push(`teclas.json: ${e.message}`); }
   try { novo.css = le("estilo.css"); } catch (e) { erros.push(`estilo.css: ${e.message}`); }
   marcaVista = marcas();
+  nativeTheme.themeSource = { claro: "light", escuro: "dark", sistema: "system" }[novo.ajustes?.tema] || "dark";   // vale para a interface e para o prefers-color-scheme dos sites
   cfg = novo;   // so o que passou na validacao muda; o resto fica na ultima versao boa
   const arq = path.join(CONFIG, "erro.txt");
   if (erros.length) fs.writeFileSync(arq, erros.join("\n") + "\n"); else fs.rmSync(arq, { force: true });
@@ -391,6 +392,14 @@ async function autoteste() {
     await session.fromPartition(`persist:espaco-${espacos[1].id}`).cookies.set({ url: "https://example.com", name: "t", value: "1" });
     const noOutro = await session.fromPartition(`persist:espaco-${espacos[0].id}`).cookies.get({ name: "t" });
     ok("sessao por espaco: cookie de um espaco nao aparece no outro", noOutro.length === 0 && (await abaAtiva().view.webContents.session.cookies.get({ name: "t" })).length === 1);
+
+    // ---- tema claro: a interface E os sites passam a ver prefers-color-scheme: light
+    fs.writeFileSync(aj, ajOrig.replace('"tema": "escuro"', '"tema": "claro"'));
+    const veClaro = async () => (await js("matchMedia('(prefers-color-scheme: light)').matches")) && (await js("getComputedStyle(document.documentElement).getPropertyValue('--fundo').trim()")) === "#f3f3f8";
+    ok("tema claro: a interface troca as cores", await ate(veClaro), String(nativeTheme.themeSource));
+    ok("tema claro: os sites tambem veem prefers-color-scheme: light", await abaAtiva().view.webContents.executeJavaScript("matchMedia('(prefers-color-scheme: light)').matches"));
+    fs.writeFileSync(aj, ajOrig);
+    ok("tema escuro volta ao reverter", await ate(async () => (await js("matchMedia('(prefers-color-scheme: dark)').matches")) && (await js("getComputedStyle(document.documentElement).getPropertyValue('--fundo').trim()")) === "#101015"));
 
     // ---- download de verdade, de um servidor local que tenta sair da pasta e usar caracteres proibidos no nome
     const srv = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": 'attachment; filename="../../evil<>.txt"' }); r.end("ola"); });

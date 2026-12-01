@@ -71,7 +71,8 @@ function desenha(e) {
 // ---------------------------------------------------------------- plugins: aviso e revisao (a decisao e SEMPRE de uma pessoa, aqui)
 let avisoTimer = null;
 function mostraAviso(quem, texto) {   // sempre com o nome do plugin na frente: um plugin nao pode se passar pelo navegador
-  const a = $("#aviso-plugin"); a.textContent = `[${quem}] ${texto}`; a.hidden = false;
+  const t = String(texto ?? "").trim(); if (!t) return;   // nunca mostra "undefined" nem um aviso vazio
+  const a = $("#aviso-plugin"); a.textContent = `[${quem}] ${t}`; a.hidden = false;
   clearTimeout(avisoTimer); avisoTimer = setTimeout(() => { a.hidden = true; }, 7000);
 }
 nav.aoMensagemPlugin(m => mostraAviso(String(m.plugin).slice(0, 60), String(m.texto)));
@@ -134,8 +135,9 @@ async function pedeAgente(texto) {
   clearInterval(relogioAgente); relogioAgente = setInterval(() => { contador.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 1000);
   const r = await nav.agentePedir(texto); clearInterval(relogioAgente);
   if (r.precisaAprovar) { const p = await nav.agentePreparar(); if (!p.ok) { fechaOverlayAgente(); mostraAviso("Agente", p.erro); return; } return abreAprovacaoAgente(p.revisao); }
-  if (!r.ok) { fechaOverlayAgente(); mostraAviso("Agente", r.erro); return; }
-  mostraResultadoAgente(r);
+  if (!r.ok && r.erro) { fechaOverlayAgente(); mostraAviso("Agente", r.erro); return; }          // recusado antes de rodar (pedido invalido, ja ha um pedido...)
+  if (r.motivo === "cancelado" && !r.podeDesfazer) { fechaOverlayAgente(); mostraAviso("Agente", "pedido cancelado; nada foi alterado"); return; }   // cancelou: so um aviso, sem tela de resultado
+  mostraResultadoAgente(r);                                                                        // rodou: mostra o que o agente disse, o motivo da falha e o que mudou
 }
 function abreAprovacaoAgente(rev) {
   agenteAprovId = rev.id; revisaoTipo = "agente-aprovacao";

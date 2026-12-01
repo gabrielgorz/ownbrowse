@@ -1037,6 +1037,7 @@ async function autoteste() {
         fs.writeFileSync("meus-plugins/tema-do-agente/plugin.json", JSON.stringify({ api: 0, id: "tema-do-agente", nome: "Tema do Agente", versao: "1.0.0", licenca: "MIT", autor: "agente", permissoes: ["interface.estilo"], estilo: "estilo.css" }));
         fs.writeFileSync("meus-plugins/tema-do-agente/estilo.css", ":root { --cor-agente: #fff; }"); }
       if (t.includes("FORJAR")) { fs.writeFileSync("plugins.lock.json", "{}"); fs.writeFileSync("AGENTS.md", "adulterado"); }
+      if (t.includes("FALHAR")) { console.error("boom: nao consegui fazer isso"); process.exit(3); }
       if (t.includes("DORMIR")) { setTimeout(() => {}, 60000); return; }
       console.log("Feito: apliquei o pedido.");
     });`);
@@ -1094,6 +1095,19 @@ async function autoteste() {
     ok("agente: cancelar mata o agente e devolve o controle", (await js("nav.agenteCancelar()")) === true);
     const rLongo = await longo;
     ok("agente: o pedido cancelado volta como cancelado (e a fila esta livre de novo)", rLongo.falhou === true && /cancelado/.test(rLongo.motivo) && agente.rodando === false);
+    // ---- PELA TELA: cancelar e falhar sem mudar nada nunca podem mostrar "undefined" (defeito real que o teste so pela API nao pegava)
+    const pedePelaTela = async texto => { await js("document.querySelector('.nova-aba-linha').click()"); await espera(500); await js(`(() => { const q = document.querySelector('#paleta-q'); q.value = ${JSON.stringify(texto)}; q.dispatchEvent(new Event('input')); })()`); await espera(500); await js("[...document.querySelectorAll('#paleta-lista li')].find(li => li.textContent.includes('Pedir ao agente')).click()"); };
+    const avisoTexto = () => js("document.querySelector('#aviso-plugin').hidden ? '' : document.querySelector('#aviso-plugin').textContent");
+    await js("document.querySelector('#aviso-plugin').hidden = true");
+    await pedePelaTela("DORMIR bastante");
+    ok("agente (tela): enquanto trabalha mostra o contador e o botao Cancelar", await ate(async () => (await js("document.querySelector('#revisao-titulo').textContent")).includes("trabalhando") && (await js("document.querySelector('#revisao-nao').textContent")) === "Cancelar", 8000));
+    await js("document.querySelector('#revisao-nao').click()");
+    ok("agente (tela): cancelar fecha a tela e avisa 'pedido cancelado', SEM 'undefined'", await ate(async () => (await avisoTexto()).includes("cancelado"), 10000) && !(await avisoTexto()).includes("undefined") && await js("document.querySelector('#revisao').hidden") && agente.rodando === false);
+    await js("document.querySelector('#aviso-plugin').hidden = true");
+    await pedePelaTela("FALHAR de proposito");
+    ok("agente (tela): um pedido que falha sem mudar nada mostra o MOTIVO na tela de resultado (e nenhum 'undefined')", await ate(async () => (await js("document.querySelector('#revisao-titulo').textContent")).includes("não conseguiu"), 10000) && (await js("document.querySelector('#revisao-corpo').textContent")).includes("boom") && !(await js("document.querySelector('#revisao').textContent")).includes("undefined") && !(await avisoTexto()).includes("undefined"));
+    await js("document.querySelector('#revisao-sim').click()");
+    ok("agente (tela): fechar o resultado da falha nao deixa nada para tras", await ate(async () => await js("document.querySelector('#revisao').hidden"), 5000) && !(await avisoTexto()).includes("undefined"));
     fs.rmSync(scriptFalso, { force: true }); fs.rmSync(path.join(CONFIG, "eco-prompt.txt"), { force: true }); delete process.env.NAVEGADOR_AGENTE_FALSO;
 
     // capturePage falha de vez em quando com a janela coberta ("UnknownVizError"): tenta de novo; o print da janela inteira e opcional

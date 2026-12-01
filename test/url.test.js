@@ -16,6 +16,8 @@ test("permitida so http(s) e about:blank", () => {
 });
 test("valida config", () => {
   assert.equal(validaAjustes({ abas: "topo", busca: "https://d.com/?q=%s", inicio: "https://d.com" }), null);
+  assert.equal(validaAjustes({ abas: "topo", busca: "https://d.com/?q=%s", inicio: "https://d.com", dormir_apos_min: 30 }), null);
+  assert.ok(validaAjustes({ abas: "topo", busca: "https://d.com/?q=%s", inicio: "https://d.com", dormir_apos_min: "30" }));
   assert.ok(validaAjustes({ abas: "esquerda", busca: "https://d.com/?q=%s", inicio: "https://d.com" }));
   assert.ok(validaAjustes({ abas: "topo", busca: "javascript:%s", inicio: "https://d.com" }));
   assert.equal(validaTeclas({ "CommandOrControl+T": "nova-aba" }), null);

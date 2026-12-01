@@ -28,6 +28,7 @@ function validaAjustes(a) {
   if (!["topo", "lateral"].includes(a.abas)) return 'ajustes.abas precisa ser "topo" ou "lateral"';
   if (typeof a.busca !== "string" || !a.busca.includes("%s") || !permitida(a.busca.replace("%s", "x"))) return "ajustes.busca precisa ser uma URL http(s) com %s";
   if (!permitida(a.inicio)) return "ajustes.inicio precisa ser uma URL http(s)";
+  if (a.dormir_apos_min !== undefined && !(typeof a.dormir_apos_min === "number" && a.dormir_apos_min >= 0 && a.dormir_apos_min <= 10080)) return "ajustes.dormir_apos_min precisa ser um numero de minutos entre 0 (desligado) e 10080";
   return null;
 }
 function validaTeclas(t) {

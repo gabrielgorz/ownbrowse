@@ -15,6 +15,7 @@ body[data-abas="lateral"] #abas { flex-direction: column; width: var(--largura-a
 body[data-abas="topo"] .aba { width: 200px; flex: none; }
 .aba:hover { background: var(--superficie); }
 .aba.ativa { background: var(--superficie); color: var(--texto); border-color: var(--borda); }
+.aba.dormindo { opacity: .55; }
 .aba .titulo { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aba .fechar, #nova { background: none; border: 0; color: inherit; cursor: pointer; border-radius: 4px; padding: 0 5px; font-size: 15px; line-height: 1.2; }
 .aba .fechar:hover, #nova:hover { background: var(--borda); }

@@ -6,7 +6,7 @@ let ativa = null;
 function desenhaAbas({ abas, ativa: id }) {
   ativa = id;
   const nova = el("button", { id: "nova", title: "Nova aba", textContent: "+", onclick: () => nav.novaAba() });
-  $("#abas").replaceChildren(...abas.map(a => el("div", { className: "aba" + (a.id === id ? " ativa" : ""), title: a.url, onclick: () => nav.ativarAba(a.id) },
+  $("#abas").replaceChildren(...abas.map(a => el("div", { className: "aba" + (a.id === id ? " ativa" : "") + (a.dormindo ? " dormindo" : ""), title: (a.dormindo ? "Dormindo (sem memoria usada) · " : "") + a.url, onclick: () => nav.ativarAba(a.id) },
     a.carregando && el("span", { className: "gira" }),
     el("span", { className: "titulo", textContent: a.titulo || a.url }),
     el("button", { className: "fechar", title: "Fechar aba", textContent: "×", onclick: e => { e.stopPropagation(); nav.fecharAba(a.id); } }))), nova);

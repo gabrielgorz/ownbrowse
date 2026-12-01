@@ -1,5 +1,6 @@
 {
   "abas": "topo",
   "busca": "https://duckduckgo.com/?q=%s",
-  "inicio": "https://duckduckgo.com"
+  "inicio": "https://duckduckgo.com",
+  "dormir_apos_min": 30
 }

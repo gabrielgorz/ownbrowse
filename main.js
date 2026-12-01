@@ -25,6 +25,9 @@ if (process.env.NAVEGADOR_DADOS) app.setPath("userData", process.env.NAVEGADOR_D
 else if (TESTE || MEDIR) app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "navegador-")));
 if (TESTE || MEDIR) app.setPath("downloads", fs.mkdtempSync(path.join(os.tmpdir(), "navegador-dl-")));
 
+// So em teste/medicao: o Chromium para de atualizar o layout de uma janela COBERTA por outra, e o autoteste mede posicoes. Com duas instancias (ou o usuario usando a maquina) isso o fazia falhar.
+// No uso real o comportamento continua o normal (janela coberta economiza trabalho).
+if (TESTE || MEDIR) { app.commandLine.appendSwitch("disable-backgrounding-occluded-windows"); app.commandLine.appendSwitch("disable-renderer-backgrounding"); app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion"); }
 const MAC = process.platform === "darwin";
 const CORES = ["#7c7cf5", "#f5a623", "#34c759", "#ff5c8a", "#4cc9f0", "#b07cf5"];
 let win, abas = [], ativa = null, proxId = 1, area = { x: 0, y: 80, width: 800, height: 600 };
@@ -553,7 +556,7 @@ if (iImportar >= 0) {   // `navegador --importar [chrome|firefox|edge|brave|<arq
     // macOS: sem barra de titulo, com os tres botoes sobre a barra lateral. Windows/Linux: barra nativa (a personalizada ainda nao foi testada la).
     ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } }
       : barraPropria() ? { titleBarStyle: "hidden", titleBarOverlay: { color: "#14141a", symbolColor: "#f2f2f6", height: 36 } } : {}),   // Windows/Linux: so se a pessoa ligou (nao testado la)
-    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, ...(TESTE || MEDIR ? { backgroundThrottling: false } : {}) } });
   if (!MAC) win.setMenuBarVisibility(false);   // sem barra de menu; os atalhos do teclas.json continuam valendo
   carregaInterface();
   win.webContents.on("will-navigate", e => e.preventDefault());                 // a interface nunca navega para fora

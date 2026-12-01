@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFuturo, ESTADO_VERSAO, checaConfig, ACOES: LISTA_ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA } = require("./url.js");
 const { gerarGuia, schemaAjustes, schemaTeclas } = require("./guia.js");
+const { buscaHistorico, apara } = require("./historico.js");
 
 const TESTE = process.argv.includes("--teste"), MEDIR = process.argv.includes("--medir"), CHECK = process.argv.includes("--check");
 // Pasta de configuracao do USUARIO (o agente edita aqui). Teste e medicao usam uma pasta temporaria: nunca tocam na sua.
@@ -83,6 +84,25 @@ function carregaEstado() {
     abas.push({ id: proxId++, view: null, titulo: f.titulo || f.url, url: f.url, favicon: f.favicon, carregando: false, ultimoUso: 0, dormindo: true, fixa: true, espaco: e.id });
   }
 }
+// ---------------------------------------------------------------- historico (userData/historico.jsonl, so neste computador)
+const hist = new Map();   // endereco -> { url, titulo, t }
+const ARQ_HIST = () => path.join(app.getPath("userData"), "historico.jsonl");
+function carregaHistorico() {
+  let linhas = [];
+  try { linhas = fs.readFileSync(ARQ_HIST(), "utf8").split("\n").slice(-30000); } catch { return; }
+  for (const l of linhas) {
+    try { const e = JSON.parse(l); if (/^https?:\/\//.test(e.url) && Number.isFinite(e.t)) hist.set(e.url, { url: e.url, titulo: String(e.titulo || "").slice(0, 200), t: e.t }); } catch { /* linha ruim: ignora */ }
+  }
+  apara(hist);
+  try { fs.writeFileSync(ARQ_HIST(), [...hist.values()].map(e => JSON.stringify(e)).join("\n") + (hist.size ? "\n" : "")); } catch { /* sem compactar */ }   // compacta: o arquivo e um log, e a ultima linha de cada endereco vale
+}
+function registraVisita(url, titulo) {
+  if (cfg.ajustes?.historico === false || !/^https?:\/\//.test(url)) return;
+  const e = { url, titulo: String(titulo || "").slice(0, 200), t: Date.now() };
+  hist.set(url, e);
+  fs.appendFile(ARQ_HIST(), JSON.stringify(e) + "\n", () => {});
+}
+
 let salvando;
 function salva() {
   clearTimeout(salvando);
@@ -135,7 +155,7 @@ function criaView(a) {
   wc.on("page-title-updated", (_e, t) => { a.titulo = t; estado(); if (a.fixa) salva(); });
   wc.on("page-favicon-updated", (_e, icones) => { const f = icones.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; estado(); if (a.fixa) salva(); } });
   wc.on("did-start-loading", () => { a.carregando = true; estado(); });
-  wc.on("did-stop-loading", () => { a.carregando = false; estado(); });
+  wc.on("did-stop-loading", () => { a.carregando = false; estado(); registraVisita(wc.getURL(), wc.getTitle()); });
   wc.on("did-navigate", (_e, u) => { a.url = u; estado(); });
   wc.on("did-navigate-in-page", (_e, u) => { a.url = u; estado(); });
   wc.on("will-navigate", (e, u) => { if (!permitida(u)) e.preventDefault(); });
@@ -212,6 +232,8 @@ ipcMain.on("ativar-aba", (_e, id) => ativaAba(id));
 ipcMain.on("fixar", (_e, id) => fixaAba(id));
 ipcMain.on("espaco-ativar", (_e, id) => ativaEspaco(id));
 ipcMain.on("espaco-criar", (_e, nome) => criaEspaco(nome));
+ipcMain.handle("historico", (_e, q) => buscaHistorico([...hist.values()], String(q || "").slice(0, 200), 6));
+ipcMain.on("historico-limpar", () => { hist.clear(); fs.rmSync(ARQ_HIST(), { force: true }); });
 ipcMain.on("paleta", (_e, aberta) => { paleta = !!aberta; paleta ? escondeView() : mostraView(); });
 ipcMain.on("abrir", (_e, entrada, modo) => {
   const u = resolve(String(entrada), cfg.ajustes?.busca);
@@ -255,6 +277,7 @@ if (CHECK) {   // `navegador --check`: confere a config sem abrir janela (codigo
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.once("did-finish-load", () => {
     carregaEstado();
+    carregaHistorico();
     const doEspaco = abas.filter(a => a.espaco === espaco);
     doEspaco.length ? ativaAba(doEspaco[0].id) : novaAba();
     vigia();
@@ -292,6 +315,11 @@ async function autoteste() {
     await digita("example.org");
     await espera(3500);
     ok("nova aba: Enter abre aba nova", abas.length === 2 && abaAtiva().url.startsWith("https://example.org"));
+
+    const achou = await js("nav.historico('example')");
+    ok("historico: lembra o que voce visitou e acha pela barra de comandos", achou.length >= 2 && achou.some(h => h.url.includes("example.com")) && fs.readFileSync(ARQ_HIST(), "utf8").includes("example.org"), `${achou.length} achados`);
+    await js("nav.limparHistorico()"); await espera(300);
+    ok("historico: limpar apaga memoria e arquivo", (await js("nav.historico('')")).length === 0 && !fs.existsSync(ARQ_HIST()));
 
     await js(`nav.fixar(${ativa})`); await espera(900);
     const salvo = JSON.parse(fs.readFileSync(ARQ_ESTADO(), "utf8"));

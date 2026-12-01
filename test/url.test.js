@@ -68,3 +68,18 @@ test("defaults e esquemas ficam coerentes com o validador", () => {
   assert.deepEqual(schemaTeclas(ACOES_DESC).additionalProperties.enum, ACOES);
   assert.deepEqual(Object.keys(schemaAjustes(CAMPOS_AJUSTES).properties), Object.keys(CAMPOS_AJUSTES));
 });
+
+const { buscaHistorico, apara, MAX } = require("../historico.js");
+test("historico: busca por termos, recente primeiro, sem duplicar", () => {
+  const e = [{ url: "https://a.com/x", titulo: "Receita de bolo", t: 1 }, { url: "https://b.com", titulo: "Bolo de cenoura", t: 3 }, { url: "https://a.com/x", titulo: "Receita de bolo", t: 5 }, { url: "https://c.com", titulo: "Carros", t: 9 }];
+  assert.deepEqual(buscaHistorico(e, "bolo").map(x => x.url), ["https://a.com/x", "https://b.com"]);   // a.com mais recente (t=5) e uma vez so
+  assert.deepEqual(buscaHistorico(e, "bolo cenoura").map(x => x.url), ["https://b.com"]);              // todos os termos
+  assert.equal(buscaHistorico(e, "zzz").length, 0);
+  assert.equal(buscaHistorico(e, "").length, 3);                                                         // sem termo: os mais recentes
+  assert.equal(buscaHistorico(e, "", 2).length, 2);
+});
+test("historico: aparar mantem so os mais recentes", () => {
+  const m = new Map(); for (let i = 0; i < MAX + 10; i++) m.set("https://x.com/" + i, { url: "https://x.com/" + i, titulo: "", t: i });
+  apara(m);
+  assert.equal(m.size, MAX); assert.ok(!m.has("https://x.com/0") && m.has("https://x.com/" + (MAX + 9)));
+});

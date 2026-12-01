@@ -43,6 +43,7 @@ const CAMPOS_AJUSTES = {
   busca: { tipo: "string", padrao: "https://duckduckgo.com/?q=%s", desc: "URL http(s) de busca; %s vira o que foi digitado" },
   inicio: { tipo: "string", padrao: "https://duckduckgo.com", desc: "URL http(s) que a aba nova abre" },
   dormir_apos_min: { tipo: "number", min: 0, max: 10080, padrao: 30, desc: "minutos parada até a aba dormir e liberar memória; 0 desliga" },
+  historico: { tipo: "boolean", padrao: true, desc: "guardar o histórico de páginas neste computador (nunca sai daqui); false para de registrar (o que já existe fica até você limpar)" },
   sessao_por_espaco: { tipo: "boolean", padrao: true, desc: "cada espaço tem cookies e logins próprios (como perfis separados); false = todos os espaços compartilham a mesma sessão" },
 };
 function validaAjustes(a) {
@@ -50,6 +51,7 @@ function validaAjustes(a) {
   if (!CAMPOS_AJUSTES.abas.valores.includes(a.abas)) return 'ajustes.abas precisa ser "arc" ou "topo"';
   if (typeof a.busca !== "string" || !a.busca.includes("%s") || !permitida(a.busca.replace("%s", "x"))) return "ajustes.busca precisa ser uma URL http(s) com %s";
   if (!permitida(a.inicio)) return "ajustes.inicio precisa ser uma URL http(s)";
+  if (a.historico !== undefined && typeof a.historico !== "boolean") return "ajustes.historico precisa ser true ou false";
   if (a.sessao_por_espaco !== undefined && typeof a.sessao_por_espaco !== "boolean") return "ajustes.sessao_por_espaco precisa ser true ou false";
   if (a.dormir_apos_min !== undefined && !(typeof a.dormir_apos_min === "number" && a.dormir_apos_min >= 0 && a.dormir_apos_min <= 10080)) return "ajustes.dormir_apos_min precisa ser um numero de minutos entre 0 (desligado) e 10080";
   return null;

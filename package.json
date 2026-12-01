@@ -30,6 +30,7 @@
       "preload.js",
       "url.js",
       "guia.js",
+      "historico.js",
       "shell/**",
       "defaults/**",
       "package.json"

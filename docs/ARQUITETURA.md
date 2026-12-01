@@ -32,7 +32,7 @@ conta, login ou serviço próprio; IA embutida que envie dados para um servidor 
 │  janela · abas · espaços · menu/teclas · config · estado · dormir abas        │
 │  única parte com acesso ao sistema (arquivos, janela). Valida TUDO que recebe. │
 └──────────┬───────────────────────────────┬────────────────────────────────────┘
-           │ IPC (11 comandos, ver §4)     │ cria/destrói
+           │ IPC (19 canais, ver §4)     │ cria/destrói
 ┌──────────▼──────────┐          ┌─────────▼─────────┐   ┌───────────────────┐
 │ interface (shell/)  │          │ aba 1 (site)      │   │ aba N (site)      │
 │ HTML+CSS+JS próprio │          │ sandbox, sem Node │   │ sandbox, sem Node │
@@ -46,6 +46,7 @@ conta, login ou serviço próprio; IA embutida que envie dados para um servidor 
 | `preload.js` | a **única** ponte entre a interface e o principal (`window.nav`) |
 | `url.js` | regras puras e testadas: resolver endereço, esquemas permitidos, validar config e estado; **fonte única** das ações de tecla e dos campos de ajuste |
 | `guia.js` | gera o guia do agente a partir de `url.js` e do CSS |
+| `historico.js`, `downloads.js` | regras puras do histórico (busca, limite) e dos downloads (nome seguro do arquivo) |
 | `shell/` | a interface (HTML, CSS, JS sem framework, sem `innerHTML`) |
 | `defaults/` | a configuração padrão, semeada na pasta do usuário só se faltar |
 
@@ -61,9 +62,13 @@ Cada aba é uma `WebContentsView`. A página dela é desenhada pelo processo pri
 | `ajustes.json`, `teclas.json`, `estilo.css` | `~/.config/navegador` (`NAVEGADOR_HOME` muda) | usuário ou agente | valem ao vivo (<1 s); inválido = mantém a última versão boa e mostra o erro |
 | `AGENTS.md`, `CLAUDE.md`, `schema/`, `referencia/` | mesma pasta | **o navegador**, a cada início | gerados do código, nunca ficam desatualizados |
 | `estado.json` (espaços e abas fixas) | pasta de dados do app | o navegador | lido com limpeza defensiva (`limpaEstado`): cor, esquema e tamanho validados |
-| cookies, cache | pasta de dados do app (Chromium) | Chromium | **[A CONFIRMAR]** se a sessão padrão persiste entre aberturas e se os espaços a compartilham (hoje compartilham) |
+| `historico.jsonl` | pasta de dados do app | o navegador | só neste computador; `ajustes.historico: false` para de registrar; "Limpar o histórico" na barra de comandos apaga |
+| cookies, cache | pasta de dados do app (Chromium) | Chromium | **uma sessão por espaço** (`persist:espaco-<id>`), como perfis separados; `sessao_por_espaco: false` junta todas. **[A CONFIRMAR]** que a sessão persiste entre aberturas do app (o teste cobre o isolamento entre espaços, não a persistência) |
+| downloads | pasta Downloads do sistema | o navegador | o nome do arquivo vem do site e é sanitizado (nunca sai da pasta); sem janela de pergunta |
 
-Lacunas conhecidas: `estado.json` ainda **não tem campo de versão** (precisa antes de qualquer mudança de formato); não há histórico, downloads nem favoritos globais.
+`estado.json` tem campo `versao` (hoje 1). Arquivo de uma versão **mais nova** que o app é guardado de lado (`estado.json.versao-futura-<hora>`) em vez de lido ou sobrescrito.
+
+Lacunas conhecidas: não há marcadores (favoritos globais), só abas fixas; não há impressão nem janela anônima; abas não arrastam para reordenar.
 
 ## 4. Fronteiras de confiança
 
@@ -72,16 +77,21 @@ Lacunas conhecidas: `estado.json` ainda **não tem campo de versão** (precisa a
 | Nível | Quem | Pode | Não pode |
 |---|---|---|---|
 | 1. Processo principal | o código do navegador | tudo | — |
-| 2. Interface (`shell/`) | código do navegador | chamar os 11 comandos de `window.nav` | Node, arquivos, rede além de favicons, navegar para fora |
+| 2. Interface (`shell/`) | código do navegador | chamar os 19 canais de `window.nav` | Node, arquivos, rede além de favicons, navegar para fora |
 | 3. Config do usuário | o usuário e o agente dele | mudar valores validados | executar código |
 | 4. Sites | qualquer um | rodar JS na página | Node, a interface, esquemas `file:`/`javascript:`/`data:` |
 
 Medidas já em vigor e testadas: `sandbox`, `contextIsolation`, `nodeIntegration: false` em todo conteúdo; CSP na interface (`default-src 'none'`); a interface nunca navega
 nem abre janela; `will-navigate` e `window.open` filtrados por `permitida()` (só `http:`/`https:`); a interface troca DOM, nunca `innerHTML`.
 
-Os 11 comandos de IPC (`pronto`, `area`, `nova-aba`, `fechar-aba`, `ativar-aba`, `fixar`, `espaco-ativar`, `espaco-criar`, `paleta`, `abrir`, `acao`) recebem dado
-não confiável e **validam no principal** (`abrir` passa por `resolve()`, `acao` aceita uma lista fixa). **Regra para novos comandos:** uma linha em `preload.js`, um handler em
-`main.js` que valida a entrada, e um teste.
+Os 19 canais de IPC (`pronto`, `area`, `nova-aba`, `fechar-aba`, `ativar-aba`, `fixar`, `espaco-ativar`, `espaco-criar`, `historico`, `historico-limpar`,
+`download-mostrar`, `download-cancelar`, `busca-pagina`, `busca-pagina-fim`, `paleta`, `dividir`, `sair-divisao`, `abrir`, `acao`) recebem dado não confiável e
+**validam no principal**: `abrir` passa por `resolve()`, `acao` aceita uma lista fixa, `download-mostrar` só age sobre um download que o próprio app criou, e a busca limita o tamanho
+do texto. **Regra para novos comandos:** uma linha em `preload.js`, um handler em `main.js` que valida a entrada, e um teste.
+
+**Permissões de sites** (câmera, microfone, localização, notificações): o Electron **aprova tudo** se ninguém tratar o pedido, então o navegador **nega por padrão** e só libera
+`fullscreen`, `clipboard-sanitized-write` e `pointerLock`. Coberto por teste. **Limite:** ainda não há janela para a pessoa liberar uma permissão, então videochamada não funciona; é o
+próximo item de segurança.
 
 **Tecla de emergência:** `Control+Alt+Shift+Escape` guarda a config atual (`*.reset-<hora>`) e volta ao padrão. É fixa: o validador recusa remapeá-la.
 
@@ -245,9 +255,9 @@ O instalador só diminui trocando de motor (Tauri), o que perde a consistência 
 
 | Fase | Entrega | Pronto quando |
 |---|---|---|
-| **0. Protótipo** | **[HOJE]** abas, espaços, favoritos, barra de comandos, dormir abas, guia do agente, `--check`, emergência | autoteste de 20 verificações e 6 testes de lógica passando, só no macOS |
-| **1. Uso diário** | histórico e favoritos locais, downloads, busca na página, divisão de tela, tema claro, versão em `estado.json`, sessão por espaço | dá para trabalhar um dia inteiro nele |
-| **2. Qualidade multiplataforma** | CI nos três sistemas, barra de título própria no Windows/Linux, instaladores | os 20 testes passam no Windows e no Linux |
+| **0. Protótipo** | **[HOJE]** abas, espaços, favoritos, barra de comandos, dormir abas, guia do agente, `--check`, emergência | autoteste e testes de lógica passando, só no macOS |
+| **1. Uso diário** | **[HOJE, falta o fim]** feitos: histórico local, downloads, busca na página, divisão de tela, tema claro, versão em `estado.json`, sessão por espaço, permissões negadas por padrão. **Faltam:** marcadores (favoritos globais), janela para liberar permissões, reordenar abas | dá para trabalhar um dia inteiro nele (**ainda não verificado em uso real**) |
+| **2. Qualidade multiplataforma** | CI nos três sistemas, barra de título própria no Windows/Linux, instaladores | o autoteste inteiro passa no Windows e no Linux |
 | **3. Plugins v0** | manifesto, instalação por git com quarentena e lock, permissões, temas e comandos | plugin de terceiro instalado, revisado e removido sem tocar no navegador |
 | **4. Importação** | Chromium, Firefox, Arc | importar um perfil real sem perda e sem tocar na origem |
 | **5. Terminal com IA** | pty, perfis, permissão `terminal` | protótipo nos três sistemas antes de começar |
@@ -268,6 +278,6 @@ O instalador só diminui trocando de motor (Tauri), o que perde a consistência 
 ## 15. Como confirmar o que está dito aqui
 
 - `npm test`: lógica pura, validadores, o guia e a coerência dos padrões com o validador.
-- `npm run selftest`: usa a interface de verdade (clica, digita, fixa, cria espaço, quebra a config de propósito, confere o guia, o `--check` e a emergência).
+- `npm run selftest`: usa a interface de verdade (clica, digita, fixa, cria espaço, baixa um arquivo de um servidor local, busca na página, divide a tela, troca o tema, nega permissões, quebra a config de propósito, confere o guia, o `--check` e a emergência): 37 verificações.
 - `npm run medir`: disco, memória e o efeito de dormir abas.
 - `npm run check`: valida a config do usuário sem abrir janela.

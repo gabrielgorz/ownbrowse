@@ -109,9 +109,14 @@ function registraVisita(url, titulo) {
 // ---------------------------------------------------------------- downloads (sempre na pasta Downloads do sistema, sem janela de pergunta)
 const downloads = []; let proxDl = 1; const sessoesLigadas = new WeakSet();
 const enviaDownloads = () => win?.webContents.send("downloads", downloads.map(({ item, ...d }) => d));
+// Permissoes de sites (camera, microfone, localizacao, notificacoes...): o Electron aprova TUDO se ninguem tratar. Aqui: nega por padrao, e libera so o que nao expoe a pessoa.
+// shortcut: ainda nao ha janela para o usuario liberar uma permissao (videochamada, por exemplo, nao funciona); e o proximo item de seguranca da fase 1.
+const PERMISSOES_OK = new Set(["fullscreen", "clipboard-sanitized-write", "pointerLock"]);
 function ligaDownloads(ses) {   // uma vez por sessao (cada espaco tem a sua)
   if (sessoesLigadas.has(ses)) return;
   sessoesLigadas.add(ses);
+  ses.setPermissionRequestHandler((_wc, permissao, cb) => cb(PERMISSOES_OK.has(permissao)));
+  ses.setPermissionCheckHandler((_wc, permissao) => PERMISSOES_OK.has(permissao));
   ses.on("will-download", (_e, item) => {
     const dir = app.getPath("downloads");
     try { fs.mkdirSync(dir, { recursive: true }); } catch { /* o setSavePath avisa */ }
@@ -319,7 +324,7 @@ function dormeAbasParadas() {
 // ---------------------------------------------------------------- partida
 if (CHECK) {   // `navegador --check`: confere a config sem abrir janela (codigo 0 = ok)
   app.whenReady().then(() => {
-    semeia();
+    if (!fs.existsSync(CONFIG)) { console.log(`Ainda não há configuração em ${CONFIG}: ela é criada com o padrão no primeiro início.`); return app.exit(0); }   // checar nunca escreve nada
     const erros = checaConfig(CONFIG);
     console.log(erros.length ? `Config com erro (${CONFIG}):\n` + erros.map(e => "  - " + e).join("\n") : `Config ok (${CONFIG})`);
     app.exit(erros.length ? 1 : 0);
@@ -392,6 +397,17 @@ async function autoteste() {
     await session.fromPartition(`persist:espaco-${espacos[1].id}`).cookies.set({ url: "https://example.com", name: "t", value: "1" });
     const noOutro = await session.fromPartition(`persist:espaco-${espacos[0].id}`).cookies.get({ name: "t" });
     ok("sessao por espaco: cookie de um espaco nao aparece no outro", noOutro.length === 0 && (await abaAtiva().view.webContents.session.cookies.get({ name: "t" })).length === 1);
+
+    // ---- permissoes de sites: uma pagina que pede localizacao e notificacao recebe "negado"
+    const srv3 = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<p>oi</p>"); });
+    await new Promise(r => srv3.listen(0, "127.0.0.1", r));
+    const abaPerm = novaAba(`http://127.0.0.1:${srv3.address().port}/`);
+    await ate(() => !abaPerm.carregando, 5000); await espera(500);
+    const wcp = abaPerm.view.webContents;
+    const notif = await wcp.executeJavaScript("Notification.requestPermission()");
+    const geo = await wcp.executeJavaScript("new Promise(r => navigator.geolocation.getCurrentPosition(() => r('liberou'), e => r(e.code === 1 ? 'negado' : 'erro ' + e.code), { timeout: 4000 }))");
+    ok("permissoes: notificacao e localizacao sao negadas por padrao", notif === "denied" && geo === "negado", `${notif}/${geo}`);
+    srv3.close(); fechaAba(abaPerm.id); await espera(300);
 
     // ---- tema claro: a interface E os sites passam a ver prefers-color-scheme: light
     fs.writeFileSync(aj, ajOrig.replace('"tema": "escuro"', '"tema": "claro"'));

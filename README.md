@@ -19,6 +19,10 @@ abas com ícone do site, **espaços** coloridos (cada um com as suas abas; o fun
 Espaços e abas fixas persistem entre aberturas (`estado.json` na pasta de dados do app). Também: busca, voltar/avançar/recarregar, layout clássico `"topo"`,
 tema por CSS, teclas configuráveis, recarga automática da interface, faixa de erro quando um arquivo de config está inválido.
 
+Uso diário: **histórico** local (aparece na barra de comandos; "Limpar o histórico" apaga), **downloads** com painel e nome de arquivo sanitizado, **busca na página** (`Cmd/Ctrl+F`),
+**divisão de tela** (`Cmd/Ctrl+Shift+D`), **tema** escuro, claro ou do sistema (`"tema"` em `ajustes.json`, vale também para os sites), **sessão separada por espaço** (cada espaço tem os seus logins)
+e permissões de sites (câmera, localização...) **negadas por padrão**. Ainda não: marcadores, janela para liberar permissões (videochamada não funciona), reordenar abas.
+
 No macOS a janela não tem barra de título (os três botões ficam sobre a barra lateral). No Windows/Linux fica a barra nativa: a personalizada ainda não foi testada lá.
 
 ## Leveza (medido no macOS, Electron 45)

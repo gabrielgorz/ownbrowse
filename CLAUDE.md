@@ -13,6 +13,8 @@ Este é um navegador em Electron cuja **interface é feita de arquivos**. Quando
 
 **Regras que protegem o usuário (não negociáveis):** nunca escreva em arquivos da pessoa (`ajustes.json`, `teclas.json`, `estilo.css`, `interface/`, `minhas-instrucoes.md`) a partir de uma atualização ou do início do app; `semeia()` só cria o que falta. Campo novo de ajuste: dê `padrao` em `CAMPOS_AJUSTES` (vale em memória). **Ao mudar `window.nav` de forma incompatível, suba `API_INTERFACE` em `camadas.js`**, senão clones de usuários quebram sem aviso. O autoteste simula uma atualização e falha se algo do usuário for tocado.
 
+**Plugins:** uma permissão nova entra em `PERMISSOES` (`plugins.js`), é verificada em `plugin-api` (`pluginhost.js`) e ganha teste de recusa e de aceite; nunca confie no manifesto, só no `plugins.lock.json` aprovado. Mudou o contrato de `window.plugin` ou do manifesto de forma incompatível: suba `API_PLUGIN`. **A interface não pode ter rede** (`requisicaoDaInterface`): ícones e qualquer dado externo passam pelo processo principal. Plugin de exemplo novo vai em `exemplos/plugins/`.
+
 Ao adicionar uma ação de tecla ou um campo de `ajustes.json`: registre em `url.js` (`ACOES_DESC` / `CAMPOS_AJUSTES`, fonte única), implemente em `main.js`
 (`HANDLERS`), atualize `defaults/` se tiver padrão, e rode `npm test` e `npm run selftest`: eles falham se o guia, o validador ou o código divergirem.
 

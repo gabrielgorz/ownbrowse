@@ -10,6 +10,7 @@ npm run medir      # mede disco e memória (1 aba, 6 abas, 6 com 5 dormindo) e c
 npm run empacotar  # app sem instalador, em dist/ (só os idiomas pt-BR e en-US)
 npm run instalador # gera o instalador do sistema em que você está (dmg no Mac; exe no Windows; AppImage/deb no Linux)
 npm run clonar-interface # copia a interface para ~/.config/navegador/interface (sua, nunca atualizada)
+npm run revisar-plugin -- <pasta ou https do git> # mostra a revisao de um plugin, sem instalar
 npm run selftest   # abre, navega, troca estilo/layout, quebra a config de propósito, tira print e confere
 ```
 
@@ -47,6 +48,11 @@ O navegador é feito para a pessoa (ou a IA dela) mudar o que quiser: `estilo.cs
 `navegador --clonar-interface` (`npm run clonar-interface`), que copia a interface para `interface/`. O que você cria ou clona **nunca é apagado, sobrescrito nem atualizado**: campos novos de
 ajuste valem com o padrão sem mexer no seu arquivo, atalhos novos só são listados, e se uma versão mudar a API da interface o navegador usa a padrão, avisa e **mantém o seu clone intacto**.
 Preferências para a IA vão em `minhas-instrucoes.md`. Detalhes em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 5.1.
+
+## Plugins (v0: temas e comandos)
+Um plugin é uma pasta (ou um repositório git `https`) com um `plugin.json`. Instale pela barra de comandos: **"Instalar plugin…"**, cole o endereço ou o caminho, e leia a revisão (permissões com nível, commit exato, arquivos).
+**Nada é instalado sem o seu "Instalar"**, atualizar mostra o que mudou e pede aprovação de novo, e **editar um plugin depois de aprovado o desliga** até você revisar. Remover move para `plugins/.removidos/`.
+O código de um comando roda isolado: **sem rede, sem arquivos, sem Node**. `navegador --revisar-plugin <origem>` mostra a revisão sem instalar. Modelos em `exemplos/plugins/`. Limites e riscos em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 6: em especial, **um tema (`interface.estilo`) pode disfarçar avisos da interface**, por isso a permissão é "alta".
 
 ## Arquitetura e contribuição
 Leia [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md): como funciona hoje, o modelo de segurança, a proposta de plugins por git, o roteiro e as decisões em aberto.

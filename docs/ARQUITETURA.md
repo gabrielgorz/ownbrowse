@@ -32,7 +32,7 @@ conta, login ou serviço próprio; IA embutida que envie dados para um servidor 
 │  janela · abas · espaços · menu/teclas · config · estado · dormir abas        │
 │  única parte com acesso ao sistema (arquivos, janela). Valida TUDO que recebe. │
 └──────────┬───────────────────────────────┬────────────────────────────────────┘
-           │ IPC (25 canais, ver §4)       │ cria/destrói
+           │ IPC (31 canais, ver §4)       │ cria/destrói
 ┌──────────▼──────────┐          ┌─────────▼─────────┐   ┌───────────────────┐
 │ interface (shell/)  │          │ aba 1 (site)      │   │ aba N (site)      │
 │ HTML+CSS+JS próprio │          │ sandbox, sem Node │   │ sandbox, sem Node │
@@ -46,7 +46,8 @@ conta, login ou serviço próprio; IA embutida que envie dados para um servidor 
 | `preload.js` | a **única** ponte entre a interface e o principal (`window.nav`) |
 | `url.js` | regras puras e testadas: resolver endereço, esquemas permitidos, validar config e estado; **fonte única** das ações de tecla e dos campos de ajuste |
 | `guia.js` | gera o guia do agente a partir de `url.js` e do CSS |
-| `historico.js`, `downloads.js`, `permissoes.js`, `marcadores.js` | regras puras testadas: busca e limite do histórico, nome seguro de arquivo baixado, permissões de sites e marcadores |
+| `historico.js`, `downloads.js`, `permissoes.js`, `marcadores.js`, `favicon.js` | regras puras testadas: histórico, nome seguro de arquivo baixado, permissões de sites, marcadores, tipo e tamanho de ícone |
+| `plugins.js` · `pluginhost.js` · `plugin-preload.js` · `exemplos/` | plugins: regras puras (manifesto, permissões, caminhos, origem, hash, diff, lock) · quarentena, instalação e execução isolada · a única ponte do plugin (`window.plugin`) · plugins modelo |
 | `shell/` | a interface (HTML, CSS, JS sem framework, sem `innerHTML`) |
 | `defaults/` | a configuração padrão, semeada na pasta do usuário só se faltar |
 
@@ -61,6 +62,8 @@ Cada aba é uma `WebContentsView`. A página dela é desenhada pelo processo pri
 |---|---|---|---|
 | `ajustes.json`, `teclas.json`, `estilo.css` | `~/.config/navegador` (`NAVEGADOR_HOME` muda) | usuário ou agente | valem ao vivo (<1 s); inválido = mantém a última versão boa e mostra o erro |
 | `AGENTS.md`, `CLAUDE.md`, `schema/`, `referencia/` | mesma pasta | **o navegador**, a cada início | gerados do código, nunca ficam desatualizados |
+| `plugins/`, `plugins.lock.json` | mesma pasta de config | o navegador, **a pedido da pessoa** | camada dela: instalados só com a aprovação dela; adulterar desliga o plugin (§6.5) |
+| `favicons/` | pasta de dados do app | o navegador | ícones dos sites em cache; buscados pelo **processo principal**, não pela interface; poda após 60 dias |
 | `interface/`, `minhas-instrucoes.md` | mesma pasta de config | **a pessoa** | camada dela (§5.1): nunca tocados por atualização |
 | `estado.json` (espaços e abas fixas) | pasta de dados do app | o navegador | lido com limpeza defensiva (`limpaEstado`): cor, esquema e tamanho validados |
 | `historico.jsonl` | pasta de dados do app | o navegador | só neste computador; `ajustes.historico: false` para de registrar; "Limpar o histórico" na barra de comandos apaga |
@@ -80,18 +83,18 @@ Lacunas conhecidas: não há impressão, janela anônima, nem pastas de marcador
 | Nível | Quem | Pode | Não pode |
 |---|---|---|---|
 | 1. Processo principal | o código do navegador | tudo | — |
-| 2. Interface (`shell/`) | código do navegador | chamar os 25 canais de `window.nav` | Node, arquivos, rede além de favicons, navegar para fora |
+| 2. Interface (`shell/`) | código do navegador | chamar os 31 canais de `window.nav` | Node, arquivos, **rede nenhuma** (ícones chegam prontos do principal), navegar para fora |
 | 3. Config do usuário | o usuário e o agente dele | mudar valores validados | executar código |
 | 4. Sites | qualquer um | rodar JS na página | Node, a interface, esquemas `file:`/`javascript:`/`data:` |
 
 Medidas já em vigor e testadas: `sandbox`, `contextIsolation`, `nodeIntegration: false` em todo conteúdo; CSP na interface (`default-src 'none'`); a interface nunca navega
 nem abre janela; `will-navigate` e `window.open` filtrados por `permitida()` (só `http:`/`https:`); a interface troca DOM, nunca `innerHTML`.
 
-Os 25 canais de IPC (`pronto`, `area`, `nova-aba`, `fechar-aba`, `ativar-aba`, `mover-aba`, `fixar`, `espaco-ativar`, `espaco-criar`, `historico`, `historico-limpar`,
+Os 31 canais de IPC (`pronto`, `area`, `nova-aba`, `fechar-aba`, `ativar-aba`, `mover-aba`, `fixar`, `espaco-ativar`, `espaco-criar`, `historico`, `historico-limpar`,
 `download-mostrar`, `download-cancelar`, `busca-pagina`, `busca-pagina-fim`, `permissao-responder`, `permissoes-site`, `permissao-revogar`, `marcadores`, `marcador-alternar`,
-`paleta`, `dividir`, `sair-divisao`, `abrir`, `acao`) recebem dado não confiável e **validam no principal**: `abrir` passa por `resolve()`, `acao` aceita uma lista fixa,
+`paleta`, `dividir`, `sair-divisao`, `abrir`, `acao`, e os de plugins: `plugin-instalar`, `plugin-decidir`, `plugin-listar`, `plugin-comandos`, `plugin-acao`, `plugin-executar-comando`) recebem dado não confiável e **validam no principal**: `abrir` passa por `resolve()`, `acao` aceita uma lista fixa,
 `download-mostrar` só age sobre um download que o próprio app criou, a busca limita o tamanho do texto, e `marcador-alternar`, `permissao-revogar` e `permissoes-site` agem sempre
-sobre a **aba ativa** (a interface não escolhe qual site). **Regra para novos comandos:** uma linha em `preload.js`, um handler em `main.js` que valida a entrada, e um teste.
+sobre a **aba ativa** (a interface não escolhe qual site); `plugin-decidir` só instala o que passou pela quarentena e só com `aceitar === true`. Há ainda 2 canais **do lado do plugin** (`plugin-api` e `plugin-erro`), de nível de confiança menor, em que cada chamada é conferida contra as permissões aprovadas (§6). **Regra para novos comandos:** uma linha em `preload.js`, um handler em `main.js` que valida a entrada, e um teste.
 
 **Permissões de sites** (câmera, microfone, localização, notificações): o Electron **aprova tudo** se ninguém tratar o pedido, então o navegador decide em três níveis
 (`permissoes.js`): o que não expõe a pessoa é liberado (`fullscreen`, `clipboard-sanitized-write`, `pointerLock`); o que ela pode decidir (câmera/microfone, localização, notificações,
@@ -143,87 +146,88 @@ Garantias, cada uma coberta por teste:
 Regra para contribuir: ao adicionar ação ou campo, registrar em `url.js`, implementar em `main.js` e rodar `npm test` e `npm run selftest`. **Ao mudar `window.nav` (`preload.js`) de
 forma incompatível, subir `API_INTERFACE` em `camadas.js` e dizer na nota de versão.**
 
-## 6. Plugins **[PROPOSTA]**
+## 6. Plugins **[HOJE, v0]**
 
-Esta é a decisão mais arriscada do projeto: plugin de terceiros num navegador vê senhas, sessões e tudo o que o usuário abre. O desenho abaixo parte de
-**código não confiável, isolado por padrão, com permissões declaradas, aprovadas e travadas em um commit exato**.
+Esta é a decisão mais arriscada do projeto: plugin de terceiro num navegador vê o que a pessoa abre. O desenho parte de **código não confiável, isolado por padrão, com permissões
+declaradas, aprovadas por uma pessoa e travadas num hash**. A versão 0 cobre **temas e comandos**; o resto continua proposta (marcado).
+
+| Já existe e tem teste | Ainda não existe |
+|---|---|
+| manifesto validado, permissões, quarentena, revisão, lock com hash | painéis na barra lateral, "boosts" por site (`paginas.*`), permissão `terminal` e `rede:<host>` |
+| instalar por pasta ou por git (https), atualizar, remover, revisar | lista curada para descobrir plugins; assinatura; orçamento de CPU/memória |
+| temas (CSS) e comandos (JS isolado, sem rede) | `brew`/loja de plugins; plugins que mexem em páginas |
+| adulteração desliga o plugin até a pessoa revisar | |
 
 ### 6.1 O que é um plugin
 
-Um repositório git com um `plugin.json` na raiz:
+Uma pasta (ou repositório git) com um `plugin.json` na raiz. Os modelos estão em `exemplos/plugins/` (`tema-grafite`, só CSS; `atalhos-web`, comandos) e, instalado o app, em `referencia/exemplos/`.
 
 ```json
-{
-  "id": "tema-grafite",
-  "nome": "Tema Grafite",
-  "versao": "1.0.0",
-  "api": 0,
-  "descricao": "Um tema escuro e discreto",
-  "autor": "fulana",
-  "licenca": "MIT",
-  "permissoes": ["interface.estilo"],
-  "estilo": "estilo.css"
-}
+{ "api": 0, "id": "atalhos-web", "nome": "Atalhos Web", "versao": "1.0.0", "descricao": "…", "autor": "…", "licenca": "MIT",
+  "permissoes": ["comandos", "abas.ler", "abas.controlar"], "codigo": "comandos.js",
+  "comandos": [{ "id": "abrir-hn", "titulo": "Abrir o Hacker News" }] }
 ```
 
-`api` é a versão do contrato; o navegador recusa plugin de `api` que não conhece. O `id` é minúsculo, `[a-z0-9-]`, e é o nome da pasta.
+`api` é a versão do contrato dos plugins (hoje 0); o navegador recusa a que não conhece. O validador (`plugins.js`) **descarta campos desconhecidos**, recusa permissão desconhecida, exige coerência
+(`estilo` pede `interface.estilo`; `codigo` e `comandos` pedem `comandos`, e um não existe sem o outro) e só aceita caminhos simples dentro da pasta (sem `..`, sem barra inicial, sem `.git`).
 
-### 6.2 Tipos, do mais seguro ao mais poderoso
+### 6.2 Tipos
 
-| Tipo | O que faz | Código | Risco |
-|---|---|---|---|
-| **Tema / estilo** | CSS para a interface | nenhum (só CSS) | baixo |
-| **Comando** | itens na barra de comandos | JS isolado | médio |
-| **Painel** | uma área na barra lateral | JS isolado + UI | médio |
-| **Boost** (por site) | CSS/JS injetado em sites escolhidos | JS **dentro das páginas** | alto |
-| **Terminal** | abre terminais (§8) | JS + processo do sistema | **crítico** |
-
-A primeira versão da API (`api: 0`) cobre **só temas e comandos**. O resto entra depois, quando o modelo de permissões estiver provado.
+| Tipo | O que faz | Estado |
+|---|---|---|
+| **Tema** | CSS para a interface, **antes** do `estilo.css` da pessoa (o dela sempre vence) | HOJE |
+| **Comando** | itens na barra de comandos; o código roda **só quando o comando é usado** | HOJE |
+| Painel · Boost por site · Terminal | uma área na lateral · CSS/JS dentro das páginas · terminais (§8) | PROPOSTA |
 
 ### 6.3 Permissões
 
-Declaradas no manifesto, mostradas na instalação, **verificadas pelo processo principal a cada chamada** (o plugin nunca é a barreira, o principal é).
+Fonte única em `plugins.js` (a revisão, o guia e o JSON Schema leem de lá). Cada chamada do plugin é conferida pelo processo principal contra o que a pessoa **aprovou**, e nunca contra o manifesto.
 
 | Permissão | Dá acesso a | Nível |
 |---|---|---|
-| `interface.estilo` | CSS na interface | baixo |
-| `abas.ler` | título e endereço das abas | médio |
-| `abas.controlar` | abrir, fechar e navegar abas | médio |
-| `comandos` | registrar itens na barra de comandos | baixo |
-| `rede:<host>` | chamar um host específico, e só ele | médio |
-| `paginas.css:<host>` / `paginas.js:<host>` | alterar páginas daquele host | alto |
-| `terminal` | abrir terminais | **crítico** |
+| `comandos` | itens na barra de comandos e código isolado (sem rede, sem arquivos) quando usados | baixo |
+| `abas.ler` | título e endereço da aba ativa | médio |
+| `abas.controlar` | abrir páginas em abas novas e levar a aba atual a outro endereço (só `http(s)`) | médio |
+| `interface.estilo` | mudar a aparência de **toda** a interface, **inclusive esconder ou disfarçar avisos e botões** | **alto** |
 
-Sem permissão, a chamada é recusada e registrada. Permissões **críticas** e **altas** aparecem em destaque na instalação, com o texto do que significam.
+`interface.estilo` é **alto** de propósito: um CSS pode redesenhar o botão "Permitir" de um pedido de câmera para parecer outra coisa (ver §6.7). Sem permissão, a chamada é recusada **e a pessoa é avisada**
+("[Plugin] tentou usar X, que você não aprovou"). **[PROPOSTA]:** `rede:<host>`, `paginas.css:<host>` e `paginas.js:<host>` (alto), `terminal` (crítico).
 
 ### 6.4 Execução isolada
 
-Cada plugin com código roda em **um contexto próprio**: uma página oculta, em sandbox, sem Node e sem acesso a arquivos, criada **sob demanda** (só quando um comando dele é usado) e
-destruída ao ficar ocioso. Só enxerga uma pequena API (`plugin.*`) cujos métodos o processo principal checa contra o manifesto aprovado. Plugin que passe do orçamento de CPU ou memória é encerrado e a pessoa é avisada.
+O código de um comando roda numa página própria e invisível (uma `WebContentsView` que nunca entra na janela), com partição **em memória** por plugin, em sandbox, **sem Node**. O processo principal cancela **toda requisição
+que não seja `data:`, `blob:` ou `devtools:`** (nenhuma rede), nega qualquer permissão de página, bloqueia navegação e janelas novas. A única ponte é `window.plugin`: `aoComando(fn)`, `mensagem(texto)`,
+`abas.ativa()`, `abas.abrir(url)`, `abas.navegar(url)`. A mensagem aparece **sempre com o nome do plugin na frente** (um plugin não se passa pelo navegador). O contexto nasce no primeiro uso e é **destruído após 60 s ocioso**.
 
-### 6.5 Instalação, travamento e atualização
+### 6.5 Instalação, quarentena, lock, atualização
 
-```
-navegador plugin add https://github.com/fulana/tema-grafite        # ou, na interface, colando o link
-```
+1. **Origem:** uma pasta do computador (caminho completo) ou um endereço **https** de git. Recusados: `http`, `ssh`, `git://`, `file:`, `ext::`, usuário/senha na URL, e qualquer texto que comece com `-`.
+2. **Git** (o do sistema; se faltar, o erro diz isso): `--depth 1 --no-tags --template=` e `--` antes da URL, `GIT_ALLOW_PROTOCOL=https`, `protocol.allow=never`, sem perguntas no terminal, sem submódulos.
+   O `.git` **nunca** é copiado e o **commit exato** é registrado.
+3. **Quarentena** numa pasta temporária: recusa link simbólico, arquivo que não é comum, mais de 200 arquivos ou 5 MB. Nada é executado. A quarentena some ao decidir (ou em 10 min).
+4. **Revisão pela pessoa:** barra de comandos > "Instalar plugin…" > colar > painel com autor, licença, origem, commit, arquivos, **cada permissão com o nível** e, numa atualização, o **diff** (arquivos novos, alterados, removidos e
+   **permissões novas** em destaque). `navegador --revisar-plugin <origem>` mostra o mesmo em texto e **nunca instala** (um agente pode usá-lo para mostrar o plugin que escreveu).
+5. **Aprovação:** copia para `plugins/<id>` e grava em `plugins.lock.json` o hash do conteúdo, o hash de **cada arquivo**, o commit e as permissões aprovadas (gravação por arquivo temporário e renomear).
+6. **Adulteração:** o hash é conferido a cada início e a cada mudança em `plugins/`. Um arquivo diferente do aprovado **desliga o plugin** (status "alterado": sem tema, sem comandos) até a pessoa revisar o diff e aprovar de novo.
+7. **Atualizar** nunca é automático: baixa de novo da origem registrada, mostra o diff e **pede aprovação**. Recusar não muda nada. A versão antiga vai para `plugins/.removidos/`.
+8. **Remover** move para `plugins/.removidos/` (**nada é apagado**) e tira do lock.
 
-1. Baixa o repositório numa pasta de quarentena e mostra: nome, autor, **permissões** e **o commit exato** (hash).
-2. Só depois do "sim" da pessoa copia para `~/.config/navegador/plugins/<id>` e grava em `plugins.lock.json` o hash e as permissões aprovadas.
-3. **Nunca atualiza sozinho.** Atualizar mostra o que mudou (manifesto e lista de arquivos alterados) e **pede aprovação de novo**, principalmente se as permissões cresceram.
-4. Remover apaga a pasta e a entrada do lock.
+A pasta `plugins/` e o `plugins.lock.json` são **da pessoa** (§5.1): uma atualização do app não os toca (coberto por teste).
 
-Instalar de um link por git (HTTPS) é o caminho padrão; precisa do `git` instalado, ou do download do código pelo próprio navegador para quem não tiver. **[A CONFIRMAR]** qual dos dois adotar.
+### 6.6 Descoberta, sem servidor **[PROPOSTA]**
 
-### 6.6 Descoberta, sem servidor
+Não há loja nem registro central (princípio 1). Proposta: um repositório git público com uma **lista curada** (nome, link, hash revisado), consultada só se a pessoa ligar a opção, e um tópico no GitHub.
+Hoje, plugins se compartilham passando o endereço do repositório.
 
-Não há loja nem registro central do projeto (princípio 1). Proposta: um repositório git público com uma **lista curada** de plugins (nome, link, hash revisado),
-que o navegador só consulta se a pessoa ligar essa opção. Plugins também ficam descobríveis por um tópico no GitHub.
+### 6.7 Limites honestos
 
-### 6.7 O limite honesto
-
-Isolar JavaScript não é perfeito, e permissão declarada só protege se a pessoa a ler. Por isso: poucas permissões na primeira versão, travamento por commit,
-nada de atualização automática e aviso forte nas permissões altas. **Um plugin com `paginas.js` ou `terminal` é tão poderoso quanto instalar um programa**, e é assim que o texto da
-instalação deve dizer.
+- **Um tema pode enganar a pessoa.** CSS não tem sandbox: um plugin com `interface.estilo` pode esconder ou disfarçar qualquer aviso da interface, inclusive o pedido de permissão de um site. Por isso a permissão é **alta**, vem em destaque na
+  revisão e **não há aprovação automática**. A mitigação é a revisão, não a técnica. O que a técnica impede: a interface **não tem rede** (ícones chegam prontos do processo principal), então um CSS **não consegue vazar** quais sites você abre.
+- **Commit travado não prova que o código é bom.** Prova que é o que você revisou. Não há assinatura nem revisão por terceiros.
+- **O `git` do sistema roda no seu computador** para baixar código de terceiros. As travas acima reduzem o risco, mas é um programa nativo: mantenha-o atualizado.
+- `abas.controlar` pode abrir muitas abas ou levar a aba atual a uma página de phishing (você vê o endereço, mas é risco **médio**). Não há limite de taxa para `mensagem`.
+- Plugins são código **não auditado**. Um com `paginas.js` ou `terminal` (futuro) seria tão poderoso quanto instalar um programa, e o texto da revisão deve dizer isso.
+- **Nunca rodou em Windows nem em Linux** (caminhos e o `execFile` do git ficaram sem teste ali). Clones antigos da interface (§5.1) **não têm o painel de revisão**: instalam pelo comando `--revisar-plugin` + a interface padrão, ou atualize o clone.
 
 ## 7. Importar de outros navegadores **[PROPOSTA]**
 
@@ -299,7 +303,7 @@ O instalador só diminui trocando de motor (Tauri), o que perde a consistência 
 | **0. Protótipo** | **[HOJE]** abas, espaços, favoritos, barra de comandos, dormir abas, guia do agente, `--check`, emergência | autoteste e testes de lógica passando, só no macOS |
 | **1. Uso diário** | **[HOJE]** histórico local, marcadores, downloads, busca na página, divisão de tela, tema claro, reordenar abas arrastando, janela de permissões, versão em `estado.json`, sessão por espaço | dá para trabalhar um dia inteiro nele (**ainda não verificado em uso real**; videochamada com câmera real não foi testada) |
 | **2. Qualidade multiplataforma** | **[HOJE, falta rodar nos outros sistemas]** camadas do usuário e interface clonável (premissa), barra de título própria opcional, CI e release escritos, empacotamento validado no Mac. **Faltam:** rodar o CI e corrigir o que quebrar em Windows e Linux, testar a barra de título e os instaladores lá, `brew`/`winget`/script | o autoteste inteiro passa no Windows e no Linux **no CI** |
-| **3. Plugins v0** | manifesto, instalação por git com quarentena e lock, permissões, temas e comandos | plugin de terceiro instalado, revisado e removido sem tocar no navegador |
+| **3. Plugins v0** | **[HOJE]** manifesto, instalação por pasta ou git com quarentena e lock, revisão, permissões, temas e comandos isolados, adulteração desliga, atualizar e remover, `--revisar-plugin`, interface sem rede. **Faltam:** testar em Windows e Linux, lista curada, painéis | plugin de terceiro instalado, revisado e removido sem tocar no navegador (**verificado no Mac, com plugins de exemplo; nenhum plugin de terceiro real foi usado**) |
 | **4. Importação** | Chromium, Firefox, Arc | importar um perfil real sem perda e sem tocar na origem |
 | **5. Terminal com IA** | pty, perfis, permissão `terminal` | protótipo nos três sistemas antes de começar |
 | **6. Extras** | Boosts (por site), painéis, notas, arquivamento automático | só depois do modelo de permissões provado |
@@ -311,7 +315,7 @@ O instalador só diminui trocando de motor (Tauri), o que perde a consistência 
 | 1 | Base técnica | Electron · fork de Chromium · fork de Firefox · Tauri | Electron agora; reavaliar na fase 2 |
 | 2 | Licença | MIT/Apache · GPL | decidir antes de aceitar contribuição de fora |
 | 3 | Nome | o atual é provisório | escolher antes de qualquer lançamento público |
-| 4 | Instalação de plugin | git do sistema · download pelo navegador | download pelo navegador (menos pré-requisito) |
+| 4 | Instalação de plugin | git do sistema · download pelo navegador | **resolvida na v0:** git do sistema (ou pasta local), com as travas do §6.5; sem git, o erro diz isso. Reavaliar o download pelo navegador se faltar git para quem é leigo |
 | 5 | Registro de plugins | nenhum · lista curada em git | lista curada, opcional e desligada por padrão |
 | 6 | Assinatura de código | lançar sem assinar · financiar | sem assinar no início, avisando |
 | 7 | Idioma do guia e dos documentos | PT-BR · EN · ambos | ambos, antes de uma versão internacional |
@@ -319,6 +323,6 @@ O instalador só diminui trocando de motor (Tauri), o que perde a consistência 
 ## 15. Como confirmar o que está dito aqui
 
 - `npm test`: lógica pura, validadores, o guia e a coerência dos padrões com o validador.
-- `npm run selftest`: usa a interface de verdade (clica, digita, fixa, cria espaço, baixa um arquivo de um servidor local, busca na página, divide a tela, arrasta abas, marca páginas, responde a pedidos de permissão, troca o tema, quebra a config de propósito, confere o guia, o `--check` e a emergência): 59 verificações, incluindo a simulação de uma atualização e a interface clonada.
+- `npm run selftest`: usa a interface de verdade (clica, digita, fixa, cria espaço, baixa um arquivo de um servidor local, busca na página, divide a tela, arrasta abas, marca páginas, responde a pedidos de permissão, troca o tema, quebra a config de propósito, confere o guia, o `--check` e a emergência): 86 verificações, incluindo a simulação de uma atualização, a interface clonada e o ciclo completo de plugins (instalar por git, permissões, isolamento, adulteração, atualização, remoção).
 - `npm run medir`: disco, memória e o efeito de dormir abas.
 - `npm run check`: valida a config do usuário sem abrir janela.

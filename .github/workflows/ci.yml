@@ -30,6 +30,8 @@ jobs:
       - name: Autoteste da interface
         if: runner.os != 'Linux'
         run: npm run selftest
+      - name: "Terminal: o modulo nativo (node-pty) funciona neste sistema? (Linux compila no npm ci)"
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a npx electron . --no-sandbox --probar-pty' || 'npm run probar-pty' }}
       - name: "Medicao de peso (informativa, ainda sem limite por sistema)"
         if: runner.os != 'Linux'
         run: npm run medir

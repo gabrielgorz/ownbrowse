@@ -64,6 +64,9 @@ O código de um comando roda isolado: **sem rede, sem arquivos, sem Node**. `nav
 Barra de comandos → **"Importar de outro navegador…"**: Chrome, Edge, Brave, Firefox e (tolerante) Arc. O navegador lê **uma cópia** (o original nunca é aberto nem alterado), mostra quantos favoritos e quantas páginas do histórico achou, e **só importa o que você marcar**.
 O que você já tem **nunca é apagado nem reordenado**, e importar duas vezes não duplica. Senhas não são importadas. `navegador --importar [chrome|firefox|edge|brave|<arquivo do Arc>]` só mostra o que acharia. **Ainda não foi testado num perfil real** (só em perfis sintéticos): se rodar, conte o que aconteceu. Detalhes e limites em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 7.
 
+## Terminal
+Barra de comandos → **"Novo terminal…"**: um terminal de verdade numa aba (shell do sistema, Claude Code se instalado, e os que o agente propuser em `terminais.json`). **Nada abre sem você aprovar o comando exato**; sites e plugins não abrem terminais. Testado só no macOS por enquanto (Windows e Linux dependem do CI). Detalhes em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 8.
+
 ## Arquitetura e contribuição
 Leia [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md): como funciona hoje, o modelo de segurança, a proposta de plugins por git, o roteiro e as decisões em aberto.
 

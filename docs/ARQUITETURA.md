@@ -296,14 +296,18 @@ datas absurdas viram "desconhecida"; a tela de revisão mostra só **título e d
 - Os marcadores não têm pastas aninhadas: a pasta de origem vira um texto ("Barra de favoritos / Trabalho"), usado na busca. Abas fixas e espaços do Arc não são recriados.
 - Sem importar senhas, extensões, cookies, sessões nem abas abertas. Não testado em Windows nem em Linux (caminhos dos perfis e o arquivo em uso).
 
-## 8. Terminal com IA **[PROPOSTA]**
+## 8. Terminal com IA **[HOJE v0]**
 
-Um painel de terminal (pty real) dentro do navegador, em que a pessoa roda **qualquer** programa, inclusive uma CLI de IA.
+Um terminal de verdade (pty, `node-pty` + xterm.js) em uma aba, em que a pessoa roda **qualquer** programa, inclusive uma CLI de IA. Barra de comandos → **"Novo terminal…"**.
 
-- **Perfis de terminal** em `terminais.json`: `{ "nome": "claude", "comando": "claude", "args": [], "cwd": "~" }`. O navegador não conhece IA nenhuma: só roda o comando que o usuário configurou.
-- **Só a interface abre terminal**, por ação da pessoa. Nenhuma página web e nenhum plugin sem a permissão `terminal` consegue. É o recurso mais perigoso do navegador.
-- **Risco técnico a testar primeiro:** o pty exige um módulo nativo (`node-pty`) que precisa de binário por sistema. Windows usa o ConPTY. Fazer um protótipo mínimo nos três sistemas **antes** de prometer a funcionalidade.
-- O guia do agente passa a documentar `terminais.json`.
+- **Perfis:** o shell do sistema, o Claude Code (se instalado) e os propostos em `terminais.json`. O navegador não conhece IA nenhuma. `terminais.json` está na pasta que o agente escreve, então é **só proposta**: nada roda até a pessoa ver o **comando exato** e aprovar.
+- **A aprovação é selada** (HMAC, chave fora da pasta de config) em `terminais-aprovados.json` na pasta de dados. Mudar o comando proposto depois exige aprovar de novo; editar o arquivo de aprovação o invalida. A interface abre por **id** de perfil aprovado, nunca por comando.
+- **O comando é um programa, não uma linha de shell** (sem aspas, `;`, `|`, `$`…). Em macOS/Linux inicia por `$SHELL -l -i -c 'exec "$0" "$@"'` só para herdar o PATH (app aberto pelo Finder), com os argumentos como argv.
+- **Só a interface abre terminal, por ação da pessoa.** Sites e plugins não conseguem. A página do xterm é local, sem rede e sem links/área de transferência por escape; o título pedido pelo programa não é usado.
+- Limites: 8 terminais abertos; a aba nunca dorme; não persiste ao reiniciar; fechar com o programa vivo pede 2 pressões em 3 s; ao sair, os programas são encerrados e **esperados** (sair com pty vivo derruba o app).
+- No Windows/Linux, com um terminal em foco o menu fica sem atalhos Ctrl (o terminal precisa de Ctrl+R/L/D/W); a tecla de emergência continua valendo.
+- **Verificado:** macOS arm64 (autoteste + app empacotado, `--probar-pty`). **Windows (ConPTY, prebuild) e Linux (compila no `npm ci`) não foram testados:** o CI roda `--probar-pty` nos três.
+- **[PROPOSTA]** permissão `terminal` para plugins (crítica): não implementada, plugins não abrem terminais.
 
 ## 9. Desempenho e leveza
 

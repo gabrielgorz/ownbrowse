@@ -19,6 +19,8 @@ Este é um navegador em Electron cuja **interface é feita de arquivos**. Quando
 
 **Agente de IA e aprovações:** o que o agente escreve é a camada da pessoa; **o que ele não pode forjar fica FORA da pasta de config** (`chave-de-selo`, `agente.json`, `mudancas/`). Toda aprovação nova (lock de plugins, comando do agente) é **selada** com `selos.js`; nunca grave uma aprovação sem selo nem leia uma sem conferir. O comando do agente nunca usa shell, nunca recebe o pedido como argumento (só pela entrada padrão), nunca inclui `Bash` nem modo que pule permissões. O Claude Code real **não roda em teste**: use o agente de mentira (`NAVEGADOR_AGENTE_FALSO`, só com `--teste`).
 
+**Terminal (node-pty):** perfis vêm de `terminais.json` (que o agente escreve) e são só PROPOSTAS: só abre um perfil **aprovado pela pessoa e selado** (`terminais-aprovados.json` na pasta de dados), por **id**, nunca um comando vindo da interface. O comando é um programa, nunca uma linha de shell, e é iniciado com `exec "$0" "$@"` (argumentos como argv). O `spawn-helper` do node-pty vem sem permissão de execução: `ptyboot.js` a corrige, e o nativo precisa ficar fora do asar (`asarUnpack`). **Nunca encerre o app com um pty vivo** (`encerraTudo()` e esperar; senão SIGABRT). Em teste só existem `/bin/sh` e caminhos completos: nunca o shell nem o Claude Code reais. Na página do xterm, não use `const term` (o preload já cria `window.term`).
+
 Ao adicionar uma ação de tecla ou um campo de `ajustes.json`: registre em `url.js` (`ACOES_DESC` / `CAMPOS_AJUSTES`, fonte única), implemente em `main.js`
 (`HANDLERS`), atualize `defaults/` se tiver padrão, e rode `npm test` e `npm run selftest`: eles falham se o guia, o validador ou o código divergirem.
 

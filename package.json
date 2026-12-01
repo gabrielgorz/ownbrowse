@@ -1,0 +1,16 @@
+{
+  "name": "navegador",
+  "version": "0.1.0",
+  "description": "Navegador em Electron cuja interface (layout, estilo, teclas) e feita de arquivos que o agente edita",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/url.test.js",
+    "selftest": "electron . --teste"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}

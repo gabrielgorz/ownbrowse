@@ -1,0 +1,29 @@
+/* ESTRUTURA da interface. Nao e para o agente editar: o estilo vai em config/estilo.css, que sobrescreve as variaveis daqui. */
+:root {
+  --fundo: #1c1c21; --superficie: #26262d; --texto: #ececf1; --texto-suave: #9a9aa6; --borda: #34343d;
+  --cor-destaque: #7c7cf5; --raio: 8px; --fonte: system-ui, -apple-system, "Segoe UI", sans-serif; --largura-abas: 220px; --altura-barra: 42px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--fundo); color: var(--texto); font: 13px/1.4 var(--fonte); overflow: hidden; }
+#janela { display: flex; height: 100%; }
+#direita { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+#abas { display: flex; gap: 4px; padding: 6px; background: var(--fundo); overflow: auto; flex: none; }
+body[data-abas="topo"] #janela { flex-direction: column; }
+body[data-abas="topo"] #abas { flex-direction: row; align-items: center; padding-bottom: 0; }
+body[data-abas="lateral"] #abas { flex-direction: column; width: var(--largura-abas); }
+.aba { display: flex; align-items: center; gap: 8px; padding: 7px 10px; min-width: 0; border-radius: var(--raio); background: transparent; color: var(--texto-suave); cursor: default; user-select: none; border: 1px solid transparent; }
+body[data-abas="topo"] .aba { width: 200px; flex: none; }
+.aba:hover { background: var(--superficie); }
+.aba.ativa { background: var(--superficie); color: var(--texto); border-color: var(--borda); }
+.aba .titulo { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aba .fechar, #nova { background: none; border: 0; color: inherit; cursor: pointer; border-radius: 4px; padding: 0 5px; font-size: 15px; line-height: 1.2; }
+.aba .fechar:hover, #nova:hover { background: var(--borda); }
+.aba .gira { width: 10px; height: 10px; border: 2px solid var(--cor-destaque); border-right-color: transparent; border-radius: 50%; animation: gira .8s linear infinite; flex: none; }
+@keyframes gira { to { transform: rotate(360deg); } }
+#barra { display: flex; gap: 6px; align-items: center; height: var(--altura-barra); padding: 6px 8px; background: var(--superficie); border-bottom: 1px solid var(--borda); flex: none; }
+#barra button { width: 30px; height: 28px; border: 0; border-radius: var(--raio); background: transparent; color: var(--texto); font-size: 17px; cursor: pointer; }
+#barra button:hover { background: var(--borda); }
+#endereco { flex: 1; height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--borda); background: var(--fundo); color: var(--texto); font: inherit; outline: none; }
+#endereco:focus { border-color: var(--cor-destaque); }
+#conteudo { flex: 1; min-height: 0; background: #fff; }   /* a pagina da aba e desenhada POR CIMA deste retangulo pelo processo principal */
+#erro { padding: 8px 12px; background: #5b1d1d; color: #ffd6d6; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; flex: none; }

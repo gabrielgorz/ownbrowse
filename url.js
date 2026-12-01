@@ -1,0 +1,41 @@
+// Funcoes puras (testadas com `npm test`). Nada aqui toca o Electron.
+const SEGURO = new Set(["http:", "https:"]);
+
+// O que o usuario digitou na barra -> URL, ou null se nao pode abrir.
+function resolve(entrada, modeloBusca) {
+  const t = String(entrada || "").trim();
+  if (!t) return null;
+  if (t === "about:blank") return t;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[\w.-]+:\d+(\/|$)/.test(t)) {   // tem esquema (e nao e "host:porta")
+    try { const u = new URL(t); return SEGURO.has(u.protocol) ? u.href : null; } catch { return null; }
+  }
+  if (!/\s/.test(t) && (/^localhost(:\d+)?(\/|$)/i.test(t) || /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$|\?|#)/.test(t))) {
+    const local = /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(t);
+    try { return new URL((local ? "http://" : "https://") + t).href; } catch { return null; }
+  }
+  return String(modeloBusca || "https://duckduckgo.com/?q=%s").replace("%s", encodeURIComponent(t));
+}
+
+// Navegacao permitida dentro de uma aba (file:, javascript:, data: e afins ficam de fora).
+function permitida(url) {
+  try { const u = new URL(url); return SEGURO.has(u.protocol) || url === "about:blank"; } catch { return false; }
+}
+
+// Valida os arquivos de config. Devolve {ok, erro}. Aceitador de tecla: formato do Electron.
+const ACOES = ["nova-aba", "fechar-aba", "foco-endereco", "recarregar", "voltar", "avancar", "aba-proxima", "aba-anterior", "inspecionar-interface"];
+function validaAjustes(a) {
+  if (!a || typeof a !== "object") return "ajustes.json precisa ser um objeto";
+  if (!["topo", "lateral"].includes(a.abas)) return 'ajustes.abas precisa ser "topo" ou "lateral"';
+  if (typeof a.busca !== "string" || !a.busca.includes("%s") || !permitida(a.busca.replace("%s", "x"))) return "ajustes.busca precisa ser uma URL http(s) com %s";
+  if (!permitida(a.inicio)) return "ajustes.inicio precisa ser uma URL http(s)";
+  return null;
+}
+function validaTeclas(t) {
+  if (!t || typeof t !== "object" || Array.isArray(t)) return "teclas.json precisa ser um objeto { tecla: acao }";
+  for (const [k, v] of Object.entries(t)) {
+    if (!ACOES.includes(v)) return `acao desconhecida em "${k}": ${v} (use: ${ACOES.join(", ")})`;
+    if (!/^(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super)(\+(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super))*\+[\w`\[\]\;',./=-]+$/i.test(k)) return `tecla invalida: ${k}`;
+  }
+  return null;
+}
+module.exports = { resolve, permitida, validaAjustes, validaTeclas, ACOES };

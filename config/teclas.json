@@ -1,0 +1,11 @@
+{
+  "CommandOrControl+T": "nova-aba",
+  "CommandOrControl+W": "fechar-aba",
+  "CommandOrControl+L": "foco-endereco",
+  "CommandOrControl+R": "recarregar",
+  "CommandOrControl+[": "voltar",
+  "CommandOrControl+]": "avancar",
+  "Control+Tab": "aba-proxima",
+  "Control+Shift+Tab": "aba-anterior",
+  "CommandOrControl+Alt+I": "inspecionar-interface"
+}

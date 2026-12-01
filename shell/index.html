@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Navegador</title>
+  <link rel="stylesheet" href="base.css">
+  <style id="estilo-usuario"></style>
+</head>
+<body data-abas="topo">
+  <div id="janela">
+    <aside id="abas"></aside>
+    <div id="direita">
+      <header id="barra">
+        <button id="voltar" title="Voltar" aria-label="Voltar">‹</button>
+        <button id="avancar" title="Avançar" aria-label="Avançar">›</button>
+        <button id="recarregar" title="Recarregar" aria-label="Recarregar">↻</button>
+        <input id="endereco" type="text" spellcheck="false" autocomplete="off" placeholder="Digite um endereço ou uma busca" aria-label="Endereço">
+      </header>
+      <div id="erro" hidden></div>
+      <main id="conteudo"></main>
+    </div>
+  </div>
+  <script src="shell.js"></script>
+</body>
+</html>

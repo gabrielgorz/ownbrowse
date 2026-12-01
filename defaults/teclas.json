@@ -9,5 +9,6 @@
   "CommandOrControl+]": "avancar",
   "Control+Tab": "aba-proxima",
   "Control+Shift+Tab": "aba-anterior",
-  "CommandOrControl+Alt+I": "inspecionar-interface"
+  "CommandOrControl+Alt+I": "inspecionar-interface",
+  "CommandOrControl+F": "buscar-na-pagina"
 }

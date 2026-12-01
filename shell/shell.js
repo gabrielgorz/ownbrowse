@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...filhos) => { const e = Object.assign(document.createElement(tag), props); e.append(...filhos.filter(Boolean)); return e; };
 const SVG = "http://www.w3.org/2000/svg";
 const ICONES = { voltar: "M15 5l-7 7 7 7", avancar: "M9 5l7 7-7 7", recarregar: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", mais: "M12 5v14M5 12h14", fechar: "M6 6l12 12M18 6L6 18",
-  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14" };
+  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14", cima: "M6 15l6-6 6 6", baixo: "M6 9l6 6 6-6" };
 const icone = nome => { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(SVG, "path"); p.setAttribute("d", ICONES[nome]); s.append(p); return s; };
 let E = { abas: [], ativa: null, espaco: null, espacos: [] };   // ultimo estado vindo do processo principal
 
@@ -16,6 +16,8 @@ const inicial = a => el("span", { className: "favicon", textContent: (dominio(a.
 
 function desenha(e) {
   E = e;
+  if (abaDaBusca !== null && abaDaBusca !== e.ativa && !$("#busca-pagina").hidden) fechaBusca();
+  abaDaBusca = e.ativa;
   const esp = e.espacos.find(x => x.id === e.espaco) || e.espacos[0];
   if (esp) document.documentElement.style.setProperty("--cor-espaco", esp.cor);
   const doEspaco = e.abas.filter(a => a.espaco === e.espaco);
@@ -45,6 +47,22 @@ function desenha(e) {
     esp && el("span", { className: "rodape-nome", textContent: esp.nome }));
   if (!$("#paleta").hidden) desenhaLista();
 }
+// ---------------------------------------------------------------- busca na pagina (a barra fica na lateral: a pagina continua visivel)
+const abreBusca = () => { $("#busca-pagina").hidden = false; $("#busca-q").focus(); $("#busca-q").select(); if ($("#busca-q").value) nav.buscarNaPagina($("#busca-q").value, "nova"); };
+const fechaBusca = () => { $("#busca-pagina").hidden = true; $("#busca-n").textContent = ""; nav.buscarNaPaginaFim(); };
+$("#busca-q").addEventListener("input", () => { if (!$("#busca-q").value) $("#busca-n").textContent = ""; nav.buscarNaPagina($("#busca-q").value, "nova"); });
+$("#busca-q").addEventListener("keydown", ev => {
+  if (ev.key === "Escape") { ev.preventDefault(); fechaBusca(); }
+  else if (ev.key === "Enter") { ev.preventDefault(); nav.buscarNaPagina($("#busca-q").value, ev.shiftKey ? "tras" : "frente"); }
+});
+$("#busca-ant").onclick = () => nav.buscarNaPagina($("#busca-q").value, "tras");
+$("#busca-prox").onclick = () => nav.buscarNaPagina($("#busca-q").value, "frente");
+$("#busca-fechar").onclick = fechaBusca;
+$("#busca-ant").replaceChildren(icone("cima")); $("#busca-prox").replaceChildren(icone("baixo")); $("#busca-fechar").replaceChildren(icone("fechar"));
+nav.aoAbrirBusca(abreBusca);
+nav.aoResultadoBusca(r => { $("#busca-n").textContent = r.total ? `${r.ativo}/${r.total}` : ($("#busca-q").value ? "0" : ""); });
+let abaDaBusca = null;   // trocar de aba fecha a busca (a pesquisa era da outra pagina)
+
 // ---------------------------------------------------------------- downloads
 let D = [];
 const mb = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";

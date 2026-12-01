@@ -138,7 +138,7 @@ function salva() {
 const HANDLERS = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
   "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
-  "fixar-aba": () => ativa && fixaAba(ativa), "espaco-proximo": () => vaiEspaco(1),
+  "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
   "recarregar": () => ativaWC()?.reload(), "voltar": () => ativaWC()?.navigationHistory.goBack(), "avancar": () => ativaWC()?.navigationHistory.goForward(),
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
 };
@@ -176,6 +176,7 @@ function criaView(a) {
   a.view = view;
   wc.on("page-title-updated", (_e, t) => { a.titulo = t; estado(); if (a.fixa) salva(); });
   wc.on("page-favicon-updated", (_e, icones) => { const f = icones.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; estado(); if (a.fixa) salva(); } });
+  wc.on("found-in-page", (_e, r) => { if (a.id === ativa) win?.webContents.send("busca-resultado", { ativo: r.activeMatchOrdinal, total: r.matches }); });
   wc.on("did-start-loading", () => { a.carregando = true; estado(); });
   wc.on("did-stop-loading", () => { a.carregando = false; estado(); registraVisita(wc.getURL(), wc.getTitle()); });
   wc.on("did-navigate", (_e, u) => { a.url = u; estado(); });
@@ -258,6 +259,13 @@ ipcMain.handle("historico", (_e, q) => buscaHistorico([...hist.values()], String
 ipcMain.on("historico-limpar", () => { hist.clear(); fs.rmSync(ARQ_HIST(), { force: true }); });
 ipcMain.on("download-mostrar", (_e, id) => { const d = downloads.find(x => x.id === id); if (d && d.estado === "concluido") shell.showItemInFolder(d.caminho); });   // so um download que o proprio app criou
 ipcMain.on("download-cancelar", (_e, id) => { const d = downloads.find(x => x.id === id); if (d && d.estado === "baixando") d.item.cancel(); });
+ipcMain.on("busca-pagina", (_e, texto, direcao) => {   // busca dentro da pagina da aba ativa
+  const wc = ativaWC(), t = String(texto || "").slice(0, 200);
+  if (!wc) return;
+  if (!t) return wc.stopFindInPage("clearSelection");
+  wc.findInPage(t, { forward: direcao !== "tras", findNext: direcao === "frente" || direcao === "tras" });
+});
+ipcMain.on("busca-pagina-fim", () => ativaWC()?.stopFindInPage("clearSelection"));
 ipcMain.on("paleta", (_e, aberta) => { paleta = !!aberta; paleta ? escondeView() : mostraView(); });
 ipcMain.on("abrir", (_e, entrada, modo) => {
   const u = resolve(String(entrada), cfg.ajustes?.busca);
@@ -365,6 +373,22 @@ async function autoteste() {
     const dlDir = app.getPath("downloads"), dl = downloads[0];
     ok("download: salva dentro da pasta de downloads, com nome sanitizado e o conteudo certo", baixou && path.dirname(dl.caminho) === dlDir && !/[<>/\\]/.test(dl.nome) && fs.readFileSync(dl.caminho, "utf8") === "ola" && fs.readdirSync(dlDir).length === 1, dl?.nome);
     srv.close(); fechaAba(abaDl.id); await espera(300);
+
+    // ---- busca na pagina, numa pagina local com "banana" tres vezes
+    const srv2 = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<p>banana uva banana pera banana</p>"); });
+    await new Promise(r => srv2.listen(0, "127.0.0.1", r));
+    const abaBusca = novaAba(`http://127.0.0.1:${srv2.address().port}/`);
+    await ate(() => !abaBusca.carregando && abaBusca.titulo !== "Nova aba" || abaBusca.view.webContents.getURL().includes("127.0.0.1"), 5000); await espera(800);
+    HANDLERS["buscar-na-pagina"](); await espera(300);
+    ok("busca na pagina: Cmd/Ctrl+F abre a barra", await js("!document.querySelector('#busca-pagina').hidden"));
+    await js(`(() => { const q = document.querySelector('#busca-q'); q.value = 'banana'; q.dispatchEvent(new Event('input')); })()`);
+    const textoBusca = () => js("document.querySelector('#busca-n').textContent");
+    ok("busca na pagina: conta os resultados (1/3)", await ate(async () => (await textoBusca()) === "1/3"), await textoBusca());
+    await js("document.querySelector('#busca-q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
+    ok("busca na pagina: Enter vai ao proximo (2/3)", await ate(async () => (await textoBusca()) === "2/3"), await textoBusca());
+    await js("document.querySelector('#busca-q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await espera(300);
+    ok("busca na pagina: Esc fecha a barra", await js("document.querySelector('#busca-pagina').hidden"));
+    srv2.close(); fechaAba(abaBusca.id); await espera(300);
 
     fs.writeFileSync(css, cssOrig + "\n:root { --cor-destaque: #e11d48; }\n");
     ok("estilo recarrega sozinho", await ate(async () => (await js("getComputedStyle(document.documentElement).getPropertyValue('--cor-destaque').trim()")) === "#e11d48"));

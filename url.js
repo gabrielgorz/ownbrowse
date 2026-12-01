@@ -31,6 +31,7 @@ const ACOES_DESC = {
   "foco-endereco": "o mesmo que paleta-endereco (nome antigo)",
   "fechar-aba": "fecha a aba atual (uma aba fixa só dorme)",
   "fixar-aba": "fixa ou desafixa a aba atual (fixas viram favoritos e persistem)",
+  "buscar-na-pagina": "abre a busca dentro da página atual (Enter vai ao próximo resultado, Shift+Enter ao anterior, Esc fecha)",
   "espaco-proximo": "vai para o próximo espaço",
   "aba-proxima": "próxima aba do espaço", "aba-anterior": "aba anterior do espaço",
   "recarregar": "recarrega a página", "voltar": "volta na história da aba", "avancar": "avança na história da aba",

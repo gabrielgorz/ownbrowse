@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("nav", {
   fixar: id => ipcRenderer.send("fixar", id), ativarEspaco: id => ipcRenderer.send("espaco-ativar", id), criarEspaco: nome => ipcRenderer.send("espaco-criar", nome),
   historico: q => ipcRenderer.invoke("historico", q), limparHistorico: () => ipcRenderer.send("historico-limpar"),
   mostrarDownload: id => ipcRenderer.send("download-mostrar", id), cancelarDownload: id => ipcRenderer.send("download-cancelar", id),
+  buscarNaPagina: (texto, direcao) => ipcRenderer.send("busca-pagina", texto, direcao), buscarNaPaginaFim: () => ipcRenderer.send("busca-pagina-fim"),
   abrir: (entrada, modo) => ipcRenderer.send("abrir", entrada, modo), paleta: aberta => ipcRenderer.send("paleta", aberta), acao: n => ipcRenderer.send("acao", n),
-  aoMudarAbas: fn => ouve("abas", fn), aoMudarConfig: fn => ouve("config", fn), aoAbrirPaleta: fn => ouve("paleta", fn), aoMudarDownloads: fn => ouve("downloads", fn),
+  aoMudarAbas: fn => ouve("abas", fn), aoMudarConfig: fn => ouve("config", fn), aoAbrirPaleta: fn => ouve("paleta", fn), aoMudarDownloads: fn => ouve("downloads", fn), aoAbrirBusca: fn => ouve("busca-abrir", fn), aoResultadoBusca: fn => ouve("busca-resultado", fn),
 });

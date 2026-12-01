@@ -31,6 +31,7 @@
       "url.js",
       "guia.js",
       "historico.js",
+      "downloads.js",
       "shell/**",
       "defaults/**",
       "package.json"

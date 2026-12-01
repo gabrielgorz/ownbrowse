@@ -1,12 +1,13 @@
 // Processo principal: janela, espacos, abas (uma WebContentsView por aba), menu de teclas e a vigia dos arquivos de config/.
 // Roda igual no macOS, Windows e Linux: so usa caminhos do `path`, atalhos "CommandOrControl" e nada especifico de sistema.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session, shell } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFuturo, ESTADO_VERSAO, checaConfig, ACOES: LISTA_ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA } = require("./url.js");
 const { gerarGuia, schemaAjustes, schemaTeclas } = require("./guia.js");
 const { buscaHistorico, apara } = require("./historico.js");
+const { nomeSeguro, unico } = require("./downloads.js");
 
 const TESTE = process.argv.includes("--teste"), MEDIR = process.argv.includes("--medir"), CHECK = process.argv.includes("--check");
 // Pasta de configuracao do USUARIO (o agente edita aqui). Teste e medicao usam uma pasta temporaria: nunca tocam na sua.
@@ -14,6 +15,7 @@ const CONFIG = process.env.NAVEGADOR_HOME || ((TESTE || MEDIR) ? fs.mkdtempSync(
 // Teste e medicao nunca tocam no seu estado de verdade (espacos e abas fixas).
 if (process.env.NAVEGADOR_DADOS) app.setPath("userData", process.env.NAVEGADOR_DADOS);
 else if (TESTE || MEDIR) app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "navegador-")));
+if (TESTE || MEDIR) app.setPath("downloads", fs.mkdtempSync(path.join(os.tmpdir(), "navegador-dl-")));
 
 const MAC = process.platform === "darwin";
 const CORES = ["#7c7cf5", "#f5a623", "#34c759", "#ff5c8a", "#4cc9f0", "#b07cf5"];
@@ -103,6 +105,25 @@ function registraVisita(url, titulo) {
   fs.appendFile(ARQ_HIST(), JSON.stringify(e) + "\n", () => {});
 }
 
+// ---------------------------------------------------------------- downloads (sempre na pasta Downloads do sistema, sem janela de pergunta)
+const downloads = []; let proxDl = 1; const sessoesLigadas = new WeakSet();
+const enviaDownloads = () => win?.webContents.send("downloads", downloads.map(({ item, ...d }) => d));
+function ligaDownloads(ses) {   // uma vez por sessao (cada espaco tem a sua)
+  if (sessoesLigadas.has(ses)) return;
+  sessoesLigadas.add(ses);
+  ses.on("will-download", (_e, item) => {
+    const dir = app.getPath("downloads");
+    try { fs.mkdirSync(dir, { recursive: true }); } catch { /* o setSavePath avisa */ }
+    const nome = unico(dir, nomeSeguro(item.getFilename()), fs.existsSync);   // o nome vem do site: nunca sai da pasta
+    const d = { id: proxDl++, nome, caminho: path.join(dir, nome), recebido: 0, total: item.getTotalBytes(), estado: "baixando", item };
+    item.setSavePath(d.caminho);
+    downloads.unshift(d); if (downloads.length > 20) downloads.pop();
+    item.on("updated", () => { d.recebido = item.getReceivedBytes(); d.total = item.getTotalBytes(); enviaDownloads(); });
+    item.once("done", (_ev, estado) => { d.estado = estado === "completed" ? "concluido" : estado === "cancelled" ? "cancelado" : "falhou"; d.recebido = item.getReceivedBytes(); enviaDownloads(); });
+    enviaDownloads();
+  });
+}
+
 let salvando;
 function salva() {
   clearTimeout(salvando);
@@ -151,6 +172,7 @@ function criaView(a) {
   const particao = cfg.ajustes?.sessao_por_espaco === false ? "persist:principal" : `persist:espaco-${a.espaco}`;
   const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: particao } });
   const wc = view.webContents;
+  ligaDownloads(wc.session);
   a.view = view;
   wc.on("page-title-updated", (_e, t) => { a.titulo = t; estado(); if (a.fixa) salva(); });
   wc.on("page-favicon-updated", (_e, icones) => { const f = icones.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; estado(); if (a.fixa) salva(); } });
@@ -234,6 +256,8 @@ ipcMain.on("espaco-ativar", (_e, id) => ativaEspaco(id));
 ipcMain.on("espaco-criar", (_e, nome) => criaEspaco(nome));
 ipcMain.handle("historico", (_e, q) => buscaHistorico([...hist.values()], String(q || "").slice(0, 200), 6));
 ipcMain.on("historico-limpar", () => { hist.clear(); fs.rmSync(ARQ_HIST(), { force: true }); });
+ipcMain.on("download-mostrar", (_e, id) => { const d = downloads.find(x => x.id === id); if (d && d.estado === "concluido") shell.showItemInFolder(d.caminho); });   // so um download que o proprio app criou
+ipcMain.on("download-cancelar", (_e, id) => { const d = downloads.find(x => x.id === id); if (d && d.estado === "baixando") d.item.cancel(); });
 ipcMain.on("paleta", (_e, aberta) => { paleta = !!aberta; paleta ? escondeView() : mostraView(); });
 ipcMain.on("abrir", (_e, entrada, modo) => {
   const u = resolve(String(entrada), cfg.ajustes?.busca);
@@ -332,6 +356,15 @@ async function autoteste() {
     await session.fromPartition(`persist:espaco-${espacos[1].id}`).cookies.set({ url: "https://example.com", name: "t", value: "1" });
     const noOutro = await session.fromPartition(`persist:espaco-${espacos[0].id}`).cookies.get({ name: "t" });
     ok("sessao por espaco: cookie de um espaco nao aparece no outro", noOutro.length === 0 && (await abaAtiva().view.webContents.session.cookies.get({ name: "t" })).length === 1);
+
+    // ---- download de verdade, de um servidor local que tenta sair da pasta e usar caracteres proibidos no nome
+    const srv = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": 'attachment; filename="../../evil<>.txt"' }); r.end("ola"); });
+    await new Promise(r => srv.listen(0, "127.0.0.1", r));
+    const abaDl = novaAba(`http://127.0.0.1:${srv.address().port}/a`);
+    const baixou = await ate(() => downloads[0]?.estado === "concluido", 8000);
+    const dlDir = app.getPath("downloads"), dl = downloads[0];
+    ok("download: salva dentro da pasta de downloads, com nome sanitizado e o conteudo certo", baixou && path.dirname(dl.caminho) === dlDir && !/[<>/\\]/.test(dl.nome) && fs.readFileSync(dl.caminho, "utf8") === "ola" && fs.readdirSync(dlDir).length === 1, dl?.nome);
+    srv.close(); fechaAba(abaDl.id); await espera(300);
 
     fs.writeFileSync(css, cssOrig + "\n:root { --cor-destaque: #e11d48; }\n");
     ok("estilo recarrega sozinho", await ate(async () => (await js("getComputedStyle(document.documentElement).getPropertyValue('--cor-destaque').trim()")) === "#e11d48"));

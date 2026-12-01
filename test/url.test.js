@@ -83,3 +83,20 @@ test("historico: aparar mantem so os mais recentes", () => {
   apara(m);
   assert.equal(m.size, MAX); assert.ok(!m.has("https://x.com/0") && m.has("https://x.com/" + (MAX + 9)));
 });
+
+const { nomeSeguro, unico } = require("../downloads.js");
+test("downloads: nome vindo do site nunca sai da pasta nem usa caracter proibido", () => {
+  assert.equal(nomeSeguro("../../etc/passwd"), "passwd");
+  assert.equal(nomeSeguro("C:\\Windows\\system32\\x.dll"), "x.dll");
+  assert.equal(nomeSeguro('a<b>:"c|d?e*.txt'), "a_b___c_d_e_.txt");
+  assert.equal(nomeSeguro("  ..oculto. "), "oculto");
+  assert.equal(nomeSeguro("CON.txt"), "_CON.txt");
+  assert.equal(nomeSeguro(""), "download");
+  assert.equal(nomeSeguro("..."), "download");
+  const longo = nomeSeguro("a".repeat(400) + ".pdf"); assert.ok(longo.length <= 150 && longo.endsWith(".pdf"));
+});
+test("downloads: nome repetido ganha (1), (2)", () => {
+  const ja = new Set(["/d/a.txt", "/d/a (1).txt"]);
+  assert.equal(unico("/d", "b.txt", p => ja.has(p)), "b.txt");
+  assert.equal(unico("/d", "a.txt", p => ja.has(p)), "a (2).txt");
+});

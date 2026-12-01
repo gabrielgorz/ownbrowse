@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...filhos) => { const e = Object.assign(document.createElement(tag), props); e.append(...filhos.filter(Boolean)); return e; };
 const SVG = "http://www.w3.org/2000/svg";
 const ICONES = { voltar: "M15 5l-7 7 7 7", avancar: "M9 5l7 7-7 7", recarregar: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", mais: "M12 5v14M5 12h14", fechar: "M6 6l12 12M18 6L6 18",
-  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" };
+  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14" };
 const icone = nome => { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(SVG, "path"); p.setAttribute("d", ICONES[nome]); s.append(p); return s; };
 let E = { abas: [], ativa: null, espaco: null, espacos: [] };   // ultimo estado vindo do processo principal
 
@@ -41,8 +41,21 @@ function desenha(e) {
   // rodape: espacos
   $("#rodape").replaceChildren(...e.espacos.map(x => el("button", { className: "espaco-ponto" + (x.id === e.espaco ? " ativo" : ""), title: x.nome, style: `--c:${x.cor}`, onclick: () => nav.ativarEspaco(x.id) }, el("span"))),
     el("button", { className: "icone", title: "Novo espaço", "aria-label": "Novo espaço", onclick: () => abrePaleta("nova", "Espaço ") }, icone("mais")),
+    el("button", { id: "btn-downloads", className: "icone" + (D.some(d => d.estado === "baixando") ? " ativo" : ""), title: "Downloads", "aria-label": "Downloads", style: D.length ? "" : "display:none", onclick: () => { $("#painel-downloads").hidden = !$("#painel-downloads").hidden; } }, icone("baixar")),
     esp && el("span", { className: "rodape-nome", textContent: esp.nome }));
   if (!$("#paleta").hidden) desenhaLista();
+}
+// ---------------------------------------------------------------- downloads
+let D = [];
+const mb = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
+function desenhaDownloads(lista) {
+  D = lista;
+  $("#painel-downloads").replaceChildren(...D.map(d => el("div", { className: "download " + d.estado, title: d.estado === "concluido" ? "Mostrar na pasta" : d.nome,
+    onclick: () => d.estado === "concluido" ? nav.mostrarDownload(d.id) : d.estado === "baixando" && nav.cancelarDownload(d.id) },
+    el("div", { className: "download-nome", textContent: d.nome }),
+    el("div", { className: "download-info", textContent: d.estado === "baixando" ? `${mb(d.recebido)}${d.total ? " de " + mb(d.total) : ""} · clique para cancelar` : d.estado === "concluido" ? `${mb(d.recebido)} · clique para mostrar na pasta` : d.estado === "cancelado" ? "cancelado" : "falhou" }),
+    d.estado === "baixando" && d.total ? el("div", { className: "barra" }, el("div", { style: `width:${Math.round(100 * d.recebido / d.total)}%` })) : null)));
+  desenha(E);   // atualiza o botao do rodape
 }
 function aplicaConfig({ ajustes, css, erros }) {
   if (ajustes) document.body.dataset.abas = ajustes.abas;
@@ -117,5 +130,6 @@ $("#pill").onclick = $("#pill2").onclick = () => abrePaleta("atual");
 new ResizeObserver(medeArea).observe($("#conteudo"));
 nav.aoMudarAbas(desenha);
 nav.aoMudarConfig(aplicaConfig);
+nav.aoMudarDownloads(desenhaDownloads);
 nav.aoAbrirPaleta(m => abrePaleta(m));
 nav.pronto().then(r => { if (r.plataforma === "darwin") document.body.classList.add("mac"); aplicaConfig(r); });

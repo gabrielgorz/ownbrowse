@@ -61,6 +61,16 @@ img.favicon { background: transparent; }
 .espaco-ponto:hover { opacity: .9; background: var(--vidro); }
 .espaco-ponto.ativo { opacity: 1; background: var(--vidro-forte); }
 .rodape-nome { margin-left: auto; color: var(--texto-suave); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px; }
+#painel-downloads { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: var(--raio); background: var(--vidro); }
+#painel-downloads[hidden] { display: none; }
+.download { padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.download:hover { background: var(--vidro-forte); }
+.download-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.download-info { font-size: 11px; color: var(--texto-suave); }
+.download.cancelado, .download.falhou { opacity: .6; }
+.download .barra { height: 3px; border-radius: 2px; background: var(--borda); margin-top: 4px; overflow: hidden; }
+.download .barra > div { height: 100%; background: var(--cor-destaque); }
+.icone.ativo { color: var(--cor-destaque); }
 /* pagina: um cartao arredondado ao lado da barra lateral. O processo principal a desenha POR CIMA deste retangulo. */
 #barra { display: none; }
 #conteudo { flex: 1; min-height: 0; margin: var(--margem-pagina) var(--margem-pagina) var(--margem-pagina) 0; border-radius: var(--raio); background: #fff; box-shadow: 0 8px 30px rgba(0,0,0,.35); }

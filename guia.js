@@ -1,6 +1,7 @@
 // Gera o guia do agente (AGENTS.md) e os JSON Schemas a partir do que o CODIGO aceita: acoes, campos, variaveis e seletores do CSS.
 // O app reescreve estes arquivos a cada inicio, entao o guia nunca fica atrasado em relacao ao programa. Funcao pura: testada com `npm test`.
 const { TECLA_EMERGENCIA } = require("./url.js");
+const { PERMISSOES: PERMS_PLUGIN, API_PLUGIN } = require("./plugins.js");
 
 // Le de base.css as variaveis de :root (com o valor padrao) e os seletores #id/.classe.
 function leCss(css) {
@@ -27,7 +28,9 @@ function schemaTeclas(acoes) {
     description: "tecla (formato do Electron, ex.: CommandOrControl+T) -> ação" };
 }
 
-function gerarGuia({ home, acoes, campos, css, versao, atalhosFaltando = [], temInterface = false, apiInterface = 1 }) {
+function gerarGuia({ home, acoes, campos, css, versao, atalhosFaltando = [], temInterface = false, apiInterface = 1, pluginsInstalados = [] }) {
+  const linhasPerms = Object.entries(PERMS_PLUGIN).map(([k, p]) => `| \`${k}\` | **${p.nivel}** | ${p.texto} |`).join("\n");
+  const instal = pluginsInstalados.length ? pluginsInstalados.map(p => `- \`${p.id}\` ${p.versao}: ${p.status === "ok" ? (p.ativo ? "ativo" : "desativado") : p.status.toUpperCase()}`).join("\n") : "- nenhum";
   const faltam = atalhosFaltando.length
     ? "### Atalhos padrão que esta pessoa ainda não tem\n\n| Tecla | Ação |\n|---|---|\n" + atalhosFaltando.map(x => `| \`${x.tecla}\` | \`${x.acao}\` |`).join("\n") + "\n\nPergunte antes de acrescentar; se ela aceitar, adicione ao `teclas.json`."
     : "Esta pessoa já tem um atalho para cada ação padrão.";
@@ -102,6 +105,31 @@ Isso copia a interface para \`interface/\` (com \`interface.json\`). **A partir 
 - Voltar ao padrão: renomeie ou apague \`interface/\`, ou use \`${TECLA_EMERGENCIA}\` (o clone vira \`interface.reset-<hora>\`).
 - Estado agora: ${temInterface ? "**esta pessoa já tem uma interface clonada**" : "esta pessoa usa a interface padrão"}.
 
+## Plugins
+
+Um plugin é uma **pasta** (ou repositório git) com um \`plugin.json\`. A pessoa os instala pela barra de comandos ("Instalar plugin…"); **toda instalação passa pela revisão dela** (permissões,
+commit, arquivos), e você **não consegue nem deve aprová-la por ela**. Tudo em \`plugins/\` e \`plugins.lock.json\` é da pessoa (camada dela: uma atualização nunca os toca).
+
+Instalados agora:
+${instal}
+
+**Para escrever um plugin a pedido da pessoa:** copie um modelo de \`referencia/exemplos/plugins/\` (\`tema-grafite\` é só CSS; \`atalhos-web\` tem comandos), ajuste, e confira o que ela verá com
+\`navegador --revisar-plugin <pasta>\` (somente leitura: não instala nada). Depois peça que ela instale pela barra de comandos. Esquema do manifesto: \`schema/plugin.schema.json\`.
+
+| Permissão | Nível | O que dá |
+|---|---|---|
+${linhasPerms}
+
+Regras do plugin:
+
+- Declare **só** o que precisa; \`estilo\` exige \`interface.estilo\`, e \`codigo\`/\`comandos\` exigem \`comandos\`. Declare \`licenca\` e \`autor\`.
+- O código (\`codigo\`) roda **só quando um comando é usado**, num contexto isolado: **sem rede, sem arquivos, sem Node**. Só existe \`plugin.aoComando(fn)\`, \`plugin.mensagem(texto)\`,
+  \`plugin.abas.ativa()\`, \`plugin.abas.abrir(url)\` e \`plugin.abas.navegar(url)\` (só \`http(s)\`). O navegador confere cada chamada contra o que a pessoa aprovou.
+- O CSS de plugins vem **antes** do \`estilo.css\` dela, que sempre vence.
+- **Nunca edite \`plugins.lock.json\` nem os arquivos de um plugin instalado para "consertar" algo:** mudar qualquer arquivo depois da aprovação **desliga o plugin** até a pessoa revisar de novo
+  (é de propósito). Para mudar um plugin, edite a fonte e peça "Atualizar" ou "Revisar".
+- Plugins removidos vão para \`plugins/.removidos/\`; nada é apagado.
+
 ## \`ajustes.json\`
 
 Esquema: \`schema/ajustes.schema.json\`. Campos:
@@ -148,4 +176,12 @@ ${seletores.map(s => `\`${s}\``).join(" ")}
 - Nada aqui altera o motor, os sites nem o armazenamento: só a interface.
 `;
 }
-module.exports = { gerarGuia, leCss, schemaAjustes, schemaTeclas, TECLA_EMERGENCIA };
+function schemaPlugin() {
+  return { $schema: "http://json-schema.org/draft-07/schema#", title: "plugin.json do Navegador", type: "object", required: ["api", "id", "nome", "versao", "permissoes"], additionalProperties: false,
+    properties: { api: { const: API_PLUGIN }, id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{1,39}$" }, nome: { type: "string", maxLength: 60 }, versao: { type: "string", pattern: "^\\d+\\.\\d+\\.\\d+" },
+      descricao: { type: "string", maxLength: 300 }, autor: { type: "string", maxLength: 80 }, licenca: { type: "string", maxLength: 40 },
+      permissoes: { type: "array", maxItems: 10, uniqueItems: true, items: { enum: Object.keys(PERMS_PLUGIN) } },
+      estilo: { type: "string", pattern: "\\.css$", description: "exige a permissão interface.estilo" }, codigo: { type: "string", pattern: "\\.js$", description: "exige a permissão comandos" },
+      comandos: { type: "array", maxItems: 20, items: { type: "object", required: ["id", "titulo"], properties: { id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,39}$" }, titulo: { type: "string", maxLength: 60 } } } } } };
+}
+module.exports = { gerarGuia, leCss, schemaAjustes, schemaTeclas, schemaPlugin, TECLA_EMERGENCIA };

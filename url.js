@@ -31,6 +31,8 @@ const ACOES_DESC = {
   "foco-endereco": "o mesmo que paleta-endereco (nome antigo)",
   "fechar-aba": "fecha a aba atual (uma aba fixa só dorme)",
   "marcar-pagina": "marca ou desmarca a página atual nos marcadores (aparecem na barra de comandos)",
+  "gerenciar-plugins": "abre a lista de plugins instalados (ativar, desativar, atualizar, remover, revisar)",
+  "instalar-plugin": "abre a barra de comandos para instalar um plugin (pasta local ou https de git); a instalação sempre passa pela sua revisão",
   "fixar-aba": "fixa ou desafixa a aba atual (fixas viram favoritos e persistem)",
   "dividir-tela": "divide a tela: a aba atual e outra lado a lado (abre a barra de comandos para escolher a outra)",
   "sair-divisao": "volta a mostrar uma página só",

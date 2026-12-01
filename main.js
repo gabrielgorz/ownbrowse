@@ -4,8 +4,10 @@ const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session, shell, nati
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFuturo, ESTADO_VERSAO, checaConfig, ACOES: LISTA_ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA } = require("./url.js");
-const { gerarGuia, schemaAjustes, schemaTeclas } = require("./guia.js");
+const { gerarGuia, schemaAjustes, schemaTeclas, schemaPlugin } = require("./guia.js");
+const criaPlugins = require("./pluginhost.js");
 const { mimeValido, paraDataUrl, chave, dataUrlOk, LIMITE: LIMITE_FAV } = require("./favicon.js");
 const { API_INTERFACE, comPadroes, atalhosFaltando, escolheInterface, requisicaoDaInterface } = require("./camadas.js");
 const { buscaHistorico, apara } = require("./historico.js");
@@ -25,6 +27,7 @@ const MAC = process.platform === "darwin";
 const CORES = ["#7c7cf5", "#f5a623", "#34c759", "#ff5c8a", "#4cc9f0", "#b07cf5"];
 let win, abas = [], ativa = null, proxId = 1, area = { x: 0, y: 80, width: 800, height: 600 };
 let cfg = { ajustes: null, teclas: null, css: "" };
+let plugins = null;   // criado quando a janela abre (pluginhost.js)
 let espacos = [], espaco = null, paleta = false;   // paleta = barra de comandos aberta (a pagina some, porque a view nativa cobriria a interface)
 
 // ---------------------------------------------------------------- pasta de config: semeada com o padrao, e guia do agente reescrito a cada inicio
@@ -40,10 +43,14 @@ function escreveGuia() {   // arquivos GERADOS (iguais aos do Herdr): refletem o
   try { usuarioTeclas = JSON.parse(fs.readFileSync(path.join(CONFIG, "teclas.json"), "utf8")); } catch { /* sem teclas validas: tudo conta como faltando */ }
   try { padraoTeclas = JSON.parse(fs.readFileSync(path.join(__dirname, "defaults", "teclas.json"), "utf8")); } catch { /* sem padrao */ }
   grava("AGENTS.md", gerarGuia({ home: CONFIG, acoes: ACOES_DESC, campos: CAMPOS_AJUSTES, css, versao: app.getVersion(), atalhosFaltando: atalhosFaltando(padraoTeclas, usuarioTeclas),
-    temInterface: fs.existsSync(path.join(CONFIG, "interface")), apiInterface: API_INTERFACE }));
+    temInterface: fs.existsSync(path.join(CONFIG, "interface")), apiInterface: API_INTERFACE, pluginsInstalados: plugins ? plugins.listar() : [] }));
   grava("CLAUDE.md", "# Instruções\n\nLeia `AGENTS.md`, nesta pasta. Ele é escrito pelo Navegador a cada início e descreve tudo o que você pode mudar.\n");
   grava("schema/ajustes.schema.json", JSON.stringify(schemaAjustes(CAMPOS_AJUSTES), null, 2) + "\n");
   grava("schema/teclas.schema.json", JSON.stringify(schemaTeclas(ACOES_DESC), null, 2) + "\n");
+  grava("schema/plugin.schema.json", JSON.stringify(schemaPlugin(), null, 2) + "\n");
+  const exemplos = path.join(__dirname, "exemplos");   // modelos de plugin, para o agente copiar
+  const copia = (d, rel) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) e.isDirectory() ? copia(path.join(d, e.name), `${rel}/${e.name}`) : grava(`${rel}/${e.name}`, fs.readFileSync(path.join(d, e.name), "utf8")); };
+  if (fs.existsSync(exemplos)) copia(exemplos, "referencia/exemplos");
   for (const velho of ["referencia/base.css", "referencia/index.html"]) fs.rmSync(path.join(CONFIG, velho), { force: true });   // gerados por versoes antigas
   for (const n of fs.readdirSync(path.join(__dirname, "shell"))) grava(`referencia/interface/${n}`, fs.readFileSync(path.join(__dirname, "shell", n), "utf8"));   // a interface padrao DESTA versao, para comparar com um clone
   const nomes = [...fs.readFileSync(path.join(__dirname, "preload.js"), "utf8").matchAll(/\b([a-zA-Z]+):\s*(?:\([^)]*\)|[a-zA-Z_]+)\s*=>/g)].map(m => m[1]);   // toda `nome: (...) =>` do preload
@@ -58,7 +65,8 @@ function infoInterface() {
   return escolheInterface({ temDir: fs.existsSync(dir), temIndex: fs.existsSync(path.join(dir, "index.html")), manifesto });
 }
 const arquivoInterface = () => interfaceAtual.usar === "usuario" ? path.join(DIR_INTERFACE(), "index.html") : path.join(__dirname, "shell", "index.html");
-function carregaInterface() { interfaceAtual = infoInterface(); return win.loadFile(arquivoInterface()); }
+let sigI = "";   // assinatura da pasta interface/ no ultimo carregamento: UM so lugar, para a vigia nao recarregar uma segunda vez o que ja foi recarregado
+function carregaInterface() { interfaceAtual = infoInterface(); sigI = assinaturaInterface(); return win.loadFile(arquivoInterface()); }
 function clonaInterface() {   // copia a interface padrao para a pasta do usuario. Nunca sobrescreve.
   const dir = DIR_INTERFACE();
   if (fs.existsSync(dir)) throw new Error(`${dir} já existe: renomeie ou apague antes (nunca sobrescrevo o que é seu)`);
@@ -66,8 +74,9 @@ function clonaInterface() {   // copia a interface padrao para a pasta do usuari
   for (const n of fs.readdirSync(path.join(__dirname, "shell"))) fs.copyFileSync(path.join(__dirname, "shell", n), path.join(dir, n));
   fs.writeFileSync(path.join(dir, "interface.json"), JSON.stringify({ api: API_INTERFACE, clonadoDe: { versao: app.getVersion() } }, null, 2) + "\n");
 }
-function assinaturaInterface() {   // muda quando um arquivo da interface do usuario e criado, editado ou apagado
-  const dir = DIR_INTERFACE(); if (!fs.existsSync(dir)) return "";
+const assinaturaInterface = () => assinaturaDir(DIR_INTERFACE());
+function assinaturaDir(dir) {   // muda quando um arquivo da pasta e criado, editado ou apagado
+  if (!fs.existsSync(dir)) return "";
   const lista = []; const anda = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (lista.length > 400) return; e.isDirectory() ? anda(p) : lista.push(`${p}:${fs.statSync(p).mtimeMs}:${fs.statSync(p).size}`); } };
   try { anda(dir); } catch { return "erro"; }
   return lista.join("|");
@@ -97,16 +106,19 @@ function carregaConfig() {
   const arq = path.join(CONFIG, "erro.txt");
   if (erros.length) fs.writeFileSync(arq, erros.join("\n") + "\n"); else fs.rmSync(arq, { force: true });
   montaMenu();
-  win?.webContents.send("config", { ajustes: cfg.ajustes, css: cfg.css, erros: interfaceAtual.aviso ? [...erros, interfaceAtual.aviso] : erros });   // o aviso da interface nao e erro de config: so aparece, nao vai para erro.txt
+  win?.webContents.send("config", { ajustes: cfg.ajustes, css: cssTotal(), erros: interfaceAtual.aviso ? [...erros, interfaceAtual.aviso] : erros });   // o aviso da interface nao e erro de config: so aparece, nao vai para erro.txt
 }
 const marcas = () => ARQS_CONFIG.map(n => { try { return fs.statSync(path.join(CONFIG, n)).mtimeMs; } catch { return 0; } }).join(",");
 let marcaVista = "";
+// O CSS de plugins vem ANTES do da pessoa: o estilo.css dela sempre vence.
+const cssTotal = () => (plugins ? plugins.css() + "\n" : "") + cfg.css;
 function vigia() {
   let t;
   fs.watch(CONFIG, (_ev, nome) => { if (nome === "erro.txt") return; clearTimeout(t); t = setTimeout(carregaConfig, 150); });
   // fs.watch perde eventos de vez em quando (macOS, Windows, pastas sincronizadas): conferir as datas a cada 1 s garante que a edicao sempre chega
-  let sigI = assinaturaInterface();
-  setInterval(() => { if (marcas() !== marcaVista) carregaConfig(); const n = assinaturaInterface(); if (n !== sigI) { sigI = n; carregaInterface().then(() => carregaConfig()).catch(() => {}); } }, 1000);   // editar, criar ou apagar a interface do usuario a recarrega
+  sigI = assinaturaInterface(); let sigP = "";
+  setInterval(() => { if (plugins) { const np = assinaturaDir(plugins.DIR) + (fs.existsSync(plugins.ARQ_LOCK) ? fs.statSync(plugins.ARQ_LOCK).mtimeMs : ""); if (np !== sigP) { sigP = np; plugins.carregaTodos(); carregaConfig(); } }   // editar um plugin instalado o DESLIGA ate a pessoa revisar
+    if (marcas() !== marcaVista) carregaConfig(); const n = assinaturaInterface(); if (n !== sigI) { sigI = n; carregaInterface().then(() => carregaConfig()).catch(() => {}); } }, 1000);   // editar, criar ou apagar a interface do usuario a recarrega
 }
 
 // ---------------------------------------------------------------- estado que persiste: espacos e abas fixas (userData/estado.json)
@@ -251,7 +263,8 @@ const HANDLERS = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
   "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
   "dividir-tela": () => abrePaleta("dividir"), "sair-divisao": () => saiDivisao(),
-  "marcar-pagina": () => alternaMarcador(), "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
+  "marcar-pagina": () => alternaMarcador(), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
+  "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
   "recarregar": () => ativaWC()?.reload(), "voltar": () => ativaWC()?.navigationHistory.goBack(), "avancar": () => ativaWC()?.navigationHistory.goForward(),
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
 };
@@ -398,7 +411,7 @@ function criaEspaco(nome) {
 function abrePaleta(modo) { win.webContents.send("paleta", modo); }
 
 // ---------------------------------------------------------------- ponte com a interface (so estes comandos existem)
-ipcMain.handle("pronto", () => { carregaConfig(); estado(); return { ajustes: cfg.ajustes, css: cfg.css, plataforma: process.platform, tituloProprio: !MAC && barraPropria() }; });
+ipcMain.handle("pronto", () => { carregaConfig(); estado(); return { ajustes: cfg.ajustes, css: cssTotal(), plataforma: process.platform, tituloProprio: !MAC && barraPropria() }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; posiciona(); });
 ipcMain.on("nova-aba", (_e, entrada) => novaAba(typeof entrada === "string" ? entrada : undefined));
 ipcMain.on("fechar-aba", (_e, id) => fechaAba(id));
@@ -455,7 +468,27 @@ function barraPropria() {
 }
 
 // ---------------------------------------------------------------- partida
-if (CLONAR) {   // `navegador --clonar-interface`: sem janela
+// Texto da revisao de um plugin (o mesmo que a pessoa ve no painel). Usado por `--revisar-plugin`, que NAO instala nada.
+function textoRevisao(r) {
+  const m = r.manifesto;
+  return [`Plugin: ${m.nome} ${m.versao} (${m.id})${r.tipo === "atualizacao" ? "  [ATUALIZAÇÃO]" : r.tipo === "igual" ? "  [já instalado e idêntico]" : ""}`,
+    m.descricao ? `  ${m.descricao}` : null, `Autor: ${m.autor || "(não informado)"}   Licença: ${m.licenca || "(não informada)"}`,
+    `Origem: ${r.origem}`, `Commit: ${r.commit || "(pasta local, sem git)"}`, `Arquivos: ${r.arquivos.n}, ${Math.max(1, Math.round(r.arquivos.bytes / 1024))} KB (JS: ${Math.round(r.arquivos.js / 1024)} KB)`,
+    `Permissões (a mais alta: ${r.nivel}):`, ...(r.permissoes.length ? r.permissoes.map(p => `  [${p.nivel.toUpperCase()}] ${p.nome}: ${p.texto}`) : ["  nenhuma"]),
+    ...(r.diff ? [`Mudanças: +${r.diff.adicionados.length} arquivos, ~${r.diff.alterados.length} alterados, -${r.diff.removidos.length} removidos; permissões novas: ${r.diff.permissoesNovas.join(", ") || "nenhuma"}`] : []),
+    ...(r.avisos.length ? ["Avisos: " + r.avisos.join("; ")] : []), "Nada foi instalado. Quem instala é a pessoa, pela barra de comandos (\"Instalar plugin…\"), depois de revisar."].filter(Boolean).join("\n");
+}
+const iRevisar = process.argv.indexOf("--revisar-plugin");
+if (iRevisar >= 0) {   // `navegador --revisar-plugin <pasta ou https do git>`: so mostra, nunca instala
+  app.whenReady().then(async () => {
+    try {
+      const pl = criaPlugins({ CONFIG, TESTE, resolveUrl: () => null, acoes: {}, avisa() {}, mudou() {} });
+      pl.carregaTodos();
+      const r = await pl.preparar(process.argv[iRevisar + 1] || "");
+      console.log(textoRevisao(r)); pl.descarta(r.id); app.exit(0);
+    } catch (e) { console.log("Recusado: " + e.message); app.exit(1); }
+  });
+} else if (CLONAR) {   // `navegador --clonar-interface`: sem janela
   app.whenReady().then(() => {
     try { semeia(); clonaInterface(); console.log(`Interface clonada em ${DIR_INTERFACE()}. Ela agora é sua e nunca é atualizada; edite à vontade (o navegador recarrega sozinho).`); app.exit(0); }
     catch (e) { console.log(e.message); app.exit(1); }
@@ -472,6 +505,10 @@ if (CLONAR) {   // `navegador --clonar-interface`: sem janela
   session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !requisicaoDaInterface(d.url, d.resourceType) }));
   semeia();
   escreveGuia();
+  plugins = criaPlugins({ CONFIG, TESTE, resolveUrl: u => /^https?:\/\//i.test(u) ? resolve(u) : null,
+    acoes: { abaAtiva: () => { const a = abaAtiva(); return a ? { titulo: a.titulo, url: a.url } : null; }, abrir: u => novaAba(u), navegar: u => ativaWC()?.loadURL(u) },
+    avisa: (plugin, texto) => win?.webContents.send("plugin-mensagem", { plugin, texto }), mudou: () => carregaConfig() });
+  plugins.carregaTodos();
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
     // macOS: sem barra de titulo, com os tres botoes sobre a barra lateral. Windows/Linux: barra nativa (a personalizada ainda nao foi testada la).
     ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } }
@@ -497,6 +534,7 @@ if (CLONAR) {   // `navegador --clonar-interface`: sem janela
   win.on("resize", posiciona);
 });
 app.on("window-all-closed", () => app.quit());
+app.on("before-quit", () => plugins?.limpaTudo());
 
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const js = c => win.webContents.executeJavaScript(c);
@@ -715,6 +753,119 @@ async function autoteste() {
     ok("emergencia: o clone e guardado de lado (interface.reset-*), nada e apagado, e a padrao volta", fs.readdirSync(CONFIG).some(n => /^interface\.reset-\d+$/.test(n)) && !fs.existsSync(clone) && await ate(async () => win.webContents.getURL().includes("/shell/index.html") && (await js("typeof nav")) === "object", 10000));
     fs.rmSync(path.join(CONFIG, "minhas-instrucoes.md"), { force: true });
 
+    // ================= PLUGINS (fase 3): instalar com revisao, permissao, isolamento, adulteracao, atualizacao, remocao
+    const cp = require("node:child_process"), exe = path.join(__dirname, "exemplos", "plugins");
+    const quarentenas = () => fs.readdirSync(os.tmpdir()).filter(n => n.startsWith("navegador-quarentena-")).length, q0 = quarentenas();
+    const mkTmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "navegador-tplug-"));
+    const copiaPasta = (de, para) => { fs.mkdirSync(para, { recursive: true }); for (const e of fs.readdirSync(de, { withFileTypes: true })) e.isDirectory() ? copiaPasta(path.join(de, e.name), path.join(para, e.name)) : fs.copyFileSync(path.join(de, e.name), path.join(para, e.name)); };
+    const cssVar = nome => js(`getComputedStyle(document.documentElement).getPropertyValue('${nome}').trim()`);
+    const rejeita = async fn => { try { await fn(); return null; } catch (e) { return e.message; } };
+
+    // ---- revisar nao instala; instalar copia, trava o hash e as permissoes aprovadas
+    const rTema = await plugins.preparar(path.join(exe, "tema-grafite"));
+    ok("plugins: a revisao mostra manifesto, permissao de nivel ALTO, e nada foi instalado", rTema.tipo === "novo" && rTema.manifesto.id === "tema-grafite" && rTema.nivel === "alto" && rTema.permissoes[0].nome === "interface.estilo" && rTema.commit === null
+      && !fs.existsSync(path.join(CONFIG, "plugins", "tema-grafite")) && Object.keys(plugins.lock.plugins).length === 0);
+    plugins.instala(rTema.id);
+    const lTema = plugins.lock.plugins["tema-grafite"];
+    ok("plugins: instalar copia os arquivos e grava o lock (hash, permissoes aprovadas, arquivo a arquivo)", fs.existsSync(path.join(CONFIG, "plugins", "tema-grafite", "estilo.css")) && /^[0-9a-f]{64}$/.test(lTema.hash) && lTema.aprovadas.join() === "interface.estilo" && Object.keys(lTema.arquivos).length === 2 && quarentenas() === q0);
+    ok("plugins: o tema vale na interface", await ate(async () => (await cssVar("--plugin-grafite")) === "sim", 6000));
+    fs.writeFileSync(css, ":root { --cor-destaque: #123456; }\n");
+    ok("plugins: o estilo.css da PESSOA vence o do plugin", await ate(async () => (await cssVar("--cor-destaque")) === "#123456", 6000) && (await cssVar("--plugin-grafite")) === "sim");
+    fs.writeFileSync(css, cssOrig);
+
+    // ---- git de verdade (repositorio local): commit exato, sem .git copiado, protocolos restritos
+    const repo = mkTmp(); copiaPasta(path.join(exe, "atalhos-web"), repo);
+    const git = (...a) => cp.execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo, encoding: "utf8" }).trim();
+    git("init", "-q"); git("add", "."); git("commit", "-q", "-m", "plugin"); const sha = git("rev-parse", "HEAD");
+    const rGit = await plugins.preparar(pathToFileURL(repo).href);
+    ok("plugins: instalar por git trava o commit exato e nao leva o .git", rGit.commit === sha && rGit.manifesto.id === "atalhos-web" && rGit.nivel === "medio" && !rGit.lista.some(f => f.startsWith(".git")));
+    plugins.instala(rGit.id);
+    ok("plugins: o lock guarda o commit, e a pasta instalada nao tem .git", plugins.lock.plugins["atalhos-web"].commit === sha && !fs.existsSync(path.join(CONFIG, "plugins", "atalhos-web", ".git")));
+    const msgErroGit = await rejeita(() => plugins.preparar("http://github.com/a/b")), msgSsh = await rejeita(() => plugins.preparar("ssh://git@github.com/a/b"));
+    ok("plugins: origem insegura e recusada antes de qualquer rede", /origem inválida/.test(msgErroGit || "") && /origem inválida/.test(msgSsh || ""));
+
+    // ---- comandos: aparecem na barra, rodam isolados, e a mensagem sempre leva o nome do plugin
+    ok("plugins: os comandos aparecem na lista da barra de comandos", (await js("nav.comandosPlugins()")).some(c => c.plugin === "atalhos-web" && c.titulo === "Abrir o Hacker News"));
+    const n0 = abas.length;
+    const rAbrir = await js("nav.executarComando('atalhos-web', 'abrir-hn')");
+    ok("plugins: um comando com a permissao abas.controlar abre a aba", rAbrir.ok && await ate(() => abas.length === n0 + 1 && abas.at(-1).url.startsWith("https://news.ycombinator.com"), 8000));
+    await js("nav.executarComando('atalhos-web', 'titulo-aba')");
+    ok("plugins: a mensagem aparece COM o nome do plugin na frente", await ate(async () => { const t = await js("document.querySelector('#aviso-plugin').textContent"); return t.startsWith("[Atalhos Web]") && t.includes("news.ycombinator.com"); }, 8000));
+    fechaAba(abas.at(-1).id); await espera(300);
+
+    // ---- isolamento e permissao: um plugin que so tem "comandos" tenta tudo
+    let acessos = 0; const srvP = require("node:http").createServer((_q, r) => { acessos++; r.end("x"); }); await new Promise(r => srvP.listen(0, "127.0.0.1", r));
+    const fonteSonda = mkTmp();
+    fs.writeFileSync(path.join(fonteSonda, "plugin.json"), JSON.stringify({ api: 0, id: "sonda", nome: "Sonda", versao: "1.0.0", licenca: "MIT", autor: "teste", permissoes: ["comandos"], codigo: "c.js", comandos: [{ id: "sondar", titulo: "Sondar" }] }));
+    fs.writeFileSync(path.join(fonteSonda, "c.js"), `plugin.aoComando(async () => { const r = { req: typeof require, proc: typeof process, fs: typeof window.fs };
+      try { await fetch("http://127.0.0.1:${srvP.address().port}/x"); r.rede = "liberou"; } catch { r.rede = "bloqueado"; }
+      try { await plugin.abas.abrir("https://example.com"); r.abrir = "liberou"; } catch { r.abrir = "negado"; }
+      try { await plugin.abas.ativa(); r.ler = "liberou"; } catch { r.ler = "negado"; }
+      await plugin.mensagem("SONDA " + JSON.stringify(r)); });`);
+    plugins.instala((await plugins.preparar(fonteSonda)).id);
+    const nAntes = abas.length;
+    await js("nav.executarComando('sonda', 'sondar')");
+    const sonda = await ate(async () => (await js("document.querySelector('#aviso-plugin').textContent")).includes("SONDA {"), 10000) ? JSON.parse((await js("document.querySelector('#aviso-plugin').textContent")).replace(/^.*SONDA /, "")) : null;
+    ok("plugins: o codigo roda isolado (sem Node, sem arquivos) e SEM REDE (o servidor nem e contatado)", !!sonda && sonda.req === "undefined" && sonda.proc === "undefined" && sonda.fs === "undefined" && sonda.rede === "bloqueado" && acessos === 0, JSON.stringify(sonda) + ` ${acessos} acessos`);
+    ok("plugins: sem a permissao aprovada, a API recusa (nao abre aba, nao le a aba)", !!sonda && sonda.abrir === "negado" && sonda.ler === "negado" && abas.length === nAntes);
+    srvP.close();
+
+    // ---- adulteracao: mexer num arquivo depois da aprovacao DESLIGA o plugin ate a pessoa revisar
+    const arqCmd = path.join(CONFIG, "plugins", "atalhos-web", "comandos.js"); fs.appendFileSync(arqCmd, "\n// alterado depois da aprovacao\n");
+    ok("plugins: editar um plugin instalado o desliga (status alterado, comandos somem)", await ate(async () => plugins.instalados.get("atalhos-web").status === "alterado" && !(await js("nav.comandosPlugins()")).some(c => c.plugin === "atalhos-web"), 8000));
+    const rNao = await js("nav.executarComando('atalhos-web', 'abrir-hn')");
+    ok("plugins: um plugin alterado nao executa nada", rNao.ok === false);
+    const rRev = await plugins.acao.revisar("atalhos-web");
+    ok("plugins: a revisao mostra exatamente o arquivo que mudou", rRev.diff.alterados.join() === "comandos.js" && rRev.diff.permissoesNovas.length === 0);
+    plugins.instala(rRev.id);
+    ok("plugins: depois de revisado e aprovado, o plugin volta", await ate(async () => plugins.instalados.get("atalhos-web").status === "ok" && (await js("nav.comandosPlugins()")).some(c => c.plugin === "atalhos-web"), 8000));
+
+    // ---- atualizacao: permissao nova aparece em destaque, recusar nao muda nada, aceitar guarda a versao antiga de lado
+    fs.writeFileSync(path.join(fonteSonda, "plugin.json"), JSON.stringify({ api: 0, id: "sonda", nome: "Sonda", versao: "1.1.0", licenca: "MIT", autor: "teste", permissoes: ["comandos", "abas.ler"], codigo: "c.js", comandos: [{ id: "sondar", titulo: "Sondar" }] }));
+    const rAtu = await plugins.acao.atualizar("sonda");
+    ok("plugins: a atualizacao mostra a permissao NOVA e a versao", rAtu.tipo === "atualizacao" && rAtu.diff.permissoesNovas.join() === "abas.ler" && rAtu.diff.versao.de === "1.0.0" && rAtu.diff.versao.para === "1.1.0");
+    plugins.descarta(rAtu.id);
+    ok("plugins: recusar a atualizacao nao muda nada (lock, versao e permissoes)", plugins.lock.plugins.sonda.versao === "1.0.0" && plugins.lock.plugins.sonda.aprovadas.join() === "comandos" && quarentenas() === q0);
+    plugins.instala((await plugins.acao.atualizar("sonda")).id);
+    ok("plugins: aceitar atualiza versao e permissoes, e a versao antiga vai para .removidos", plugins.lock.plugins.sonda.versao === "1.1.0" && plugins.lock.plugins.sonda.aprovadas.join() === "comandos,abas.ler" && fs.readdirSync(plugins.REMOVIDOS).some(n => n.startsWith("sonda-")));
+
+    // ---- plugins hostis: link simbolico, caminho que foge da pasta, tamanho
+    const hostil = mkTmp(); copiaPasta(path.join(exe, "tema-grafite"), hostil); fs.symlinkSync("/etc/passwd", path.join(hostil, "link.css"));
+    const mLink = await rejeita(() => plugins.preparar(hostil));
+    const hostil2 = mkTmp(); copiaPasta(path.join(exe, "tema-grafite"), hostil2); const man2 = JSON.parse(fs.readFileSync(path.join(hostil2, "plugin.json"), "utf8")); man2.estilo = "../fora.css"; fs.writeFileSync(path.join(hostil2, "plugin.json"), JSON.stringify(man2));
+    const mFuga = await rejeita(() => plugins.preparar(hostil2));
+    const grande = mkTmp(); copiaPasta(path.join(exe, "tema-grafite"), grande); for (let i = 0; i < 201; i++) fs.writeFileSync(path.join(grande, `f${i}.txt`), "x");
+    const mGrande = await rejeita(() => plugins.preparar(grande));
+    ok("plugins: link simbolico, caminho que foge da pasta e excesso de arquivos sao recusados, sem sobrar quarentena", /link simbólico/.test(mLink || "") && /estilo/.test(mFuga || "") && /limite/.test(mGrande || "") && quarentenas() === q0);
+
+    // ---- o painel de revisao de verdade (o clique e da pessoa): cancelar nao instala, instalar instala
+    const copiaTema = mkTmp(); copiaPasta(path.join(exe, "tema-grafite"), copiaTema);
+    const man3 = JSON.parse(fs.readFileSync(path.join(copiaTema, "plugin.json"), "utf8")); man3.id = "tema-do-painel"; man3.nome = "Tema do Painel"; fs.writeFileSync(path.join(copiaTema, "plugin.json"), JSON.stringify(man3));
+    const abreViaPaleta = async origem => { HANDLERS["instalar-plugin"](); await espera(500); await js(`(() => { const q = document.querySelector('#paleta-q'); q.value = ${JSON.stringify(origem)}; q.dispatchEvent(new Event('input')); q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`); };
+    await abreViaPaleta(copiaTema);   // o caminho real: barra de comandos > "Instalar plugin…" > colar > Enter
+    ok("plugins: o painel de revisao mostra o nome, a permissao ALTO e avisa que nada foi instalado", await ate(async () => await js("!document.querySelector('#revisao').hidden"), 5000) && (await js("document.querySelector('#revisao-titulo').textContent")).includes("Tema do Painel") && (await js("document.querySelector('#revisao-corpo').textContent")).includes("ALTO") && (await js("document.querySelector('#revisao-corpo').textContent")).includes("Nada foi instalado"));
+    await js("document.querySelector('#revisao-nao').click()"); await espera(500);
+    ok("plugins: Cancelar no painel nao instala nada e fecha a quarentena", !plugins.lock.plugins["tema-do-painel"] && (await js("document.querySelector('#revisao').hidden")) && quarentenas() === q0);
+    await abreViaPaleta(copiaTema);
+    await ate(async () => await js("!document.querySelector('#revisao').hidden"), 5000); await js("document.querySelector('#revisao-sim').click()");
+    ok("plugins: Instalar no painel instala", await ate(() => !!plugins.lock.plugins["tema-do-painel"], 5000));
+
+    // ---- remover: vai para .removidos, o tema some
+    await plugins.acao.remover("tema-do-painel");   // copia do tema (mesmo marcador de CSS): sai junto
+    await plugins.acao.remover("tema-grafite");
+    ok("plugins: remover guarda em .removidos (nada e apagado) e o tema deixa de valer", !plugins.lock.plugins["tema-grafite"] && !fs.existsSync(path.join(CONFIG, "plugins", "tema-grafite")) && fs.readdirSync(plugins.REMOVIDOS).some(n => n.startsWith("tema-grafite-")) && await ate(async () => (await cssVar("--plugin-grafite")) === "", 6000));
+
+    // ---- uma atualizacao do app nao toca nos plugins nem no lock
+    const fotoPlugins = () => fs.readFileSync(plugins.ARQ_LOCK, "utf8") + "|" + [...plugins.instalados.values()].map(i => i.id + ":" + i.hash).sort().join(",");
+    const fp = fotoPlugins(); semeia(); escreveGuia(); plugins.carregaTodos();
+    ok("atualizacao do app: plugins e lock ficam intactos", fotoPlugins() === fp && fs.existsSync(path.join(CONFIG, "plugins", "atalhos-web", "plugin.json")));
+    ok("o guia lista os plugins instalados e a regra de nao editar o lock", lerCfg("AGENTS.md").includes("`atalhos-web`") && lerCfg("AGENTS.md").includes("Nunca edite `plugins.lock.json`") && JSON.parse(lerCfg("schema/plugin.schema.json")).properties.permissoes.items.enum.includes("abas.ler") && fs.existsSync(path.join(CONFIG, "referencia", "exemplos", "plugins", "tema-grafite", "plugin.json")));
+
+    // ---- revisar pela linha de comando: somente leitura
+    const rev = cp.spawnSync(process.execPath, [__dirname, "--revisar-plugin", path.join(exe, "tema-grafite")], { env: { ...process.env, NAVEGADOR_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    const revRuim = cp.spawnSync(process.execPath, [__dirname, "--revisar-plugin", "ssh://x/y"], { env: { ...process.env, NAVEGADOR_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    ok("--revisar-plugin: mostra permissoes e nivel, nao instala, e recusa origem insegura com codigo 1", rev.status === 0 && /Tema Grafite/.test(rev.stdout) && /\[ALTO\]/.test(rev.stdout) && /Nada foi instalado/.test(rev.stdout) && !plugins.lock.plugins["tema-grafite"] && revRuim.status === 1, `${rev.status}/${revRuim.status}`);
+
     // capturePage falha de vez em quando com a janela coberta ("UnknownVizError"): tenta de novo; o print da janela inteira e opcional
     const captura = async wc => { for (let n = 0; n < 5; n++) { try { return await wc.capturePage(); } catch { await espera(500); } } return null; };
     const img = await captura(win.webContents);
@@ -725,7 +876,7 @@ async function autoteste() {
     ok("a pagina e de fato desenhada (varias cores)", cores.size > 10, `${cores.size} cores`);
     const todos = checks.every(Boolean);
     sai(todos ? 0 : 1, todos ? "OK" : "FALHOU");
-  } catch (e) { fs.writeFileSync(aj, ajOrig); fs.writeFileSync(css, cssOrig); sai(1, "FALHOU: " + e.message); }
+  } catch (e) { fs.writeFileSync(aj, ajOrig); fs.writeFileSync(css, cssOrig); sai(1, "FALHOU: " + e.message + "\n" + String(e.stack).split("\n").slice(0, 6).join("\n")); }
 }
 
 // `npm run medir`: numero de verdade, igual no macOS, Windows e Linux (usa app.getAppMetrics, nao `ps`). Tambem prova que dormir aba libera memoria.

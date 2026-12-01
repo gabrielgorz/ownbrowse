@@ -174,3 +174,58 @@ test("favicon: so imagem de tipo conhecido, e so data: de imagem volta do cache"
   for (const ruim of ["https://x.com/i.png", "javascript:1", "data:text/html;base64,PHNjcmlwdD4=", "data:image/png,naobase64", 5, null, "data:image/png;base64," + "A".repeat(LIMITE * 2)]) assert.ok(!dataUrlOk(ruim), String(ruim).slice(0, 30));
   assert.equal(chave("https://a.com/i.ico").length, 40); assert.notEqual(chave("https://a.com/i.ico"), chave("https://b.com/i.ico"));
 });
+
+const P = require("../plugins.js");
+const bom = { api: 0, id: "meu-tema", nome: "Meu Tema", versao: "1.0.0", licenca: "MIT", autor: "eu", permissoes: ["interface.estilo"], estilo: "estilo.css" };
+test("plugins: manifesto bom passa limpo, e campos desconhecidos sao descartados", () => {
+  const r = P.validaManifesto({ ...bom, malicioso: "x", exec: "rm -rf" });
+  assert.ok(r.manifesto && !("malicioso" in r.manifesto) && !("exec" in r.manifesto)); assert.deepEqual(r.avisos, []);
+  const cmd = P.validaManifesto({ api: 0, id: "abrir-hn", nome: "HN", versao: "0.1.0", permissoes: ["comandos", "abas.controlar"], codigo: "c.js", comandos: [{ id: "abrir", titulo: "Abrir HN" }] });
+  assert.ok(cmd.manifesto); assert.ok(cmd.avisos.some(a => /licenca/.test(a)));   // sem licenca e sem autor: avisa, nao recusa
+});
+test("plugins: manifestos hostis ou incoerentes sao recusados com o motivo", () => {
+  const recusa = (m, re) => { const r = P.validaManifesto(m); assert.ok(r.erro && re.test(r.erro), JSON.stringify(m).slice(0, 80) + " -> " + r.erro); };
+  recusa(null, /objeto/); recusa([], /objeto/); recusa({ ...bom, api: 1 }, /api/);
+  for (const id of ["A", "../x", "x", "com espaco", "a".repeat(41), "tema_x", ""]) recusa({ ...bom, id }, /id/);
+  recusa({ ...bom, versao: "1" }, /versao/); recusa({ ...bom, nome: "  " }, /nome/); recusa({ ...bom, nome: "a\nb" }, /nome/);
+  recusa({ ...bom, permissoes: ["terminal"] }, /desconhecida/); recusa({ ...bom, permissoes: ["paginas.js"] }, /desconhecida/); recusa({ ...bom, permissoes: "comandos" }, /permissoes/);
+  for (const estilo of ["../x.css", "/etc/x.css", "a\\b.css", "x.js", ".git/x.css", "a/../b.css", "a b.css", "x.css\u0000"]) recusa({ ...bom, estilo }, /estilo/);
+  recusa({ ...bom, permissoes: [] }, /interface\.estilo/);                                                                           // usa estilo sem declarar
+  recusa({ api: 0, id: "ab", nome: "x", versao: "1.0.0", permissoes: ["comandos"], codigo: "c.js" }, /sem "comandos"/);                // codigo sem comandos
+  recusa({ api: 0, id: "ab", nome: "x", versao: "1.0.0", permissoes: [], codigo: "c.js", comandos: [{ id: "a", titulo: "A" }] }, /comandos/); // comandos sem a permissao
+  recusa({ api: 0, id: "ab", nome: "x", versao: "1.0.0", permissoes: ["comandos"], comandos: [{ id: "a", titulo: "A" }] }, /codigo/);
+  recusa({ api: 0, id: "ab", nome: "x", versao: "1.0.0", permissoes: ["comandos"], codigo: "c.js", comandos: [{ id: "a", titulo: "A" }, { id: "a", titulo: "B" }] }, /único/);
+});
+test("plugins: caminho do plugin nunca escapa da pasta", () => {
+  assert.equal(P.caminhoRelativoSeguro("a/b.css", ".css"), "a/b.css"); assert.equal(P.caminhoRelativoSeguro("../b.css", ".css"), null);
+  const base = path.resolve("/tmp/plug");
+  assert.equal(P.resolveDentro(base, "a/b.css"), path.join(base, "a", "b.css")); assert.equal(P.resolveDentro(base, "../fora.css"), null); assert.equal(P.resolveDentro(base, "a/../../fora"), null);
+  assert.equal(P.resolveDentro(base, "/etc/passwd"), path.resolve("/etc/passwd").startsWith(base + path.sep) ? path.resolve("/etc/passwd") : null);
+});
+test("plugins: origem so pasta local ou https de git (nada de ssh, git://, file:, ext::, argumento disfarcado)", () => {
+  assert.deepEqual(P.origemValida("https://github.com/a/b"), { tipo: "git", url: "https://github.com/a/b" });
+  assert.equal(P.origemValida("/home/x/meu-plugin").tipo, "pasta");
+  for (const ruim of ["http://github.com/a/b", "ssh://git@github.com/a/b", "git://github.com/a/b", "git@github.com:a/b.git", "file:///tmp/x", "ext::sh -c id", "--upload-pack=touch /tmp/pwn", "-c core.x=y", "https://u:p@github.com/a/b", "https://github.com/a b", "", "relativo/pasta", "javascript:1", "https://a.com/x\n--foo"]) assert.equal(P.origemValida(ruim), null, ruim);
+  assert.equal(P.origemValida("file:///tmp/x", { permitirFile: true }).tipo, "git");   // so o teste liga isso
+});
+test("plugins: hash do conteudo muda com qualquer arquivo, e diff mostra o que mudou", () => {
+  const e1 = [{ rel: "a.css", sha256: "11" }, { rel: "plugin.json", sha256: "22" }], h = P.hashConteudo(e1);
+  assert.equal(P.hashConteudo([...e1].reverse()), h);                                  // ordem nao importa
+  assert.notEqual(P.hashConteudo([{ rel: "a.css", sha256: "99" }, e1[1]]), h);         // arquivo alterado
+  assert.notEqual(P.hashConteudo([...e1, { rel: "novo.js", sha256: "33" }]), h);       // arquivo novo
+  assert.notEqual(P.hashConteudo([{ rel: "b.css", sha256: "11" }, e1[1]]), h);         // arquivo renomeado
+  assert.equal(P.hashArquivo(Buffer.from("a")).length, 64);
+  const antes = { manifesto: { versao: "1.0.0", permissoes: ["comandos"] }, arquivos: new Map([["a.js", "1"], ["b.js", "2"]]) };
+  const depois = { manifesto: { versao: "1.1.0", permissoes: ["comandos", "abas.ler"] }, arquivos: new Map([["a.js", "9"], ["c.js", "3"]]) };
+  assert.deepEqual(P.diffPlugin(antes, depois), { adicionados: ["c.js"], removidos: ["b.js"], alterados: ["a.js"], permissoesNovas: ["abas.ler"], permissoesRemovidas: [], versao: { de: "1.0.0", para: "1.1.0" } });
+  assert.ok(P.limitesOk({ n: 10, bytes: 1000 })); assert.ok(!P.limitesOk({ n: 201, bytes: 1 })); assert.ok(!P.limitesOk({ n: 1, bytes: P.LIMITE_BYTES + 1 }));
+});
+test("plugins: lock lido do disco e limpo (pode ter sido editado)", () => {
+  const h = "a".repeat(64);
+  const ok = P.limpaLock({ versao: 1, plugins: { "meu-tema": { origem: "https://x/y", commit: "b".repeat(40), versao: "1.0.0", aprovadas: ["comandos", "terminal"], hash: h, ativo: false, instaladoEm: 5 } } });
+  assert.deepEqual(ok.plugins["meu-tema"].aprovadas, ["comandos"]); assert.equal(ok.plugins["meu-tema"].ativo, false);     // permissao inventada some
+  const sujo = P.limpaLock({ versao: 1, plugins: { "../x": { hash: h }, "bom-id": { hash: "curto" }, "outro-id": null, "ok-id": { hash: h, commit: "xyz" } } });
+  assert.deepEqual(Object.keys(sujo.plugins), ["ok-id"]); assert.equal(sujo.plugins["ok-id"].commit, null); assert.equal(sujo.plugins["ok-id"].ativo, true);
+  assert.deepEqual(P.limpaLock(null).plugins, {}); assert.deepEqual(P.limpaLock({ versao: 9, plugins: {} }).plugins, {});
+  assert.equal(P.nivelMaisAlto(["comandos", "interface.estilo"]), "alto");
+});

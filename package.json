@@ -12,7 +12,8 @@
     "empacotar": "electron-builder --dir",
     "instalador": "electron-builder",
     "clonar-interface": "electron . --clonar-interface",
-    "selftest:ci": "electron . --teste --no-sandbox"
+    "selftest:ci": "electron . --teste --no-sandbox",
+    "revisar-plugin": "electron . --revisar-plugin"
   },
   "license": "UNLICENSED",
   "private": true,
@@ -33,6 +34,9 @@
       "url.js",
       "guia.js",
       "camadas.js",
+      "plugins.js",
+      "pluginhost.js",
+      "plugin-preload.js",
       "favicon.js",
       "historico.js",
       "downloads.js",
@@ -40,7 +44,8 @@
       "marcadores.js",
       "shell/**",
       "defaults/**",
-      "package.json"
+      "package.json",
+      "exemplos/**"
     ],
     "directories": {
       "output": "dist"

@@ -68,6 +68,46 @@ function desenha(e) {
     esp && el("span", { className: "rodape-nome", textContent: esp.nome }));
   if (!$("#paleta").hidden) desenhaLista();
 }
+// ---------------------------------------------------------------- plugins: aviso e revisao (a decisao e SEMPRE de uma pessoa, aqui)
+let avisoTimer = null;
+function mostraAviso(quem, texto) {   // sempre com o nome do plugin na frente: um plugin nao pode se passar pelo navegador
+  const a = $("#aviso-plugin"); a.textContent = `[${quem}] ${texto}`; a.hidden = false;
+  clearTimeout(avisoTimer); avisoTimer = setTimeout(() => { a.hidden = true; }, 7000);
+}
+nav.aoMensagemPlugin(m => mostraAviso(String(m.plugin).slice(0, 60), String(m.texto)));
+let revisaoId = null;
+const NIVEL_ROTULO = { baixo: "baixo", medio: "médio", alto: "ALTO", critico: "CRÍTICO" };
+function abreRevisao(res) {
+  if (!res.ok) { mostraAviso("Plugin", res.erro); return; }
+  const r = res.revisao, m = r.manifesto, corpo = $("#revisao-corpo");
+  revisaoId = r.id;
+  $("#revisao-titulo").textContent = r.tipo === "atualizacao" ? `Atualizar «${m.nome}» ${r.diff?.versao.de} → ${m.versao}` : r.tipo === "igual" ? `«${m.nome}» já está instalado e idêntico` : `Instalar «${m.nome}» ${m.versao}`;
+  const linha = (rot, v, mono) => el("div", { className: "rev-linha" }, el("span", { className: "rev-rot", textContent: rot }), el("span", { className: mono ? "rev-mono" : "", textContent: v }));
+  const lista = (titulo, itens, classe) => itens.length ? el("div", { className: "rev-bloco " + (classe || "") }, el("b", { textContent: titulo }), ...itens.map(x => el("div", { className: "rev-item", textContent: x }))) : null;
+  corpo.replaceChildren(
+    m.descricao ? el("p", { textContent: m.descricao }) : null,
+    linha("Autor", m.autor || "(não informado)"), linha("Licença", m.licenca || "(não informada)"), linha("Origem", r.origem, true),
+    linha("Commit", r.commit || "(pasta local, sem git)", true),
+    linha("Arquivos", `${r.arquivos.n} arquivos, ${Math.max(1, Math.round(r.arquivos.bytes / 1024))} KB (código JS: ${Math.round(r.arquivos.js / 1024)} KB)`),
+    el("div", { className: "rev-bloco" }, el("b", { textContent: "Este plugin poderá:" }),
+      ...(r.permissoes.length ? r.permissoes.map(p => el("div", { className: "rev-perm nivel-" + p.nivel }, el("span", { className: "rev-nivel", textContent: NIVEL_ROTULO[p.nivel] }), el("span", { textContent: p.texto }))) : [el("div", { className: "rev-item", textContent: "nada além de existir (sem permissões)" })])),
+    r.diff ? lista("Permissões NOVAS desde a sua aprovação", r.diff.permissoesNovas, "rev-alerta") : null,
+    r.diff ? lista("Arquivos novos", r.diff.adicionados) : null, r.diff ? lista("Arquivos alterados", r.diff.alterados, "rev-alerta") : null, r.diff ? lista("Arquivos removidos", r.diff.removidos) : null,
+    lista("Avisos", r.avisos, "rev-alerta"),
+    !r.diff ? lista("Arquivos", r.lista.concat(r.arquivos.n > r.lista.length ? [`… e mais ${r.arquivos.n - r.lista.length}`] : [])) : null,
+    el("p", { className: "rev-nota", textContent: "Nada foi instalado ainda. Só instale se você confia em quem escreveu isto: um plugin com permissões altas pode ver o que você faz no navegador." }));
+  $("#revisao-sim").textContent = r.tipo === "atualizacao" ? "Atualizar" : "Instalar"; $("#revisao-sim").disabled = r.tipo === "igual";
+  $("#revisao").hidden = false; nav.paleta(true);   // esconde a pagina (a view nativa cobriria esta tela)
+  $("#revisao-nao").focus();
+}
+function fechaRevisao(aceitar) {
+  const id = revisaoId; revisaoId = null; $("#revisao").hidden = true; nav.paleta(false);
+  nav.decidirPlugin(id, aceitar).then(x => { if (!x.ok) mostraAviso("Plugin", x.erro); else if (aceitar) mostraAviso("Plugin", "instalado"); });
+}
+$("#revisao-sim").onclick = () => fechaRevisao(true);
+$("#revisao-nao").onclick = () => fechaRevisao(false);
+$("#revisao").addEventListener("keydown", ev => { if (ev.key === "Escape") { ev.preventDefault(); fechaRevisao(false); } });
+
 // ---------------------------------------------------------------- pedido de permissao de um site (camera, localizacao...). Fica na lateral: a pagina nao o cobre.
 let pedidoId = null;
 nav.aoPedirPermissao(p => { pedidoId = p ? p.id : null; $("#permissao").hidden = !p; if (p) { $("#permissao-texto").textContent = p.texto; $("#permissao-lembrar").checked = true; } });
@@ -114,15 +154,15 @@ function aplicaConfig({ ajustes, css, erros }) {
 function medeArea() { const r = $("#conteudo").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
 
 // ---------------------------------------------------------------- barra de comandos
-let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 };   // sugestoes = historico que casa com o que foi digitado
+let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], listaPlugins = [];   // sugestoes = historico que casa com o que foi digitado
 let pedido = 0;
-function buscaSugestoes() { { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
+function buscaSugestoes() { nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
 function abrePaleta(m, prefixo = "") {
   modo = m;
   const a = E.abas.find(x => x.id === E.ativa);
   $("#paleta").hidden = false;
   nav.paleta(true);   // esconde a pagina (a view nativa cobriria esta tela)
-  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : "Pesquise, digite um endereço ou um comando";
+  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : m === "plugin-instalar" ? "Cole o endereço https do git ou o caminho da pasta do plugin" : m === "plugins" ? "Filtrar plugins" : "Pesquise, digite um endereço ou um comando";
   $("#paleta-q").value = prefixo || (m === "atual" && a && a.url !== "about:blank" ? a.url : "");
   sel = 0; sugestoes = []; desenhaLista(); buscaSugestoes();
   $("#paleta-q").focus(); $("#paleta-q").select();
@@ -132,6 +172,22 @@ function calculaItens() {
   const q = $("#paleta-q").value.trim(), ql = q.toLowerCase(), r = [];
   const ativaAba = E.abas.find(x => x.id === E.ativa);
   const espNome = (E.espacos.find(x => x.id === E.espaco) || {}).nome;
+  if (modo === "plugin-instalar") {   // a revisao (permissoes, commit, arquivos) vem ANTES de qualquer instalacao
+    if (q) r.push({ rot: `Revisar o plugin «${q}»`, dica: "Enter · nada é instalado ainda", f: () => nav.instalarPlugin(q).then(abreRevisao) });
+    return r;
+  }
+  if (modo === "plugins") {
+    for (const p of listaPlugins.filter(x => !q || `${x.nome} ${x.id}`.toLowerCase().includes(ql))) {
+      const estado = p.status === "ok" ? (p.ativo ? "ativo" : "desativado") : p.status === "alterado" ? "ALTERADO: desligado até você revisar" : p.status;
+      r.push({ rot: `${p.nome} ${p.versao}`, dica: `${estado} · ${p.permissoes.map(x => x.nome).join(", ") || "sem permissões"}`, info: true, f: () => {} });
+      if (p.status === "alterado") r.push({ rot: `   Revisar as mudanças de «${p.nome}»`, dica: "Enter", f: () => nav.acaoPlugin(p.id, "revisar").then(abreRevisao) });
+      else if (p.status === "ok") r.push({ rot: `   ${p.ativo ? "Desativar" : "Ativar"} «${p.nome}»`, dica: "", f: () => nav.acaoPlugin(p.id, p.ativo ? "desativar" : "ativar") });
+      if (p.origem && p.status !== "ausente") r.push({ rot: `   Atualizar «${p.nome}» (revisa o que mudou)`, dica: p.origem.slice(0, 40), f: () => nav.acaoPlugin(p.id, "atualizar").then(abreRevisao) });
+      r.push({ rot: `   Remover «${p.nome}»`, dica: "vai para plugins/.removidos", f: () => nav.acaoPlugin(p.id, "remover").then(x => { if (!x.ok) mostraAviso("Plugin", x.erro); }) });
+    }
+    if (!listaPlugins.length) r.push({ rot: "Nenhum plugin instalado", dica: "", info: true, f: () => {} });
+    return r;
+  }
   if (modo === "dividir") {   // escolher a segunda pagina da divisao de tela
     if (q) r.push({ rot: `Abrir «${q}» ao lado`, dica: "Enter", f: () => nav.abrir(q, "dividir") });
     for (const a of E.abas.filter(x => x.id !== E.ativa && x.espaco === E.espaco && (!q || `${x.titulo} ${x.url}`.toLowerCase().includes(ql))).slice(0, 8)) r.push({ rot: `Dividir com ${a.titulo || a.url}`, dica: "aba", ab: a, f: () => nav.dividir(a.id) });
@@ -146,7 +202,10 @@ function calculaItens() {
   for (const m of favs.filter(m => !abertas.has(m.url)).slice(0, 4)) r.push({ rot: m.titulo || m.url, dica: "marcador · " + dominio(m.url), fav: true, f: () => nav.abrir(m.url, modo) });
   const nosFavs = new Set(favs.map(m => m.url));
   for (const h of sugestoes.filter(h => !abertas.has(h.url) && !nosFavs.has(h.url)).slice(0, 5)) r.push({ rot: h.titulo || h.url, dica: dominio(h.url), hist: true, f: () => nav.abrir(h.url, modo) });
+  for (const c of cmdsPlugin.filter(c => !q || c.titulo.toLowerCase().includes(ql))) r.push({ rot: c.titulo, dica: `plugin · ${c.pluginNome}`, plug: true, f: () => nav.executarComando(c.plugin, c.id).then(x => { if (!x.ok) mostraAviso(c.pluginNome, x.erro); }) });
   const acoes = [
+    { rot: "Instalar plugin…", f: () => abrePaleta("plugin-instalar") },
+    { rot: "Gerenciar plugins…", f: () => abrePaleta("plugins") },
     { rot: "Nova aba", f: () => nav.novaAba() },
     { rot: ativaAba?.marcado ? "Remover esta página dos marcadores" : "Marcar esta página", f: () => nav.marcarPagina() },
     { rot: "Limpar o histórico", f: () => nav.limparHistorico() },
@@ -166,7 +225,7 @@ function desenhaLista() {
   itens = calculaItens();
   sel = Math.min(sel, Math.max(0, itens.length - 1));
   $("#paleta-lista").replaceChildren(...itens.map((it, i) => el("li", { className: i === sel ? "sel" : "", onmousemove: () => { if (sel !== i) { sel = i; desenhaLista(); } }, onclick: () => executa(i) },
-    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.fav ? "estrela" : it.hist ? "relogio" : it.dica === "comando" ? "mais" : "busca"),
+    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.plug ? "mais" : it.fav ? "estrela" : it.hist ? "relogio" : it.dica === "comando" ? "mais" : "busca"),
     el("span", { className: "rotulo", textContent: it.rot }), el("span", { className: "dica", textContent: it.dica || "" }))));
 }
 function executa(i) { const it = itens[i]; if (!it) return; fechaPaleta(); it.f(); }

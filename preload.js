@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("nav", {
   responderPermissao: (id, permitir, lembrar) => ipcRenderer.send("permissao-responder", id, permitir, lembrar), permissoesSite: () => ipcRenderer.invoke("permissoes-site"), revogarPermissoes: () => ipcRenderer.send("permissao-revogar"),
   moverAba: (id, alvoId, fixar) => ipcRenderer.send("mover-aba", id, alvoId, fixar),
   marcadores: q => ipcRenderer.invoke("marcadores", q), marcarPagina: () => ipcRenderer.send("marcador-alternar"),
+  instalarPlugin: origem => ipcRenderer.invoke("plugin-instalar", origem), decidirPlugin: (id, aceitar) => ipcRenderer.invoke("plugin-decidir", id, aceitar), listarPlugins: () => ipcRenderer.invoke("plugin-listar"),
+  acaoPlugin: (id, nome) => ipcRenderer.invoke("plugin-acao", id, nome), comandosPlugins: () => ipcRenderer.invoke("plugin-comandos"), executarComando: (plugin, comando) => ipcRenderer.invoke("plugin-executar-comando", plugin, comando),
   abrir: (entrada, modo) => ipcRenderer.send("abrir", entrada, modo), paleta: aberta => ipcRenderer.send("paleta", aberta), acao: n => ipcRenderer.send("acao", n),
-  aoMudarAbas: fn => ouve("abas", fn), aoMudarConfig: fn => ouve("config", fn), aoAbrirPaleta: fn => ouve("paleta", fn), aoMudarDownloads: fn => ouve("downloads", fn), aoAbrirBusca: fn => ouve("busca-abrir", fn), aoPedirPermissao: fn => ouve("permissao-pedido", fn), aoResultadoBusca: fn => ouve("busca-resultado", fn),
+  aoMudarAbas: fn => ouve("abas", fn), aoMudarConfig: fn => ouve("config", fn), aoAbrirPaleta: fn => ouve("paleta", fn), aoMudarDownloads: fn => ouve("downloads", fn), aoAbrirBusca: fn => ouve("busca-abrir", fn), aoPedirPermissao: fn => ouve("permissao-pedido", fn), aoMensagemPlugin: fn => ouve("plugin-mensagem", fn), aoResultadoBusca: fn => ouve("busca-resultado", fn),
 });

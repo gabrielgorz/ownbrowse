@@ -11,7 +11,8 @@
     "check": "electron . --check",
     "empacotar": "electron-builder --dir",
     "instalador": "electron-builder",
-    "clonar-interface": "electron . --clonar-interface"
+    "clonar-interface": "electron . --clonar-interface",
+    "selftest:ci": "electron . --teste --no-sandbox"
   },
   "license": "UNLICENSED",
   "private": true,
@@ -63,7 +64,13 @@
         "AppImage",
         "deb"
       ],
-      "category": "Network"
-    }
+      "category": "Network",
+      "maintainer": "Navegador <contato@exemplo.invalid>"
+    },
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
+  },
+  "author": {
+    "name": "Navegador",
+    "email": "contato@exemplo.invalid"
   }
 }

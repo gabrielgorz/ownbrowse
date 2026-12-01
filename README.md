@@ -21,7 +21,8 @@ tema por CSS, teclas configuráveis, recarga automática da interface, faixa de 
 
 Uso diário: **histórico** local (aparece na barra de comandos; "Limpar o histórico" apaga), **downloads** com painel e nome de arquivo sanitizado, **busca na página** (`Cmd/Ctrl+F`),
 **divisão de tela** (`Cmd/Ctrl+Shift+D`), **tema** escuro, claro ou do sistema (`"tema"` em `ajustes.json`, vale também para os sites), **sessão separada por espaço** (cada espaço tem os seus logins)
-e permissões de sites (câmera, localização...) **negadas por padrão**. Ainda não: marcadores, janela para liberar permissões (videochamada não funciona), reordenar abas.
+e permissões de sites pedidas a você (o que não for pedido é negado). **Marcadores** (estrela ao lado do endereço, `Cmd/Ctrl+Alt+D`; aparecem na barra de comandos), **reordenar abas arrastando** (soltar entre os favoritos fixa; soltar na lista desafixa) e **janela de permissões** na lateral (câmera, microfone, localização, notificações: permitir, negar ou lembrar por site; "Revogar" na barra de comandos).
+Ainda não: pastas de marcadores, impressão, janela anônima, e importar de outros navegadores.
 
 No macOS a janela não tem barra de título (os três botões ficam sobre a barra lateral). No Windows/Linux fica a barra nativa: a personalizada ainda não foi testada lá.
 

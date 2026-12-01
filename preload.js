@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("nav", {
   dividir: id => ipcRenderer.send("dividir", id), sairDivisao: () => ipcRenderer.send("sair-divisao"),
   responderPermissao: (id, permitir, lembrar) => ipcRenderer.send("permissao-responder", id, permitir, lembrar), permissoesSite: () => ipcRenderer.invoke("permissoes-site"), revogarPermissoes: () => ipcRenderer.send("permissao-revogar"),
   moverAba: (id, alvoId, fixar) => ipcRenderer.send("mover-aba", id, alvoId, fixar),
+  marcadores: q => ipcRenderer.invoke("marcadores", q), marcarPagina: () => ipcRenderer.send("marcador-alternar"),
   abrir: (entrada, modo) => ipcRenderer.send("abrir", entrada, modo), paleta: aberta => ipcRenderer.send("paleta", aberta), acao: n => ipcRenderer.send("acao", n),
   aoMudarAbas: fn => ouve("abas", fn), aoMudarConfig: fn => ouve("config", fn), aoAbrirPaleta: fn => ouve("paleta", fn), aoMudarDownloads: fn => ouve("downloads", fn), aoAbrirBusca: fn => ouve("busca-abrir", fn), aoPedirPermissao: fn => ouve("permissao-pedido", fn), aoResultadoBusca: fn => ouve("busca-resultado", fn),
 });

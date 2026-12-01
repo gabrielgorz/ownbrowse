@@ -8,6 +8,7 @@ const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFutu
 const { gerarGuia, schemaAjustes, schemaTeclas } = require("./guia.js");
 const { buscaHistorico, apara } = require("./historico.js");
 const { nomeSeguro, unico } = require("./downloads.js");
+const { limpaMarcadores, alterna, VERSAO: MARC_VERSAO } = require("./marcadores.js");
 const { VERSAO: PERM_VERSAO, PEDE, LIBERADAS, origemDe, textoPedido, decisao, limpaPermissoes } = require("./permissoes.js");
 
 const TESTE = process.argv.includes("--teste"), MEDIR = process.argv.includes("--medir"), CHECK = process.argv.includes("--check");
@@ -163,6 +164,18 @@ function ligaDownloads(ses) {   // uma vez por sessao (cada espaco tem a sua)
   });
 }
 
+// ---------------------------------------------------------------- marcadores (userData/marcadores.json; globais, nao por espaco)
+let marcadores = [], marcados = new Set();
+const ARQ_MARC = () => path.join(app.getPath("userData"), "marcadores.json");
+function carregaMarcadores() { try { marcadores = limpaMarcadores(JSON.parse(fs.readFileSync(ARQ_MARC(), "utf8"))); } catch { marcadores = []; } marcados = new Set(marcadores.map(m => m.url)); }
+function alternaMarcador() {   // sempre a pagina da aba ativa: a interface nao escolhe qual
+  const a = abaAtiva(); if (!a) return;
+  const r = alterna(marcadores, { url: a.url, titulo: a.titulo }, Date.now());
+  marcadores = r.lista; marcados = new Set(marcadores.map(m => m.url));
+  try { fs.writeFileSync(ARQ_MARC() + ".tmp", JSON.stringify({ versao: MARC_VERSAO, itens: marcadores }, null, 2)); fs.renameSync(ARQ_MARC() + ".tmp", ARQ_MARC()); } catch (e) { console.error("nao salvou marcadores:", e.message); }   // grava e troca: nunca deixa arquivo pela metade
+  estado();
+}
+
 let salvando;
 function salva() {
   clearTimeout(salvando);
@@ -178,7 +191,7 @@ const HANDLERS = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
   "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
   "dividir-tela": () => abrePaleta("dividir"), "sair-divisao": () => saiDivisao(),
-  "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
+  "marcar-pagina": () => alternaMarcador(), "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
   "recarregar": () => ativaWC()?.reload(), "voltar": () => ativaWC()?.navigationHistory.goBack(), "avancar": () => ativaWC()?.navigationHistory.goForward(),
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
 };
@@ -194,7 +207,7 @@ const ativaWC = () => abas.find(a => a.id === ativa)?.view?.webContents;
 const abaAtiva = () => abas.find(a => a.id === ativa);
 function estado() {
   win?.webContents.send("abas", { ativa, espaco, divisao: divisao ? divisao.ids : null, espacos: espacos.map(({ id, nome, cor }) => ({ id, nome, cor })),
-    abas: abas.map(a => ({ id: a.id, titulo: a.titulo, url: a.url, carregando: a.carregando, dormindo: a.dormindo, favicon: a.favicon || "", fixa: !!a.fixa, espaco: a.espaco })) });
+    abas: abas.map(a => ({ id: a.id, titulo: a.titulo, url: a.url, carregando: a.carregando, dormindo: a.dormindo, favicon: a.favicon || "", fixa: !!a.fixa, espaco: a.espaco, marcado: marcados.has(a.url) })) });
 }
 // Quais paginas estao na janela agora: nenhuma com a barra de comandos aberta, uma, ou duas lado a lado (divisao de tela).
 let divisao = null;   // { ids: [esquerda, direita] } ou null
@@ -347,6 +360,8 @@ ipcMain.on("busca-pagina-fim", () => ativaWC()?.stopFindInPage("clearSelection")
 ipcMain.on("permissao-responder", (_e, id, permitir, lembrar) => { if (pedidoAtual?.id === id) respondePedido(permitir === true, lembrar === true); });
 ipcMain.handle("permissoes-site", () => { const o = origemDe(abaAtiva()?.url || ""); return { host: o ? new URL(o).host : "", n: o ? Object.keys(sitesPerm[o] || {}).length : 0 }; });
 ipcMain.on("permissao-revogar", () => { const o = origemDe(abaAtiva()?.url || ""); if (o && sitesPerm[o]) { delete sitesPerm[o]; salvaPermissoes(); } });   // sempre o site da aba ativa: a interface nao escolhe qual
+ipcMain.handle("marcadores", (_e, q) => buscaHistorico(marcadores, String(q || "").slice(0, 200), 6));
+ipcMain.on("marcador-alternar", () => alternaMarcador());
 ipcMain.on("paleta", (_e, aberta) => { paleta = !!aberta; sincroniza(); });
 ipcMain.on("dividir", (_e, id) => dividir(id));
 ipcMain.on("sair-divisao", () => saiDivisao());
@@ -395,6 +410,7 @@ if (CHECK) {   // `navegador --check`: confere a config sem abrir janela (codigo
   win.webContents.once("did-finish-load", () => {
     carregaEstado();
     carregaHistorico();
+    carregaMarcadores();
     carregaPermissoes();
     const doEspaco = abas.filter(a => a.espaco === espaco);
     doEspaco.length ? ativaAba(doEspaco[0].id) : novaAba();
@@ -468,6 +484,16 @@ async function autoteste() {
     ok("arrastar: o corpo nao fica preso no modo de arrasto", await js("!document.body.classList.contains('arrastando')"));
     for (const t of [t1, t2, t3]) fechaAba(t.id);
     await espera(300);
+
+    // ---- marcadores: estrela, persistencia e busca
+    const tm = novaAba("example.com"); await espera(800);
+    await js("document.querySelector('#estrela').click()"); await espera(400);
+    const arqMarc = () => JSON.parse(fs.readFileSync(ARQ_MARC(), "utf8"));
+    ok("marcadores: a estrela marca a pagina e grava no arquivo", marcados.has(tm.url) && arqMarc().itens.some(m => m.url === tm.url) && (await js("document.querySelector('#estrela').classList.contains('marcado')")));
+    ok("marcadores: aparecem na busca da barra de comandos", (await js("nav.marcadores('example')")).some(m => m.url === tm.url));
+    HANDLERS["marcar-pagina"](); await espera(400);
+    ok("marcadores: marcar de novo desmarca (tambem pela tecla)", !marcados.has(tm.url) && arqMarc().itens.length === 0 && !(await js("document.querySelector('#estrela').classList.contains('marcado')")));
+    fechaAba(tm.id); await espera(300);
 
     // ---- permissoes de sites: pedido na lateral, negar, permitir e lembrar, revogar
     const srv3 = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<p>oi</p>"); });

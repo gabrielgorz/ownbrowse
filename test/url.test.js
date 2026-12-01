@@ -118,3 +118,16 @@ test("permissoes: decisao guardada e limpeza do arquivo", () => {
   assert.deepEqual(limpaPermissoes(sujo), { "https://ok.com": { media: "allow" } });   // permissao desconhecida, valor ruim, origem que nao e origem: tudo descartado
   assert.deepEqual(limpaPermissoes(null), {}); assert.deepEqual(limpaPermissoes({ versao: 9, sites: {} }), {});
 });
+
+const { limpaMarcadores, alterna } = require("../marcadores.js");
+test("marcadores: alternar marca e desmarca, e so aceita pagina de verdade", () => {
+  let r = alterna([], { url: "https://a.com/x", titulo: "A" }, 5); assert.equal(r.marcado, true); assert.equal(r.lista[0].url, "https://a.com/x");
+  r = alterna(r.lista, { url: "https://b.com", titulo: "B" }, 6); assert.deepEqual(r.lista.map(x => x.url), ["https://b.com", "https://a.com/x"]);   // o mais novo primeiro
+  r = alterna(r.lista, { url: "https://a.com/x", titulo: "A" }, 7); assert.equal(r.marcado, false); assert.deepEqual(r.lista.map(x => x.url), ["https://b.com"]);
+  for (const ruim of ["about:blank", "file:///x", "javascript:1", ""]) assert.equal(alterna([], { url: ruim, titulo: "x" }, 1).marcado, false, ruim);
+});
+test("marcadores: limpeza do arquivo descarta lixo e repetidos", () => {
+  const d = { versao: 1, itens: [{ url: "https://ok.com", titulo: "ok", t: 1 }, { url: "https://ok.com", titulo: "dup", t: 2 }, { url: "javascript:1", t: 3 }, { url: "file:///x", t: 4 }, { url: "https://sem-t.com" }, null, { url: 5, t: 1 }] };
+  assert.deepEqual(limpaMarcadores(d), [{ url: "https://ok.com", titulo: "ok", t: 1 }]);
+  assert.deepEqual(limpaMarcadores(null), []); assert.deepEqual(limpaMarcadores({ versao: 9, itens: [] }), []); assert.deepEqual(limpaMarcadores({ itens: "x" }), []);
+});

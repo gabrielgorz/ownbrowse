@@ -7,7 +7,7 @@ const el = (tag, props = {}, ...filhos) => {
 };
 const SVG = "http://www.w3.org/2000/svg";
 const ICONES = { voltar: "M15 5l-7 7 7 7", avancar: "M9 5l7 7-7 7", recarregar: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", mais: "M12 5v14M5 12h14", fechar: "M6 6l12 12M18 6L6 18",
-  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14", cima: "M6 15l6-6 6 6", baixo: "M6 9l6 6 6-6" };
+  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14", cima: "M6 15l6-6 6 6", baixo: "M6 9l6 6 6-6", estrela: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
 const icone = nome => { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(SVG, "path"); p.setAttribute("d", ICONES[nome]); s.append(p); return s; };
 let E = { abas: [], ativa: null, espaco: null, espacos: [] };   // ultimo estado vindo do processo principal
 
@@ -48,6 +48,7 @@ function desenha(e) {
     $(id).replaceChildren(icone(ativaAba?.url.startsWith("https:") ? "cadeado" : "busca"), el("span", { className: "pill-texto" + (ativaAba && ativaAba.url !== "about:blank" ? "" : " vazio"), textContent: t }));
     $(id).title = ativaAba?.url || "";
   }
+  for (const id of ["#estrela", "#estrela2"]) { $(id).replaceChildren(icone("estrela")); $(id).classList.toggle("marcado", !!ativaAba?.marcado); $(id).title = ativaAba?.marcado ? "Remover dos marcadores" : "Marcar esta página"; }
   // favoritos = abas fixas do espaco
   const comArrasto = (elem, a, fixa) => { arrastavel(elem, a, fixa); return elem; };
   $("#favoritos").replaceChildren(...doEspaco.filter(a => a.fixa).map(a => comArrasto(el("button", { "data-id": a.id, className: "fav" + (a.id === e.ativa ? " ativa" : "") + (a.dormindo ? " dormindo" : ""), title: a.titulo || a.url,
@@ -113,9 +114,9 @@ function aplicaConfig({ ajustes, css, erros }) {
 function medeArea() { const r = $("#conteudo").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
 
 // ---------------------------------------------------------------- barra de comandos
-let modo = "nova", sel = 0, itens = [], sugestoes = [], permSite = { host: "", n: 0 };   // sugestoes = historico que casa com o que foi digitado
+let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 };   // sugestoes = historico que casa com o que foi digitado
 let pedido = 0;
-function buscaSugestoes() { nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
+function buscaSugestoes() { { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
 function abrePaleta(m, prefixo = "") {
   modo = m;
   const a = E.abas.find(x => x.id === E.ativa);
@@ -142,9 +143,12 @@ function calculaItens() {
   const abas = E.abas.filter(a => a.id !== E.ativa && (!q || `${a.titulo} ${a.url}`.toLowerCase().includes(ql)));
   for (const a of abas.slice(0, 6)) r.push({ rot: a.titulo || a.url, dica: (E.espacos.find(x => x.id === a.espaco)?.nome === espNome ? "" : (E.espacos.find(x => x.id === a.espaco) || {}).nome) || "aba", ab: a, f: () => nav.ativarAba(a.id) });
   const abertas = new Set(E.abas.map(a => a.url));
-  for (const h of sugestoes.filter(h => !abertas.has(h.url)).slice(0, 5)) r.push({ rot: h.titulo || h.url, dica: dominio(h.url), hist: true, f: () => nav.abrir(h.url, modo) });
+  for (const m of favs.filter(m => !abertas.has(m.url)).slice(0, 4)) r.push({ rot: m.titulo || m.url, dica: "marcador · " + dominio(m.url), fav: true, f: () => nav.abrir(m.url, modo) });
+  const nosFavs = new Set(favs.map(m => m.url));
+  for (const h of sugestoes.filter(h => !abertas.has(h.url) && !nosFavs.has(h.url)).slice(0, 5)) r.push({ rot: h.titulo || h.url, dica: dominio(h.url), hist: true, f: () => nav.abrir(h.url, modo) });
   const acoes = [
     { rot: "Nova aba", f: () => nav.novaAba() },
+    { rot: ativaAba?.marcado ? "Remover esta página dos marcadores" : "Marcar esta página", f: () => nav.marcarPagina() },
     { rot: "Limpar o histórico", f: () => nav.limparHistorico() },
     ...(permSite.n ? [{ rot: `Revogar as permissões de ${permSite.host}`, f: () => nav.revogarPermissoes() }] : []),
     { rot: "Dividir a tela…", f: () => abrePaleta("dividir") },
@@ -162,7 +166,7 @@ function desenhaLista() {
   itens = calculaItens();
   sel = Math.min(sel, Math.max(0, itens.length - 1));
   $("#paleta-lista").replaceChildren(...itens.map((it, i) => el("li", { className: i === sel ? "sel" : "", onmousemove: () => { if (sel !== i) { sel = i; desenhaLista(); } }, onclick: () => executa(i) },
-    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.hist ? "relogio" : it.dica === "comando" ? "mais" : "busca"),
+    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.fav ? "estrela" : it.hist ? "relogio" : it.dica === "comando" ? "mais" : "busca"),
     el("span", { className: "rotulo", textContent: it.rot }), el("span", { className: "dica", textContent: it.dica || "" }))));
 }
 function executa(i) { const it = itens[i]; if (!it) return; fechaPaleta(); it.f(); }
@@ -180,6 +184,7 @@ for (const [id, nome] of [["#voltar", "voltar"], ["#avancar", "avancar"], ["#rec
   $(id).replaceChildren(icone(nome)); $(id).onclick = () => nav.acao(nome);
 }
 $("#pill").onclick = $("#pill2").onclick = () => abrePaleta("atual");
+$("#estrela").onclick = $("#estrela2").onclick = () => nav.marcarPagina();
 new ResizeObserver(medeArea).observe($("#conteudo"));
 nav.aoMudarAbas(desenha);
 nav.aoMudarConfig(aplicaConfig);

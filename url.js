@@ -30,6 +30,7 @@ const ACOES_DESC = {
   "paleta-endereco": "abre a barra de comandos para ir a um endereço na aba atual",
   "foco-endereco": "o mesmo que paleta-endereco (nome antigo)",
   "fechar-aba": "fecha a aba atual (uma aba fixa só dorme)",
+  "marcar-pagina": "marca ou desmarca a página atual nos marcadores (aparecem na barra de comandos)",
   "fixar-aba": "fixa ou desafixa a aba atual (fixas viram favoritos e persistem)",
   "dividir-tela": "divide a tela: a aba atual e outra lado a lado (abre a barra de comandos para escolher a outra)",
   "sair-divisao": "volta a mostrar uma página só",

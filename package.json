@@ -33,6 +33,7 @@
       "historico.js",
       "downloads.js",
       "permissoes.js",
+      "marcadores.js",
       "shell/**",
       "defaults/**",
       "package.json"

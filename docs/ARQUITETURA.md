@@ -61,6 +61,7 @@ Cada aba é uma `WebContentsView`. A página dela é desenhada pelo processo pri
 |---|---|---|---|
 | `ajustes.json`, `teclas.json`, `estilo.css` | `~/.config/navegador` (`NAVEGADOR_HOME` muda) | usuário ou agente | valem ao vivo (<1 s); inválido = mantém a última versão boa e mostra o erro |
 | `AGENTS.md`, `CLAUDE.md`, `schema/`, `referencia/` | mesma pasta | **o navegador**, a cada início | gerados do código, nunca ficam desatualizados |
+| `interface/`, `minhas-instrucoes.md` | mesma pasta de config | **a pessoa** | camada dela (§5.1): nunca tocados por atualização |
 | `estado.json` (espaços e abas fixas) | pasta de dados do app | o navegador | lido com limpeza defensiva (`limpaEstado`): cor, esquema e tamanho validados |
 | `historico.jsonl` | pasta de dados do app | o navegador | só neste computador; `ajustes.historico: false` para de registrar; "Limpar o histórico" na barra de comandos apaga |
 | cookies, cache | pasta de dados do app (Chromium) | Chromium | **uma sessão por espaço** (`persist:espaco-<id>`), como perfis separados; `sessao_por_espaco: false` junta todas. **[A CONFIRMAR]** que a sessão persiste entre aberturas do app (o teste cobre o isolamento entre espaços, não a persistência) |
@@ -110,6 +111,37 @@ A decisão lembrada fica por origem em `permissoes.json`, e "Revogar as permiss�
 - As **variáveis** do CSS são a interface estável. Os **seletores podem mudar** entre versões, e o guia avisa.
 
 Regra para contribuir: ao adicionar ação ou campo, registrar em `url.js`, implementar em `main.js` e rodar `npm test` + `npm run selftest`.
+
+### 5.1 Camadas e política de atualização **[HOJE]**
+
+A premissa do projeto: **a pessoa (ou a IA dela) pode mudar qualquer coisa do navegador, e uma atualização nunca desfaz isso.** O modelo é o do Herdr: o que vem de fábrica é do
+programa; o que a pessoa cria ou **clona é dela e nunca é atualizado**.
+
+| Camada | O que é | Uma atualização pode… |
+|---|---|---|
+| **Do programa** | o aplicativo, `defaults/`, os arquivos **gerados** da pasta de config (`AGENTS.md`, `CLAUDE.md`, `schema/`, `referencia/`) | substituir |
+| **Da pessoa** | `ajustes.json`, `teclas.json`, `estilo.css`, `interface/` (clone), `minhas-instrucoes.md`, e tudo que ela criar na pasta | **nunca** apagar, sobrescrever nem reordenar |
+
+Garantias, cada uma coberta por teste:
+
+- **Semear só o que falta:** o padrão nunca sobrescreve um arquivo existente.
+- **Ajuste novo, sem reescrever:** uma versão que introduz um campo faz o campo valer **com o padrão em memória**; o arquivo da pessoa fica byte a byte igual.
+- **Atalhos novos não são impostos:** ela pode ter removido um de propósito. O guia os **lista** ("Atalhos padrão que esta pessoa ainda não tem") para o agente oferecer.
+- **`minhas-instrucoes.md`:** preferências que valem sempre; o guia manda ler, e nada o sobrescreve.
+- **Emergência sem perda:** `Control+Alt+Shift+Escape` move a config e o clone para `*.reset-<hora>`; nada é apagado.
+
+**Interface clonável.** Cores e layout cobrem a maior parte dos pedidos. Para mudar a **estrutura**: `navegador --clonar-interface` copia a interface para `interface/` com um
+`interface.json` (`api` e `clonadoDe`). A partir daí o clone é da pessoa, recarrega sozinho ao editar, e **nunca é atualizado**. A interface só fala com o programa por `window.nav`
+(lista gerada em `referencia/nav-api.md`) e continua sandboxed.
+
+- **Contrato (`API_INTERFACE`):** quando uma atualização mudar o `window.nav`, o número sobe. Um clone de outra API **não é carregado**: o navegador usa a interface padrão, mostra um
+  aviso e **mantém a pasta da pessoa intacta**; ela compara `interface/` com `referencia/interface/` (a versão atual) e atualiza o clone.
+- **A interface nunca busca código na rede**, mesmo que um clone remova a CSP: scripts, estilos e requisições são cancelados pelo processo principal; só imagens http(s) (favicons) passam.
+- **Fronteira:** a interface muda o que se **vê e como se interage**; abas, sessões, armazenamento e o motor são do programa. Um pedido que precise de um comando que `window.nav`
+  não tem exige uma mudança no programa, e depois da fase 3, um plugin.
+
+Regra para contribuir: ao adicionar ação ou campo, registrar em `url.js`, implementar em `main.js` e rodar `npm test` e `npm run selftest`. **Ao mudar `window.nav` (`preload.js`) de
+forma incompatível, subir `API_INTERFACE` em `camadas.js` e dizer na nota de versão.**
 
 ## 6. Plugins **[PROPOSTA]**
 
@@ -232,9 +264,13 @@ O instalador só diminui trocando de motor (Tauri), o que perde a consistência 
 
 ## 10. Plataformas e distribuição
 
-- **[HOJE]** Código sem nada específico de macOS (caminhos com `path`, atalhos `CommandOrControl`). Testado **apenas no macOS**. No Windows e Linux a barra de título é a nativa; a personalizada ainda não foi testada.
-- **[PROPOSTA] CI** em GitHub Actions nos três sistemas, rodando `npm test`, `npm run selftest` e `npm run medir` com limite. É a única forma de testar Windows e Linux sem ter as máquinas.
-- **[PROPOSTA] Instaladores** com `electron-builder`: `.dmg` (macOS), `.exe` (Windows), `AppImage` e `.deb` (Linux). Depois: `brew install --cask`, `winget` e um script de instalação com **checksum**.
+- **[HOJE]** Código sem nada específico de macOS (caminhos com `path`, atalhos `CommandOrControl`). Testado **apenas no macOS**. No Windows e Linux a barra de título é a nativa por padrão; `barra_de_titulo: "propria"` (opcional) põe os botões da janela sobre a interface, e **só o layout foi testado, simulado no Mac**.
+- **[HOJE, mas ainda não executado no GitHub]** `.github/workflows/ci.yml` roda `npm test`, o autoteste (no Linux com tela virtual e `--no-sandbox`), a medição de peso (informativa) e `npm run check` sobre `defaults/`, em
+  macOS, Windows e Linux. O YAML foi validado e o autoteste roda com `--no-sandbox` no macOS, mas **nunca rodou em Windows nem em Linux**: o primeiro CI vai mostrar o que quebra, e isso é esperado.
+- **[HOJE, parcial]** `electron-builder` empacota para os três sistemas (testei localmente as três pastas de app e rodei o app **empacotado** do macOS: `--clonar-interface` e `--check` funcionam a partir do `asar`).
+  O `.dmg` tem 113 MB. **Não testado:** gerar `.exe`, `AppImage` e `.deb` (só a pasta do app, no Mac), nem instalar e abrir em Windows e Linux. O `author`/`maintainer` do `package.json` é um **placeholder** a trocar antes de publicar.
+- **[HOJE]** `.github/workflows/release.yml`: ao publicar uma tag `vX.Y.Z`, monta os instaladores nos três sistemas, gera `SHA256SUMS.txt` e cria a Release. **Sem assinatura de código.**
+- **[PROPOSTA]** `brew install --cask`, `winget` e um script de instalação com verificação de checksum: dependem de existir uma Release publicada.
 - **Assinatura de código** custa (conta de desenvolvedor da Apple; certificado no Windows). Sem ela, o macOS e o Windows mostram alerta de app não confiável. Decisão pendente: lançar sem assinar, avisando, ou financiar a assinatura.
 - Atualização automática fica **desligada por padrão** (princípio 1); quando existir, será opt-in, vinda de GitHub Releases.
 
@@ -262,7 +298,7 @@ O instalador só diminui trocando de motor (Tauri), o que perde a consistência 
 |---|---|---|
 | **0. Protótipo** | **[HOJE]** abas, espaços, favoritos, barra de comandos, dormir abas, guia do agente, `--check`, emergência | autoteste e testes de lógica passando, só no macOS |
 | **1. Uso diário** | **[HOJE]** histórico local, marcadores, downloads, busca na página, divisão de tela, tema claro, reordenar abas arrastando, janela de permissões, versão em `estado.json`, sessão por espaço | dá para trabalhar um dia inteiro nele (**ainda não verificado em uso real**; videochamada com câmera real não foi testada) |
-| **2. Qualidade multiplataforma** | CI nos três sistemas, barra de título própria no Windows/Linux, instaladores | o autoteste inteiro passa no Windows e no Linux |
+| **2. Qualidade multiplataforma** | **[HOJE, falta rodar nos outros sistemas]** camadas do usuário e interface clonável (premissa), barra de título própria opcional, CI e release escritos, empacotamento validado no Mac. **Faltam:** rodar o CI e corrigir o que quebrar em Windows e Linux, testar a barra de título e os instaladores lá, `brew`/`winget`/script | o autoteste inteiro passa no Windows e no Linux **no CI** |
 | **3. Plugins v0** | manifesto, instalação por git com quarentena e lock, permissões, temas e comandos | plugin de terceiro instalado, revisado e removido sem tocar no navegador |
 | **4. Importação** | Chromium, Firefox, Arc | importar um perfil real sem perda e sem tocar na origem |
 | **5. Terminal com IA** | pty, perfis, permissão `terminal` | protótipo nos três sistemas antes de começar |
@@ -283,6 +319,6 @@ O instalador só diminui trocando de motor (Tauri), o que perde a consistência 
 ## 15. Como confirmar o que está dito aqui
 
 - `npm test`: lógica pura, validadores, o guia e a coerência dos padrões com o validador.
-- `npm run selftest`: usa a interface de verdade (clica, digita, fixa, cria espaço, baixa um arquivo de um servidor local, busca na página, divide a tela, arrasta abas, marca páginas, responde a pedidos de permissão, troca o tema, quebra a config de propósito, confere o guia, o `--check` e a emergência): 47 verificações.
+- `npm run selftest`: usa a interface de verdade (clica, digita, fixa, cria espaço, baixa um arquivo de um servidor local, busca na página, divide a tela, arrasta abas, marca páginas, responde a pedidos de permissão, troca o tema, quebra a config de propósito, confere o guia, o `--check` e a emergência): 59 verificações, incluindo a simulação de uma atualização e a interface clonada.
 - `npm run medir`: disco, memória e o efeito de dormir abas.
 - `npm run check`: valida a config do usuário sem abrir janela.

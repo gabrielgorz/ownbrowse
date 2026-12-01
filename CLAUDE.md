@@ -11,6 +11,8 @@ Este é um navegador em Electron cuja **interface é feita de arquivos**. Quando
 - **Quem desenvolve o navegador** (você, neste repositório) mexe em `main.js`, `shell/`, `url.js`, `guia.js` e nos **padrões** em `defaults/`
   (semeados na pasta do usuário só se o arquivo faltar; nunca sobrescrevem o que ele editou).
 
+**Regras que protegem o usuário (não negociáveis):** nunca escreva em arquivos da pessoa (`ajustes.json`, `teclas.json`, `estilo.css`, `interface/`, `minhas-instrucoes.md`) a partir de uma atualização ou do início do app; `semeia()` só cria o que falta. Campo novo de ajuste: dê `padrao` em `CAMPOS_AJUSTES` (vale em memória). **Ao mudar `window.nav` de forma incompatível, suba `API_INTERFACE` em `camadas.js`**, senão clones de usuários quebram sem aviso. O autoteste simula uma atualização e falha se algo do usuário for tocado.
+
 Ao adicionar uma ação de tecla ou um campo de `ajustes.json`: registre em `url.js` (`ACOES_DESC` / `CAMPOS_AJUSTES`, fonte única), implemente em `main.js`
 (`HANDLERS`), atualize `defaults/` se tiver padrão, e rode `npm test` e `npm run selftest`: eles falham se o guia, o validador ou o código divergirem.
 

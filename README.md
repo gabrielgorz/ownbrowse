@@ -9,6 +9,7 @@ npm test           # lógica de URL e validação de config
 npm run medir      # mede disco e memória (1 aba, 6 abas, 6 com 5 dormindo) e confere que aba dormindo acorda; `-- --limite-mb 600` barra regressão no CI
 npm run empacotar  # app sem instalador, em dist/ (só os idiomas pt-BR e en-US)
 npm run instalador # gera o instalador do sistema em que você está (dmg no Mac; exe no Windows; AppImage/deb no Linux)
+npm run clonar-interface # copia a interface para ~/.config/navegador/interface (sua, nunca atualizada)
 npm run selftest   # abre, navega, troca estilo/layout, quebra a config de propósito, tira print e confere
 ```
 
@@ -40,6 +41,12 @@ Sem código específico de Mac. **Ainda não rodou em Windows**: foi desenvolvid
 A configuração do usuário mora em `~/.config/navegador` (`ajustes.json`, `teclas.json`, `estilo.css`), semeada de `defaults/`. A cada início o navegador escreve
 ali o **guia do agente** (`AGENTS.md`, `CLAUDE.md`, `schema/`, `referencia/`), gerado do que o código aceita, então nunca fica desatualizado. `npm run check` confere a
 config sem abrir janela; `Control+Alt+Shift+Escape` repõe o padrão.
+
+## Tudo é seu, e atualização nenhuma desfaz
+O navegador é feito para a pessoa (ou a IA dela) mudar o que quiser: `estilo.css`, `ajustes.json` e `teclas.json` em `~/.config/navegador`, e, para mudar a **estrutura**,
+`navegador --clonar-interface` (`npm run clonar-interface`), que copia a interface para `interface/`. O que você cria ou clona **nunca é apagado, sobrescrito nem atualizado**: campos novos de
+ajuste valem com o padrão sem mexer no seu arquivo, atalhos novos só são listados, e se uma versão mudar a API da interface o navegador usa a padrão, avisa e **mantém o seu clone intacto**.
+Preferências para a IA vão em `minhas-instrucoes.md`. Detalhes em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 5.1.
 
 ## Arquitetura e contribuição
 Leia [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md): como funciona hoje, o modelo de segurança, a proposta de plugins por git, o roteiro e as decisões em aberto.

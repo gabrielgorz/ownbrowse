@@ -8,7 +8,7 @@ function limpaMarcadores(d) {
   const vistos = new Set(), r = [];
   for (const e of d.itens) {
     if (!e || typeof e.url !== "string" || !/^https?:\/\//.test(e.url) || !permitida(e.url) || vistos.has(e.url) || !Number.isFinite(e.t)) continue;
-    vistos.add(e.url); r.push({ url: e.url, titulo: String(e.titulo || "").slice(0, 200), t: e.t });
+    vistos.add(e.url); r.push({ url: e.url, titulo: String(e.titulo || "").slice(0, 200), t: e.t, ...(typeof e.pasta === "string" && e.pasta.trim() ? { pasta: e.pasta.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200) } : {}) });
     if (r.length >= MAX) break;
   }
   return r;

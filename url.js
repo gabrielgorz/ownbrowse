@@ -33,6 +33,7 @@ const ACOES_DESC = {
   "marcar-pagina": "marca ou desmarca a página atual nos marcadores (aparecem na barra de comandos)",
   "gerenciar-plugins": "abre a lista de plugins instalados (ativar, desativar, atualizar, remover, revisar)",
   "instalar-plugin": "abre a barra de comandos para instalar um plugin (pasta local ou https de git); a instalação sempre passa pela sua revisão",
+  "importar-dados": "abre a importação de favoritos e histórico de outro navegador (Chrome, Edge, Brave, Firefox, Arc); lê uma CÓPIA, mostra o que achou e só importa depois do seu OK",
   "fixar-aba": "fixa ou desafixa a aba atual (fixas viram favoritos e persistem)",
   "dividir-tela": "divide a tela: a aba atual e outra lado a lado (abre a barra de comandos para escolher a outra)",
   "sair-divisao": "volta a mostrar uma página só",

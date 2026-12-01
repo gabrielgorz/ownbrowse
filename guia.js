@@ -130,6 +130,16 @@ Regras do plugin:
   (é de propósito). Para mudar um plugin, edite a fonte e peça "Atualizar" ou "Revisar".
 - Plugins removidos vão para \`plugins/.removidos/\`; nada é apagado.
 
+## Importar dados de outro navegador
+
+A pessoa pode trazer favoritos e histórico do Chrome, Edge, Brave, Firefox ou Arc pela barra de comandos ("Importar de outro navegador…"). Você **não importa por ela**: a importação só acontece quando ela clica em "Importar" depois de ver o que foi achado.
+
+- **Pergunte antes de olhar o perfil de outro navegador.** O histórico e os favoritos são dados pessoais. Só rode o comando abaixo se a pessoa pedir ou concordar, e mostre a ela **só as contagens**, nunca a lista de endereços.
+- \`navegador --importar\` lista as fontes que existem (só a existência de pastas; nada é lido). \`navegador --importar chrome\` (ou \`firefox\`, \`edge\`, \`brave\`, ou o caminho completo de um arquivo do Arc) **lê uma cópia e mostra as contagens, sem importar nada**.
+- Importa favoritos (a pasta de origem vira um texto usado na busca) e o histórico mais recente (até 5000). **Senhas, extensões, cookies e abas abertas não são importados.** O que a pessoa já tem nunca é apagado.
+- **Arc:** o formato não é documentado e não foi verificado; a leitura é tolerante e traz todos os links, como marcadores. O arquivo oficial é \`Arc Data Export.md\` (Arc > Ajustes > Avançado > Exportar dados).
+- Se a leitura falhar ("feche o outro navegador", "não entendi o banco"), diga o erro; não tente abrir nem copiar os arquivos do outro navegador por conta própria.
+
 ## \`ajustes.json\`
 
 Esquema: \`schema/ajustes.schema.json\`. Campos:

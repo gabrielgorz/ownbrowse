@@ -13,7 +13,8 @@
     "instalador": "electron-builder",
     "clonar-interface": "electron . --clonar-interface",
     "selftest:ci": "electron . --teste --no-sandbox",
-    "revisar-plugin": "electron . --revisar-plugin"
+    "revisar-plugin": "electron . --revisar-plugin",
+    "importar": "electron . --importar"
   },
   "license": "UNLICENSED",
   "private": true,
@@ -34,6 +35,8 @@
       "url.js",
       "guia.js",
       "camadas.js",
+      "importhost.js",
+      "importar.js",
       "plugins.js",
       "pluginhost.js",
       "plugin-preload.js",

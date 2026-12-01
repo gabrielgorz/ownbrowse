@@ -229,3 +229,74 @@ test("plugins: lock lido do disco e limpo (pode ter sido editado)", () => {
   assert.deepEqual(P.limpaLock(null).plugins, {}); assert.deepEqual(P.limpaLock({ versao: 9, plugins: {} }).plugins, {});
   assert.equal(P.nivelMaisAlto(["comandos", "interface.estilo"]), "alto");
 });
+
+const I = require("../importar.js");
+const AGORA = Date.UTC(2026, 11, 1);
+test("importar: datas dos outros navegadores viram milissegundos, e o absurdo vira 0", () => {
+  const ms = Date.UTC(2024, 0, 17, 21, 20);
+  assert.equal(I.webkitParaMs((ms + 11644473600000) * 1000, AGORA), ms);                 // Chrome: microssegundos desde 1601
+  assert.equal(I.firefoxParaMs(ms * 1000, AGORA), ms);                                   // Firefox: microssegundos desde 1970
+  assert.equal(I.arcParaMs((ms - 978307200000) / 1000, AGORA), ms);                      // Apple: segundos desde 2001
+  for (const ruim of [0, -5, "abc", null, undefined, NaN, 1e30, (AGORA + 5 * 86400000 + 11644473600000) * 1000]) assert.equal(I.webkitParaMs(ruim, AGORA), 0, String(ruim));   // futuro distante, antes de 2000, lixo
+  assert.equal(I.firefoxParaMs(86400000 * 1000, AGORA), 0);                              // 1970-01-02: antes de 2000
+});
+test("importar: so entra http(s), e titulo, URL e pasta sao limitados e limpos", () => {
+  assert.ok(I.limpaEntrada({ url: "https://a.com/x", titulo: "A", t: 5 }));
+  for (const u of ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,<b>x", "chrome://settings", "about:blank", "ftp://x/y", "https://", "", null, 5, "https://a.com/" + "x".repeat(2000)]) assert.equal(I.limpaEntrada({ url: u, titulo: "x", t: 1 }), null, String(u).slice(0, 30));
+  const e = I.limpaEntrada({ url: "https://a.com", titulo: "a\u0000b\nc" + "z".repeat(500), t: -1, pasta: "p\u0007q" });
+  assert.ok(e.titulo.length <= 200 && !/[\u0000-\u001f]/.test(e.titulo + e.pasta)); assert.equal(e.t, 0);
+});
+test("importar: Chromium (marcadores com pastas, historico)", () => {
+  const dia = (n) => String((Date.UTC(2024, 0, n) + 11644473600000) * 1000);
+  const json = { roots: {
+    bookmark_bar: { type: "folder", name: "Barra", children: [ { type: "url", name: "A", url: "https://a.com/", date_added: dia(1) }, { type: "folder", name: "Trabalho", children: [ { type: "url", name: "B", url: "https://b.com/", date_added: dia(2) }, { type: "folder", name: "Fundo", children: [{ type: "url", name: "C", url: "https://c.com/" }] } ] },
+      { type: "url", name: "XSS", url: "javascript:alert(1)" }, { type: "url", name: "Dup", url: "https://a.com/" } ] },
+    other: { type: "folder", name: "Outros", children: [{ type: "url", name: "D", url: "https://d.com/" }] }, synced: { type: "folder", name: "Cel", children: [] }, lixo: { type: "url", url: "https://nao-deve-entrar.com" } } };
+  const r = I.chromiumMarcadores(json, AGORA);
+  assert.deepEqual(r.map(x => x.url), ["https://a.com/", "https://b.com/", "https://c.com/", "https://d.com/"]);   // javascript: e repetido fora; raiz desconhecida ignorada
+  assert.deepEqual(r.map(x => x.pasta), ["Barra de favoritos", "Barra de favoritos / Trabalho", "Barra de favoritos / Trabalho / Fundo", "Outros favoritos"]);
+  assert.equal(r[0].t, Date.UTC(2024, 0, 1));
+  assert.deepEqual(I.chromiumMarcadores(null), []); assert.deepEqual(I.chromiumMarcadores({ roots: "x" }), []); assert.deepEqual(I.chromiumMarcadores({ roots: { bookmark_bar: { type: "folder", children: "x" } } }), []);
+  const fundo = { type: "folder", name: "n", children: [] }; let p = fundo; for (let i = 0; i < 50; i++) { const f = { type: "folder", name: "n", children: [] }; p.children.push(f); p = f; } p.children.push({ type: "url", name: "fundo", url: "https://fundo.com/" });
+  assert.equal(I.chromiumMarcadores({ roots: { bookmark_bar: fundo } }, AGORA).length, 0);                          // profundidade absurda: ignorada, sem estourar a pilha
+  const h = I.chromiumHistorico([{ url: "https://a.com/", title: "A", last_visit_time: (AGORA + 11644473600000 - 1000) * 1000 }, { url: "javascript:1", title: "x", last_visit_time: 1 }, { url: "https://b.com/", title: "B", last_visit_time: 0 }, { url: "https://a.com/", title: "dup", last_visit_time: (AGORA + 11644473600000 - 2000) * 1000 }], AGORA);
+  assert.deepEqual(h.map(x => x.url), ["https://a.com/"]);                                                          // sem data valida e javascript: fora; repetido so uma vez
+});
+test("importar: Firefox (pastas, etiquetas fora) e historico", () => {
+  const G = (id, parent, guid, title, type = 2, url, add) => ({ id, parent, guid, title, type, url, dateAdded: add });
+  const t = Date.UTC(2024, 5, 1) * 1000;
+  const linhas = [ G(1, 0, "root________", ""), G(2, 1, "menu________", "menu"), G(3, 1, "toolbar_____", "toolbar"), G(4, 1, "tags________", ""), G(5, 1, "unfiled_____", "unfiled"),
+    G(10, 3, "pastaTrab___", "Trabalho"), G(11, 10, "x", "Doc", 1, "https://doc.com/", t), G(12, 3, "y", "Barra", 1, "https://barra.com/", t), G(13, 5, "z", "Solto", 1, "https://solto.com/", t),
+    G(20, 4, "tagfolder___", "minha-tag"), G(21, 20, "w", "Repetido pela tag", 1, "https://doc.com/", t), G(22, 3, "v", "Mau", 1, "javascript:1", t), G(23, 3, "u", "sep", 3) ];
+  const r = I.firefoxMarcadores(linhas, AGORA);
+  assert.deepEqual(r.map(x => x.url).sort(), ["https://barra.com/", "https://doc.com/", "https://solto.com/"]);       // etiqueta nao repete, javascript: e separador fora
+  assert.equal(r.find(x => x.url === "https://doc.com/").pasta, "Barra de favoritos / Trabalho"); assert.equal(r.find(x => x.url === "https://solto.com/").pasta, "Outros favoritos");
+  const ciclo = [G(1, 2, "a", "a"), G(2, 1, "b", "b"), G(3, 1, "c", "c", 1, "https://c.com/", t)];
+  assert.equal(I.firefoxMarcadores(ciclo, AGORA).length, 1);                                                          // pai em ciclo: nao trava
+  assert.deepEqual(I.firefoxHistorico([{ url: "https://a.com/", title: "A", last_visit_date: Date.UTC(2025, 1, 1) * 1000 }, { url: "file:///x", title: "", last_visit_date: Date.UTC(2025, 1, 1) * 1000 }, { url: "https://nunca.com/", title: "", last_visit_date: null }], AGORA).map(x => x.url), ["https://a.com/"]);
+});
+test("importar: Arc tolerante (Markdown e JSON), sem depender da estrutura", () => {
+  const md = "# Trabalho\n\n## Favoritos\n- [Docs](https://docs.com/a)\n- [Mau](javascript:alert(1))\n\n## Fixadas\n  - Pasta\n    - [Repo](https://git.com/x) e [Outro](https://o.com/)\n- https://solto.com/p).\n# Pessoal\n- [Dup](https://docs.com/a)\n";
+  const r = I.arcMarkdown(md);
+  assert.deepEqual(r.map(x => x.url), ["https://docs.com/a", "https://git.com/x", "https://o.com/", "https://solto.com/p"]);
+  assert.deepEqual(r.map(x => x.pasta), ["Favoritos", "Fixadas", "Fixadas", "Fixadas"]);
+  assert.deepEqual(I.arcMarkdown(""), []); assert.deepEqual(I.arcMarkdown(null), []);
+  const json = { sidebar: { containers: [{}, { items: ["id1", { id: "id1", data: { tab: { savedURL: "https://a.com/", savedTitle: "A" } } }, "id2", { data: { tab: { savedURL: "javascript:1", savedTitle: "x" } } }, "id3", { data: { list: {} } }, "id4", { data: { tab: { savedURL: "https://a.com/", savedTitle: "dup" } } }] }] } };
+  assert.deepEqual(I.arcJson(json, AGORA).map(x => x.url), ["https://a.com/"]);                                       // acha onde estiver; javascript: e repetido fora
+  assert.deepEqual(I.arcJson(null), []); assert.deepEqual(I.arcJson("texto"), []); assert.deepEqual(I.arcJson([]), []);
+  const fundo = {}; let p = fundo; for (let i = 0; i < 200; i++) { p.x = {}; p = p.x; } p.savedURL = "https://fundo.com/";
+  assert.deepEqual(I.arcJson(fundo, AGORA), []);                                                                      // aninhamento absurdo: parado, sem estourar a pilha
+});
+test("importar: fusao nunca apaga nem altera o que ja existe, e importar duas vezes nao duplica", () => {
+  const ja = [{ url: "https://a.com/", titulo: "Meu titulo", t: 5 }, { url: "https://b.com/", titulo: "B", t: 1 }];
+  const r = I.fundeMarcadores(ja, [{ url: "https://a.com/", titulo: "outro", t: 99 }, { url: "https://novo1.com/", titulo: "n1", t: 10 }, { url: "https://novo2.com/", titulo: "n2", t: 20 }]);
+  assert.deepEqual(r.lista.map(x => x.url), ["https://a.com/", "https://b.com/", "https://novo2.com/", "https://novo1.com/"]);   // os seus primeiro, intactos; novos por data
+  assert.equal(r.lista[0].titulo, "Meu titulo"); assert.equal(r.adicionados, 2);
+  assert.equal(I.fundeMarcadores(r.lista, [{ url: "https://novo1.com/", titulo: "n1", t: 10 }]).adicionados, 0);                  // segunda vez: nada novo
+  const cheio = I.fundeMarcadores(ja, [{ url: "https://x.com/", titulo: "", t: 1 }, { url: "https://y.com/", titulo: "", t: 2 }], 3);
+  assert.equal(cheio.lista.length, 3); assert.deepEqual(cheio.lista.slice(0, 2).map(x => x.url), ["https://a.com/", "https://b.com/"]); assert.equal(cheio.descartadosPorLimite, 1);   // o limite corta o importado, nunca o seu
+  const mapa = new Map([["https://a.com/", { url: "https://a.com/", titulo: "", t: 100 }]]);
+  const h = I.fundeHistorico(mapa, [{ url: "https://a.com/", titulo: "A", t: 50 }, { url: "https://a.com/", titulo: "A2", t: 200 }, { url: "https://b.com/", titulo: "B", t: 7 }]);
+  assert.deepEqual(h, { adicionados: 1, atualizados: 1 }); assert.equal(mapa.get("https://a.com/").t, 200); assert.equal(mapa.get("https://a.com/").titulo, "A2");
+  assert.deepEqual(I.amostra([{ url: "https://www.exemplo.com/segredo?token=1", titulo: "Painel" }, { url: "https://b.com/x", titulo: "" }]), ["Painel (exemplo.com)", "b.com"]);   // a amostra nunca mostra a URL inteira
+});

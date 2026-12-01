@@ -75,12 +75,27 @@ function mostraAviso(quem, texto) {   // sempre com o nome do plugin na frente: 
   clearTimeout(avisoTimer); avisoTimer = setTimeout(() => { a.hidden = true; }, 7000);
 }
 nav.aoMensagemPlugin(m => mostraAviso(String(m.plugin).slice(0, 60), String(m.texto)));
-let revisaoId = null;
+let revisaoId = null, revisaoTipo = "plugin";
 const NIVEL_ROTULO = { baixo: "baixo", medio: "médio", alto: "ALTO", critico: "CRÍTICO" };
+function abreRevisaoImportar(res) {
+  if (!res.ok) { mostraAviso("Importar", res.erro); return; }
+  const r = res.revisao, corpo = $("#revisao-corpo"); revisaoId = r.id; revisaoTipo = "importar";
+  $("#revisao-titulo").textContent = `Importar de ${r.fonte.nome}`;
+  const opcao = (idc, rot, n, amostra) => el("div", { className: "rev-bloco" }, el("label", { className: "rev-opcao" }, el("input", { type: "checkbox", id: idc, checked: n > 0, disabled: n === 0 }), el("b", { textContent: ` ${rot}: ${n}` })),
+    ...amostra.map(x => el("div", { className: "rev-item", textContent: x })));
+  corpo.replaceChildren(
+    opcao("imp-marc", "Favoritos (viram marcadores, com a pasta de origem)", r.marcadores.n, r.marcadores.amostra),
+    opcao("imp-hist", "Histórico (as páginas mais recentes)", r.historico.n, r.historico.amostra),
+    r.avisos.length ? el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: "Avisos" }), ...r.avisos.map(x => el("div", { className: "rev-item", textContent: x }))) : null,
+    el("p", { className: "rev-nota", textContent: "Foi lida só uma CÓPIA: nada foi alterado no outro navegador. Nada será apagado aqui: o que você já tem fica como está e só entra o que é novo. Senhas não são importadas. Os dados ficam só neste computador." }));
+  $("#revisao-sim").textContent = "Importar"; $("#revisao-sim").disabled = r.marcadores.n + r.historico.n === 0;
+  $("#revisao").hidden = false; nav.paleta(true);
+  $("#revisao-nao").focus();
+}
 function abreRevisao(res) {
   if (!res.ok) { mostraAviso("Plugin", res.erro); return; }
   const r = res.revisao, m = r.manifesto, corpo = $("#revisao-corpo");
-  revisaoId = r.id;
+  revisaoId = r.id; revisaoTipo = "plugin";
   $("#revisao-titulo").textContent = r.tipo === "atualizacao" ? `Atualizar «${m.nome}» ${r.diff?.versao.de} → ${m.versao}` : r.tipo === "igual" ? `«${m.nome}» já está instalado e idêntico` : `Instalar «${m.nome}» ${m.versao}`;
   const linha = (rot, v, mono) => el("div", { className: "rev-linha" }, el("span", { className: "rev-rot", textContent: rot }), el("span", { className: mono ? "rev-mono" : "", textContent: v }));
   const lista = (titulo, itens, classe) => itens.length ? el("div", { className: "rev-bloco " + (classe || "") }, el("b", { textContent: titulo }), ...itens.map(x => el("div", { className: "rev-item", textContent: x }))) : null;
@@ -101,7 +116,17 @@ function abreRevisao(res) {
   $("#revisao-nao").focus();
 }
 function fechaRevisao(aceitar) {
-  const id = revisaoId; revisaoId = null; $("#revisao").hidden = true; nav.paleta(false);
+  const id = revisaoId, tipo = revisaoTipo, escolha = { marcadores: $("#imp-marc")?.checked === true, historico: $("#imp-hist")?.checked === true };
+  revisaoId = null; $("#revisao").hidden = true; nav.paleta(false);
+  if (tipo === "importar") {
+    if (!aceitar) { nav.importarDescartar(id); return; }
+    nav.importarAplicar(id, escolha).then(x => {
+      if (!x.ok) { mostraAviso("Importar", x.erro); return; }
+      const m = x.resultado.marcadores, h = x.resultado.historico;
+      mostraAviso("Importar", [m ? `${m.adicionados} marcadores novos` : null, h ? `${h.adicionados} páginas novas no histórico` : null].filter(Boolean).join(", ") || "nada foi escolhido");
+    });
+    return;
+  }
   nav.decidirPlugin(id, aceitar).then(x => { if (!x.ok) mostraAviso("Plugin", x.erro); else if (aceitar) mostraAviso("Plugin", "instalado"); });
 }
 $("#revisao-sim").onclick = () => fechaRevisao(true);
@@ -154,15 +179,15 @@ function aplicaConfig({ ajustes, css, erros }) {
 function medeArea() { const r = $("#conteudo").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
 
 // ---------------------------------------------------------------- barra de comandos
-let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], listaPlugins = [];   // sugestoes = historico que casa com o que foi digitado
+let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], listaPlugins = [], fontesImportar = [];   // sugestoes = historico que casa com o que foi digitado
 let pedido = 0;
-function buscaSugestoes() { nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
+function buscaSugestoes() { if (modo === "importar") nav.importarFontes().then(r => { fontesImportar = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
 function abrePaleta(m, prefixo = "") {
   modo = m;
   const a = E.abas.find(x => x.id === E.ativa);
   $("#paleta").hidden = false;
   nav.paleta(true);   // esconde a pagina (a view nativa cobriria esta tela)
-  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : m === "plugin-instalar" ? "Cole o endereço https do git ou o caminho da pasta do plugin" : m === "plugins" ? "Filtrar plugins" : "Pesquise, digite um endereço ou um comando";
+  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : m === "plugin-instalar" ? "Cole o endereço https do git ou o caminho da pasta do plugin" : m === "importar" ? "Escolha de onde importar" : m === "importar-arquivo" ? "Caminho completo do arquivo do Arc (.md ou .json)" : m === "plugins" ? "Filtrar plugins" : "Pesquise, digite um endereço ou um comando";
   $("#paleta-q").value = prefixo || (m === "atual" && a && a.url !== "about:blank" ? a.url : "");
   sel = 0; sugestoes = []; desenhaLista(); buscaSugestoes();
   $("#paleta-q").focus(); $("#paleta-q").select();
@@ -172,6 +197,16 @@ function calculaItens() {
   const q = $("#paleta-q").value.trim(), ql = q.toLowerCase(), r = [];
   const ativaAba = E.abas.find(x => x.id === E.ativa);
   const espNome = (E.espacos.find(x => x.id === E.espaco) || {}).nome;
+  if (modo === "importar") {   // lista so o que EXISTE (nada foi lido ainda); ler uma fonte so acontece ao escolhê-la, e mesmo assim nada e importado antes do seu OK
+    for (const f of fontesImportar.filter(x => !q || x.nome.toLowerCase().includes(ql))) r.push({ rot: `Ler favoritos e histórico de ${f.nome}`, dica: "só lê uma cópia", f: () => nav.importarLer(f.id).then(abreRevisaoImportar) });
+    if (!q || "arc".includes(ql)) r.push({ rot: "Importar do Arc, escolhendo o arquivo…", dica: "Arc Data Export.md ou StorableSidebar.json", f: () => abrePaleta("importar-arquivo") });
+    if (!fontesImportar.length) r.push({ rot: "Nenhum navegador encontrado nos lugares de sempre", dica: "", info: true, f: () => {} });
+    return r;
+  }
+  if (modo === "importar-arquivo") {
+    if (q) r.push({ rot: `Ler «${q}»`, dica: "Enter · nada é importado ainda", f: () => nav.importarLer({ arquivo: q }).then(abreRevisaoImportar) });
+    return r;
+  }
   if (modo === "plugin-instalar") {   // a revisao (permissoes, commit, arquivos) vem ANTES de qualquer instalacao
     if (q) r.push({ rot: `Revisar o plugin «${q}»`, dica: "Enter · nada é instalado ainda", f: () => nav.instalarPlugin(q).then(abreRevisao) });
     return r;
@@ -199,11 +234,12 @@ function calculaItens() {
   const abas = E.abas.filter(a => a.id !== E.ativa && (!q || `${a.titulo} ${a.url}`.toLowerCase().includes(ql)));
   for (const a of abas.slice(0, 6)) r.push({ rot: a.titulo || a.url, dica: (E.espacos.find(x => x.id === a.espaco)?.nome === espNome ? "" : (E.espacos.find(x => x.id === a.espaco) || {}).nome) || "aba", ab: a, f: () => nav.ativarAba(a.id) });
   const abertas = new Set(E.abas.map(a => a.url));
-  for (const m of favs.filter(m => !abertas.has(m.url)).slice(0, 4)) r.push({ rot: m.titulo || m.url, dica: "marcador · " + dominio(m.url), fav: true, f: () => nav.abrir(m.url, modo) });
+  for (const m of favs.filter(m => !abertas.has(m.url)).slice(0, 4)) r.push({ rot: m.titulo || m.url, dica: "marcador · " + (m.pasta || dominio(m.url)), fav: true, f: () => nav.abrir(m.url, modo) });
   const nosFavs = new Set(favs.map(m => m.url));
   for (const h of sugestoes.filter(h => !abertas.has(h.url) && !nosFavs.has(h.url)).slice(0, 5)) r.push({ rot: h.titulo || h.url, dica: dominio(h.url), hist: true, f: () => nav.abrir(h.url, modo) });
   for (const c of cmdsPlugin.filter(c => !q || c.titulo.toLowerCase().includes(ql))) r.push({ rot: c.titulo, dica: `plugin · ${c.pluginNome}`, plug: true, f: () => nav.executarComando(c.plugin, c.id).then(x => { if (!x.ok) mostraAviso(c.pluginNome, x.erro); }) });
   const acoes = [
+    { rot: "Importar de outro navegador…", f: () => abrePaleta("importar") },
     { rot: "Instalar plugin…", f: () => abrePaleta("plugin-instalar") },
     { rot: "Gerenciar plugins…", f: () => abrePaleta("plugins") },
     { rot: "Nova aba", f: () => nav.novaAba() },

@@ -13,6 +13,8 @@ const { API_INTERFACE, comPadroes, atalhosFaltando, escolheInterface, requisicao
 const { buscaHistorico, apara } = require("./historico.js");
 const { nomeSeguro, unico } = require("./downloads.js");
 const { limpaMarcadores, alterna, VERSAO: MARC_VERSAO } = require("./marcadores.js");
+const criaImportador = require("./importhost.js");
+const { fundeMarcadores, fundeHistorico } = require("./importar.js");
 const { VERSAO: PERM_VERSAO, PEDE, LIBERADAS, origemDe, textoPedido, decisao, limpaPermissoes } = require("./permissoes.js");
 
 const TESTE = process.argv.includes("--teste"), MEDIR = process.argv.includes("--medir"), CHECK = process.argv.includes("--check"), CLONAR = process.argv.includes("--clonar-interface");
@@ -27,7 +29,7 @@ const MAC = process.platform === "darwin";
 const CORES = ["#7c7cf5", "#f5a623", "#34c759", "#ff5c8a", "#4cc9f0", "#b07cf5"];
 let win, abas = [], ativa = null, proxId = 1, area = { x: 0, y: 80, width: 800, height: 600 };
 let cfg = { ajustes: null, teclas: null, css: "" };
-let plugins = null;   // criado quando a janela abre (pluginhost.js)
+let plugins = null, importador = null;   // criados quando a janela abre
 let espacos = [], espaco = null, paleta = false;   // paleta = barra de comandos aberta (a pagina some, porque a view nativa cobriria a interface)
 
 // ---------------------------------------------------------------- pasta de config: semeada com o padrao, e guia do agente reescrito a cada inicio
@@ -243,9 +245,15 @@ function carregaMarcadores() { try { marcadores = limpaMarcadores(JSON.parse(fs.
 function alternaMarcador() {   // sempre a pagina da aba ativa: a interface nao escolhe qual
   const a = abaAtiva(); if (!a) return;
   const r = alterna(marcadores, { url: a.url, titulo: a.titulo }, Date.now());
-  marcadores = r.lista; marcados = new Set(marcadores.map(m => m.url));
-  try { fs.writeFileSync(ARQ_MARC() + ".tmp", JSON.stringify({ versao: MARC_VERSAO, itens: marcadores }, null, 2)); fs.renameSync(ARQ_MARC() + ".tmp", ARQ_MARC()); } catch (e) { console.error("nao salvou marcadores:", e.message); }   // grava e troca: nunca deixa arquivo pela metade
+  marcadores = r.lista; salvaMarcadores();
   estado();
+}
+function salvaMarcadores() {
+  marcados = new Set(marcadores.map(m => m.url));
+  try { fs.writeFileSync(ARQ_MARC() + ".tmp", JSON.stringify({ versao: MARC_VERSAO, itens: marcadores }, null, 2)); fs.renameSync(ARQ_MARC() + ".tmp", ARQ_MARC()); } catch (e) { console.error("nao salvou marcadores:", e.message); }   // grava e troca: nunca deixa arquivo pela metade
+}
+function salvaHistorico() {   // reescreve o log inteiro (apos uma importacao), do mesmo jeito: arquivo temporario e renomear
+  try { fs.writeFileSync(ARQ_HIST() + ".tmp", [...hist.values()].map(e => JSON.stringify(e)).join("\n") + (hist.size ? "\n" : "")); fs.renameSync(ARQ_HIST() + ".tmp", ARQ_HIST()); } catch (e) { console.error("nao salvou historico:", e.message); }
 }
 
 let salvando;
@@ -263,7 +271,7 @@ const HANDLERS = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
   "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
   "dividir-tela": () => abrePaleta("dividir"), "sair-divisao": () => saiDivisao(),
-  "marcar-pagina": () => alternaMarcador(), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
+  "marcar-pagina": () => alternaMarcador(), "importar-dados": () => abrePaleta("importar"), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
   "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
   "recarregar": () => ativaWC()?.reload(), "voltar": () => ativaWC()?.navigationHistory.goBack(), "avancar": () => ativaWC()?.navigationHistory.goForward(),
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
@@ -434,7 +442,25 @@ ipcMain.on("busca-pagina-fim", () => ativaWC()?.stopFindInPage("clearSelection")
 ipcMain.on("permissao-responder", (_e, id, permitir, lembrar) => { if (pedidoAtual?.id === id) respondePedido(permitir === true, lembrar === true); });
 ipcMain.handle("permissoes-site", () => { const o = origemDe(abaAtiva()?.url || ""); return { host: o ? new URL(o).host : "", n: o ? Object.keys(sitesPerm[o] || {}).length : 0 }; });
 ipcMain.on("permissao-revogar", () => { const o = origemDe(abaAtiva()?.url || ""); if (o && sitesPerm[o]) { delete sitesPerm[o]; salvaPermissoes(); } });   // sempre o site da aba ativa: a interface nao escolhe qual
-ipcMain.handle("marcadores", (_e, q) => buscaHistorico(marcadores, String(q || "").slice(0, 200), 6));
+ipcMain.handle("marcadores", (_e, q) => {   // a pasta tambem entra na busca ("trabalho" acha o que esta na pasta Trabalho)
+  const achados = buscaHistorico(marcadores.map(m => ({ url: m.url, titulo: `${m.titulo} ${m.pasta || ""}`, t: m.t })), String(q || "").slice(0, 200), 6);
+  const porUrl = new Map(marcadores.map(m => [m.url, m]));
+  return achados.map(a => ({ url: a.url, titulo: porUrl.get(a.url)?.titulo || "", pasta: porUrl.get(a.url)?.pasta || "" }));
+});
+// Importar de outro navegador: ler (uma COPIA) e mostrar primeiro; so aplica depois do "sim" da pessoa.
+ipcMain.handle("importar-fontes", () => importador.fontes());
+ipcMain.handle("importar-ler", async (_e, alvo) => { try { return { ok: true, revisao: importador.ler(typeof alvo === "object" && alvo ? { id: alvo.id, arquivo: alvo.arquivo } : { id: alvo }) }; } catch (e) { return { ok: false, erro: e.message }; } });
+ipcMain.on("importar-descartar", (_e, id) => importador.descarta(Number(id)));
+ipcMain.handle("importar-aplicar", (_e, id, escolha) => {
+  const p = importador.consome(Number(id)); if (!p) return { ok: false, erro: "a revisão expirou: leia de novo" };
+  const resultado = {};
+  if (escolha?.marcadores === true && p.marcadores.length) { const r = fundeMarcadores(marcadores, p.marcadores); marcadores = r.lista; salvaMarcadores(); estado(); resultado.marcadores = { adicionados: r.adicionados, descartadosPorLimite: r.descartadosPorLimite }; }
+  if (escolha?.historico === true && p.historico.length) {
+    const tinha = new Set(hist.keys()), r = fundeHistorico(hist, p.historico); apara(hist); salvaHistorico();
+    resultado.historico = { adicionados: [...hist.keys()].filter(u => !tinha.has(u)).length, atualizados: r.atualizados };   // conta so o que SOBROU depois do teto de 5000 (as paginas mais recentes)
+  }
+  return { ok: true, resultado };
+});
 ipcMain.on("marcador-alternar", () => alternaMarcador());
 ipcMain.on("paleta", (_e, aberta) => { paleta = !!aberta; sincroniza(); });
 ipcMain.on("dividir", (_e, id) => dividir(id));
@@ -478,8 +504,21 @@ function textoRevisao(r) {
     ...(r.diff ? [`Mudanças: +${r.diff.adicionados.length} arquivos, ~${r.diff.alterados.length} alterados, -${r.diff.removidos.length} removidos; permissões novas: ${r.diff.permissoesNovas.join(", ") || "nenhuma"}`] : []),
     ...(r.avisos.length ? ["Avisos: " + r.avisos.join("; ")] : []), "Nada foi instalado. Quem instala é a pessoa, pela barra de comandos (\"Instalar plugin…\"), depois de revisar."].filter(Boolean).join("\n");
 }
-const iRevisar = process.argv.indexOf("--revisar-plugin");
-if (iRevisar >= 0) {   // `navegador --revisar-plugin <pasta ou https do git>`: so mostra, nunca instala
+const iImportar = process.argv.indexOf("--importar"), iRevisar = process.argv.indexOf("--revisar-plugin");
+if (iImportar >= 0) {   // `navegador --importar [chrome|firefox|edge|brave|<arquivo do Arc>]`: so MOSTRA o que acharia; nunca importa
+  app.whenReady().then(() => {
+    try {
+      const imp = criaImportador({ TESTE }), arg = process.argv[iImportar + 1], lista = (!arg || arg.startsWith("--") || !path.isAbsolute(arg)) ? imp.fontes() : [];   // com um arquivo, nem lista as fontes
+      if (!arg || arg.startsWith("--")) { console.log(lista.length ? "Fontes encontradas (nada foi lido):\n" + lista.map(f => `  - ${f.nome}`).join("\n") : "Nenhum navegador encontrado nos lugares de sempre."); return app.exit(0); }
+      const alvo = path.isAbsolute(arg) ? { arquivo: arg } : { id: lista.find(f => f.nome.toLowerCase().includes(arg.toLowerCase()))?.id };
+      if (!alvo.arquivo && !alvo.id) throw new Error(`não achei "${arg}" entre as fontes (rode sem argumento para ver a lista)`);
+      const r = imp.ler(alvo);
+      console.log([`Fonte: ${r.fonte.nome}`, `Favoritos: ${r.marcadores.n}${r.marcadores.amostra.length ? "  ex.: " + r.marcadores.amostra.join("; ") : ""}`, `Histórico: ${r.historico.n}${r.historico.amostra.length ? "  ex.: " + r.historico.amostra.join("; ") : ""}`,
+        ...(r.avisos.length ? ["Avisos: " + r.avisos.join("; ")] : []), "Só uma cópia foi lida e NADA foi importado. Quem importa é a pessoa, pela barra de comandos (\"Importar de outro navegador…\")."].join("\n"));
+      app.exit(0);
+    } catch (e) { console.log("Falhou: " + e.message); app.exit(1); }
+  });
+} else if (iRevisar >= 0) {   // `navegador --revisar-plugin <pasta ou https do git>`: so mostra, nunca instala
   app.whenReady().then(async () => {
     try {
       const pl = criaPlugins({ CONFIG, TESTE, resolveUrl: () => null, acoes: {}, avisa() {}, mudou() {} });
@@ -509,6 +548,7 @@ if (iRevisar >= 0) {   // `navegador --revisar-plugin <pasta ou https do git>`: 
     acoes: { abaAtiva: () => { const a = abaAtiva(); return a ? { titulo: a.titulo, url: a.url } : null; }, abrir: u => novaAba(u), navegar: u => ativaWC()?.loadURL(u) },
     avisa: (plugin, texto) => win?.webContents.send("plugin-mensagem", { plugin, texto }), mudou: () => carregaConfig() });
   plugins.carregaTodos();
+  importador = criaImportador({ TESTE });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
     // macOS: sem barra de titulo, com os tres botoes sobre a barra lateral. Windows/Linux: barra nativa (a personalizada ainda nao foi testada la).
     ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } }
@@ -629,11 +669,12 @@ async function autoteste() {
     srv3.close(); fechaAba(abaPerm.id); await espera(300);
 
     // ---- barra de titulo propria (Windows/Linux): aqui so o LAYOUT e conferido, simulando a classe; os botoes reais do sistema nao existem no macOS
-    const yAntes = abaAtiva().view.getBounds().y;
+    const yEstavel = async () => { let anterior = -1, iguais = 0; for (let n = 0; n < 40 && iguais < 3; n++) { const y = abaAtiva().view.getBounds().y; iguais = y === anterior ? iguais + 1 : 0; anterior = y; await espera(100); } return anterior; };   // espera a medida parar de mudar
+    const yAntes = await yEstavel();
     await js("document.body.classList.add('titulo-proprio')");
-    const y1 = await ate(() => abaAtiva().view.getBounds().y >= yAntes + 36, 4000);
+    const y1 = await ate(() => abaAtiva().view.getBounds().y >= yAntes + 36, 8000);
     await js("document.body.classList.remove('titulo-proprio')");
-    ok("barra de titulo propria: a pagina desce 36px e volta (layout; botoes reais so em Windows/Linux)", y1 && await ate(() => abaAtiva().view.getBounds().y === yAntes, 4000), `${yAntes} -> +36`);
+    ok("barra de titulo propria: a pagina desce 36px e volta (layout; botoes reais so em Windows/Linux)", y1 && await ate(() => abaAtiva().view.getBounds().y === yAntes, 8000), `${yAntes} -> +36`);
 
     // ---- tema claro: a interface E os sites passam a ver prefers-color-scheme: light
     fs.writeFileSync(aj, ajOrig.replace('"tema": "escuro"', '"tema": "claro"'));
@@ -865,6 +906,96 @@ async function autoteste() {
     const rev = cp.spawnSync(process.execPath, [__dirname, "--revisar-plugin", path.join(exe, "tema-grafite")], { env: { ...process.env, NAVEGADOR_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
     const revRuim = cp.spawnSync(process.execPath, [__dirname, "--revisar-plugin", "ssh://x/y"], { env: { ...process.env, NAVEGADOR_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
     ok("--revisar-plugin: mostra permissoes e nivel, nao instala, e recusa origem insegura com codigo 1", rev.status === 0 && /Tema Grafite/.test(rev.stdout) && /\[ALTO\]/.test(rev.stdout) && /Nada foi instalado/.test(rev.stdout) && !plugins.lock.plugins["tema-grafite"] && revRuim.status === 1, `${rev.status}/${revRuim.status}`);
+
+    // ================= IMPORTAR DE OUTROS NAVEGADORES (fase 4): perfis SINTETICOS que imitam o formato real. Nunca le o seu perfil de verdade.
+    const { DatabaseSync } = require("node:sqlite"), crypto = require("node:crypto");
+    const quarentenasImp = () => fs.readdirSync(os.tmpdir()).filter(n => n.startsWith("navegador-import-")).length, qi0 = quarentenasImp();
+    const foto = dir => { const l = []; const anda = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) anda(p); else l.push(`${path.relative(dir, p)}:${crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")}:${fs.statSync(p).mtimeMs}`); } }; anda(dir); return l.sort().join("|"); };
+    const dia = n => (Date.UTC(2024, 0, n) + 11644473600000) * 1000;   // microssegundos desde 1601 (formato do Chrome)
+    const raizImp = fs.mkdtempSync(path.join(os.tmpdir(), "navegador-timp-"));
+
+    // ---- Chrome falso: Bookmarks (JSON) + History (SQLite, com uma linha que so existe no -wal)
+    const chromeDir = path.join(raizImp, "Chrome", "Default"); fs.mkdirSync(chromeDir, { recursive: true });
+    fs.writeFileSync(path.join(chromeDir, "Bookmarks"), JSON.stringify({ roots: {
+      bookmark_bar: { type: "folder", name: "Barra", children: [ { type: "url", name: "A", url: "https://a.com/", date_added: String(dia(1)) },
+        { type: "folder", name: "Trabalho", children: [ { type: "url", name: "B", url: "https://b.com/painel?token=SEGREDO123", date_added: String(dia(2)) }, { type: "url", name: "XSS", url: "javascript:alert(1)" }, { type: "url", name: "Arq", url: "file:///etc/passwd" } ] },
+        { type: "url", name: "Ja tenho", url: "https://ja-tenho.com/", date_added: String(dia(3)) } ] },
+      other: { type: "folder", name: "Outros", children: [{ type: "url", name: "D", url: "https://d.com/" }, { type: "url", name: "Interno", url: "chrome://settings" }] }, synced: { type: "folder", name: "Cel", children: [] } } }));
+    const fonteBd = path.join(raizImp, "src.db"), bd = new DatabaseSync(fonteBd);
+    bd.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; create table urls(id INTEGER PRIMARY KEY AUTOINCREMENT, url LONGVARCHAR, title LONGVARCHAR, visit_count INTEGER DEFAULT 0 NOT NULL, typed_count INTEGER DEFAULT 0 NOT NULL, last_visit_time INTEGER NOT NULL, hidden INTEGER DEFAULT 0 NOT NULL);");
+    const ins = bd.prepare("insert into urls(url, title, last_visit_time, hidden) values (?, ?, ?, ?)");
+    bd.exec("BEGIN"); for (let i = 1; i <= 12000; i++) ins.run(`https://site${i}.com/pagina`, `Site ${i}`, dia(1) + i * 60_000_000, 0);
+    ins.run("javascript:alert(1)", "x", dia(30), 0); ins.run("file:///etc/passwd", "x", dia(30), 0); ins.run("https://oculta.com/", "oculta", dia(30), 1); ins.run("https://titulo-gigante.com/", "T".repeat(500), dia(30), 0); bd.exec("COMMIT");
+    bd.exec("PRAGMA wal_checkpoint(TRUNCATE)"); ins.run("https://so-no-wal.com/", "Só no WAL", dia(40), 0);   // esta linha fica SO no -wal
+    fs.copyFileSync(fonteBd, path.join(chromeDir, "History")); fs.copyFileSync(fonteBd + "-wal", path.join(chromeDir, "History-wal")); bd.close();
+
+    // ---- Firefox falso
+    const ffDir = path.join(raizImp, "Firefox", "Profiles", "abc123.default-release"); fs.mkdirSync(ffDir, { recursive: true });
+    const ff = new DatabaseSync(path.join(ffDir, "places.sqlite"));
+    ff.exec(`create table moz_places(id INTEGER PRIMARY KEY, url TEXT, title TEXT, hidden INTEGER DEFAULT 0, last_visit_date INTEGER);
+      create table moz_bookmarks(id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, title TEXT, dateAdded INTEGER, guid TEXT);`);
+    const tf = Date.UTC(2024, 5, 1) * 1000, lugar = ff.prepare("insert into moz_places values (?,?,?,0,?)"), marc = ff.prepare("insert into moz_bookmarks values (?,?,?,?,?,?,?)");
+    [[1, "https://doc.com/", "Doc", tf], [2, "https://ff-barra.com/", "Barra FF", tf], [3, "https://historia.com/", "So historia", tf + 1000], [4, "javascript:1", "mau", tf]].forEach(l => lugar.run(...l));
+    [[1, 2, null, 0, "", tf, "root________"], [2, 2, null, 1, "menu", tf, "menu________"], [3, 2, null, 1, "toolbar", tf, "toolbar_____"], [4, 2, null, 1, "", tf, "tags________"], [5, 2, null, 1, "unfiled", tf, "unfiled_____"],
+      [10, 2, null, 3, "Trabalho", tf, "pasta_______"], [11, 1, 1, 10, "Doc", tf, "a"], [12, 1, 2, 3, "Barra FF", tf, "b"], [20, 2, null, 4, "minha-tag", tf, "t"], [21, 1, 1, 20, "Repetido pela etiqueta", tf, "c"], [22, 1, 4, 3, "Mau", tf, "d"]].forEach(l => marc.run(...l));
+    ff.close();
+
+    // ---- um perfil so com banco corrompido, e outro com Bookmarks bom + banco corrompido
+    const ruimDir = path.join(raizImp, "Brave", "Default"); fs.mkdirSync(ruimDir, { recursive: true }); fs.writeFileSync(path.join(ruimDir, "History"), "isto nao e um banco sqlite ".repeat(100));
+    const mistoDir = path.join(raizImp, "Edge", "Default"); fs.mkdirSync(mistoDir, { recursive: true }); fs.copyFileSync(path.join(chromeDir, "Bookmarks"), path.join(mistoDir, "Bookmarks")); fs.writeFileSync(path.join(mistoDir, "History"), "lixo ".repeat(500));
+    ok("importar (hermetico): em modo de teste NAO ha descoberta de perfis reais (so os falsos injetados)", importador.fontes().length === 0);
+    process.env.NAVEGADOR_PERFIS = JSON.stringify([{ nome: "Chrome (Default)", tipo: "chromium", dir: chromeDir }, { nome: "Firefox (default-release)", tipo: "firefox", dir: ffDir }, { nome: "Brave (Default)", tipo: "chromium", dir: ruimDir }, { nome: "Edge (Default)", tipo: "chromium", dir: mistoDir }]);
+    const idDe = async nome => (await js("nav.importarFontes()")).find(f => f.nome.startsWith(nome))?.id;
+    ok("importar: lista SO os perfis falsos, sem ler nada", (await js("nav.importarFontes()")).map(f => f.nome).join("|") === "Chrome (Default)|Firefox (default-release)|Brave (Default)|Edge (Default)" && !fs.readdirSync(raizImp).some(n => n.endsWith("-wal")));
+
+    // ---- ler o Chrome: copia, filtra, limita, NAO toca na origem
+    const origemAntes = foto(raizImp), ids = { chrome: await idDe("Chrome"), ff: await idDe("Firefox"), brave: await idDe("Brave"), edge: await idDe("Edge") };
+    const rCh = importador.ler({ id: ids.chrome });
+    ok("importar Chrome: favoritos validos (sem javascript:, file:, chrome://), historico limitado a 5000 e a linha que so existia no -wal", rCh.marcadores.n === 4 && rCh.historico.n === 5000 && importador.consome(rCh.id).historico.some(h => h.url === "https://so-no-wal.com/"), `${rCh.marcadores.n} favoritos / ${rCh.historico.n} historico`);
+    const rCh2 = importador.ler({ id: ids.chrome }); const dadosCh = importador.consome(rCh2.id);
+    ok("importar Chrome: titulo gigante e cortado, linha oculta e URL perigosa nao entram, a amostra nao mostra a URL inteira", dadosCh.historico.every(h => h.titulo.length <= 200 && !/^(javascript|file):/.test(h.url) && h.url !== "https://oculta.com/") && !JSON.stringify(rCh2.marcadores.amostra).includes("SEGREDO123") && dadosCh.marcadores.find(m => m.url.includes("b.com")).pasta === "Barra de favoritos / Trabalho");
+    ok("importar: a origem fica BYTE A BYTE igual (nenhum -shm novo, nenhuma data mudada) e nenhuma copia temporaria sobra", foto(raizImp) === origemAntes && quarentenasImp() === qi0);
+
+    // ---- Firefox
+    const rFf = importador.ler({ id: ids.ff }); const dadosFf = importador.consome(rFf.id);
+    ok("importar Firefox: pastas com o caminho certo, etiqueta nao repete e javascript: fica de fora", rFf.marcadores.n === 2 && dadosFf.marcadores.find(m => m.url === "https://doc.com/").pasta === "Barra de favoritos / Trabalho" && rFf.historico.n === 3 - 0 && !dadosFf.historico.some(h => h.url.startsWith("javascript")) && foto(raizImp) === origemAntes);
+
+    // ---- banco corrompido: nao derruba, e diz o que aconteceu
+    const mRuim = await rejeita(async () => importador.ler({ id: ids.brave }));
+    const rEdge = importador.ler({ id: ids.edge }); importador.descarta(rEdge.id);
+    ok("importar: so um banco corrompido recusa com motivo; favoritos bons + banco ruim importa os favoritos e avisa", /não entendi o banco|histórico/.test(mRuim || "") && rEdge.marcadores.n === 4 && rEdge.historico.n === 0 && rEdge.avisos.some(a => /histórico/.test(a)));
+
+    // ---- o fluxo REAL pela interface: barra de comandos > importar > revisar > desmarcar historico > Importar
+    marcadores = [{ url: "https://ja-tenho.com/", titulo: "MEU titulo", t: 1 }]; salvaMarcadores();   // voce ja tinha este (o Chrome tem outro titulo para a mesma URL)
+    const histAntes = hist.size;
+    HANDLERS["importar-dados"](); await espera(600);
+    await js(`(() => { const q = document.querySelector('#paleta-q'); q.value = 'Chrome'; q.dispatchEvent(new Event('input')); })()`); await espera(400);
+    await js("document.querySelector('#paleta-q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
+    ok("importar (tela): a revisao mostra de onde, quantos favoritos e historico, e que so uma copia foi lida", await ate(async () => await js("!document.querySelector('#revisao').hidden"), 8000) && (await js("document.querySelector('#revisao-titulo').textContent")).includes("Importar de Chrome") && (await js("document.querySelector('#revisao-corpo').textContent")).includes("Favoritos") && (await js("document.querySelector('#revisao-corpo').textContent")).includes("5000") && (await js("document.querySelector('#revisao-corpo').textContent")).includes("CÓPIA"));
+    await js("document.querySelector('#imp-hist').click()");   // a pessoa desmarca o historico
+    await js("document.querySelector('#revisao-sim').click()");
+    ok("importar (tela): so os favoritos entram, o historico nao (foi desmarcado), e o que voce tinha nao muda", await ate(() => marcadores.length === 4, 6000) && hist.size === histAntes && marcadores[0].titulo === "MEU titulo" && marcadores[0].url === "https://ja-tenho.com/" && marcadores.some(m => m.url.includes("b.com") && m.pasta === "Barra de favoritos / Trabalho")
+      && JSON.parse(fs.readFileSync(ARQ_MARC(), "utf8")).itens.length === 4);
+    ok("importar: a pasta entra na busca da barra de comandos", (await js("nav.marcadores('trabalho')")).some(m => m.url.includes("b.com") && m.pasta.includes("Trabalho")));
+    // de novo, agora COM historico, duas vezes: a segunda nao acrescenta nada
+    const importaTudo = async () => { const r = importador.ler({ id: ids.chrome }); return await js(`nav.importarAplicar(${r.id}, { marcadores: true, historico: true })`); };
+    const imp1 = await importaTudo(), tamanho1 = hist.size, imp2 = await importaTudo();
+    ok("importar: com historico entra (5000), e importar DE NOVO nao duplica nada", imp1.ok && imp1.resultado.historico?.adicionados >= 4900 && imp1.resultado.historico.adicionados <= 5000 && hist.size === tamanho1 && imp2.resultado.historico?.adicionados === 0 && imp2.resultado.marcadores?.adicionados === 0 && marcadores.length === 4, JSON.stringify([imp1.ok, imp1.resultado, imp2.resultado, hist.size, tamanho1, marcadores.length]));
+    const lerArq = JSON.parse(fs.readFileSync(ARQ_HIST(), "utf8").trim().split("\n")[0]);
+    ok("importar: o historico gravado em disco e valido e tem a data do outro navegador", fs.readFileSync(ARQ_HIST(), "utf8").trim().split("\n").length === hist.size && Number.isFinite(lerArq.t) && lerArq.url.startsWith("https://"));
+
+    // ---- Arc (tolerante) e a linha de comando, que NUNCA importa
+    const arqMd = path.join(raizImp, "Arc Data Export.md"); fs.writeFileSync(arqMd, "# Trabalho\n## Favoritos\n- [Docs](https://docs.arc.com/a)\n- [Mau](javascript:1)\n## Fixadas\n  - [Repo](https://git.arc.com/x)\n# Pessoal\n- https://solto.arc.com/p\n");
+    const arqJs = path.join(raizImp, "StorableSidebar.json"); fs.writeFileSync(arqJs, JSON.stringify({ sidebar: { containers: [{}, { items: ["i1", { data: { tab: { savedURL: "https://json.arc.com/1", savedTitle: "Um" } } }, "i2", { data: { tab: { savedURL: "file:///x", savedTitle: "mau" } } }] }] } }));
+    const rMd = importador.ler({ arquivo: arqMd }), rJs = importador.ler({ arquivo: arqJs }); const dMd = importador.consome(rMd.id); importador.descarta(rJs.id);
+    ok("importar Arc: acha os links do .md e do .json sem depender da estrutura, e avisa que o formato nao foi verificado", rMd.marcadores.n === 3 && dMd.marcadores.map(m => m.pasta).join() === "Favoritos,Fixadas,Pessoal" && rJs.marcadores.n === 1 && rMd.avisos.some(a => /não foi verificado/.test(a)));
+    const mArq = await rejeita(async () => importador.ler({ arquivo: "/etc/hosts" })), mRel = await rejeita(async () => importador.ler({ arquivo: "relativo.md" })), mId = await rejeita(async () => importador.ler({ id: "f999" }));
+    ok("importar: recusa arquivo de outro tipo, caminho relativo e fonte que nao foi descoberta", /\.md|\.json/.test(mArq || "") && /\.md|\.json/.test(mRel || "") && /desconhecida/.test(mId || ""));
+    const marcAntesCli = fs.readFileSync(ARQ_MARC(), "utf8"), histAntesCli = fs.readFileSync(ARQ_HIST(), "utf8");
+    const cli = cp.spawnSync(process.execPath, [__dirname, "--importar", arqMd], { env: { ...process.env, NAVEGADOR_HOME: CONFIG, NAVEGADOR_DADOS: app.getPath("userData") }, encoding: "utf8", timeout: 30000 });
+    const cliRuim = cp.spawnSync(process.execPath, [__dirname, "--importar", "/nao/existe.md"], { env: { ...process.env, NAVEGADOR_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    ok("--importar: mostra o que acharia, nao importa NADA (marcadores e historico intactos) e sai com 1 se falhar", cli.status === 0 && /Favoritos: 3/.test(cli.stdout) && /NADA foi importado/.test(cli.stdout) && fs.readFileSync(ARQ_MARC(), "utf8") === marcAntesCli && fs.readFileSync(ARQ_HIST(), "utf8") === histAntesCli && cliRuim.status === 1, `${cli.status}/${cliRuim.status}`);
+    delete process.env.NAVEGADOR_PERFIS; fs.rmSync(raizImp, { recursive: true, force: true });
 
     // capturePage falha de vez em quando com a janela coberta ("UnknownVizError"): tenta de novo; o print da janela inteira e opcional
     const captura = async wc => { for (let n = 0; n < 5; n++) { try { return await wc.capturePage(); } catch { await espera(500); } } return null; };

@@ -1,6 +1,10 @@
 // Interface do navegador. Fala com o processo principal so por `window.nav` (preload.js). Sem innerHTML: so DOM.
 const $ = s => document.querySelector(s);
-const el = (tag, props = {}, ...filhos) => { const e = Object.assign(document.createElement(tag), props); e.append(...filhos.filter(Boolean)); return e; };
+const el = (tag, props = {}, ...filhos) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k.includes("-") ? e.setAttribute(k, v) : (e[k] = v);   // data-* e aria-* sao ATRIBUTOS; o resto, propriedades
+  e.append(...filhos.filter(Boolean)); return e;
+};
 const SVG = "http://www.w3.org/2000/svg";
 const ICONES = { voltar: "M15 5l-7 7 7 7", avancar: "M9 5l7 7-7 7", recarregar: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", mais: "M12 5v14M5 12h14", fechar: "M6 6l12 12M18 6L6 18",
   fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14", cima: "M6 15l6-6 6 6", baixo: "M6 9l6 6 6-6" };
@@ -14,8 +18,23 @@ function favicon(a) {   // icone do site; sem ele, uma bolinha com a inicial
 }
 const inicial = a => el("span", { className: "favicon", textContent: (dominio(a.url) || a.titulo || "?")[0].toUpperCase() });
 
+let arrastando = null, adiado = null;   // id da aba sendo arrastada; estado que chegou durante o arrasto (refazer o DOM cancelaria o arrasto)
+const limpaArrasto = () => { arrastando = null; document.body.classList.remove("arrastando"); document.querySelectorAll(".alvo-soltar").forEach(x => x.classList.remove("alvo-soltar")); if (adiado) { const e = adiado; adiado = null; desenha(e); } };
+function arrastavel(elem, a, fixa) {
+  elem.draggable = true;
+  elem.addEventListener("dragstart", ev => { arrastando = a.id; document.body.classList.add("arrastando"); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", String(a.id)); });
+  elem.addEventListener("dragend", limpaArrasto);
+  elem.addEventListener("dragover", ev => { if (arrastando === null || arrastando === a.id) return; ev.preventDefault(); ev.stopPropagation(); elem.classList.add("alvo-soltar"); });
+  elem.addEventListener("dragleave", () => elem.classList.remove("alvo-soltar"));
+  elem.addEventListener("drop", ev => { ev.preventDefault(); ev.stopPropagation(); const id = arrastando; limpaArrasto(); if (id !== null && id !== a.id) nav.moverAba(id, a.id, fixa); });   // soltar sobre uma aba: vai para antes dela, e no grupo dela
+}
+for (const [sel, fixa] of [["#favoritos", true], ["#abas", false]]) {   // soltar na area vazia: vai para o fim do grupo
+  $(sel).addEventListener("dragover", ev => { if (arrastando !== null) ev.preventDefault(); });
+  $(sel).addEventListener("drop", ev => { ev.preventDefault(); const id = arrastando; limpaArrasto(); if (id !== null) nav.moverAba(id, null, fixa); });
+}
 function desenha(e) {
   E = e;
+  if (arrastando !== null) { adiado = e; return; }
   if (abaDaBusca !== null && abaDaBusca !== e.ativa && !$("#busca-pagina").hidden) fechaBusca();
   abaDaBusca = e.ativa;
   const esp = e.espacos.find(x => x.id === e.espaco) || e.espacos[0];
@@ -30,15 +49,16 @@ function desenha(e) {
     $(id).title = ativaAba?.url || "";
   }
   // favoritos = abas fixas do espaco
-  $("#favoritos").replaceChildren(...doEspaco.filter(a => a.fixa).map(a => el("button", { className: "fav" + (a.id === e.ativa ? " ativa" : "") + (a.dormindo ? " dormindo" : ""), title: a.titulo || a.url,
-    onclick: () => nav.ativarAba(a.id), oncontextmenu: ev => { ev.preventDefault(); nav.fixar(a.id); } }, favicon(a), a.carregando && el("span", { className: "gira" }))));
+  const comArrasto = (elem, a, fixa) => { arrastavel(elem, a, fixa); return elem; };
+  $("#favoritos").replaceChildren(...doEspaco.filter(a => a.fixa).map(a => comArrasto(el("button", { "data-id": a.id, className: "fav" + (a.id === e.ativa ? " ativa" : "") + (a.dormindo ? " dormindo" : ""), title: a.titulo || a.url,
+    onclick: () => nav.ativarAba(a.id), oncontextmenu: ev => { ev.preventDefault(); nav.fixar(a.id); } }, favicon(a), a.carregando && el("span", { className: "gira" })), a, true)));
   // abas soltas do espaco
-  const linhas = doEspaco.filter(a => !a.fixa).map(a => el("div", { className: "aba" + (a.id === e.ativa ? " ativa" : "") + (e.divisao && e.divisao.includes(a.id) && a.id !== e.ativa ? " lado" : "") + (a.dormindo ? " dormindo" : ""), title: (a.dormindo ? "Dormindo (sem memória usada) · " : "") + a.url, onclick: () => nav.ativarAba(a.id) },
+  const linhas = doEspaco.filter(a => !a.fixa).map(a => comArrasto(el("div", { "data-id": a.id, className: "aba" + (a.id === e.ativa ? " ativa" : "") + (e.divisao && e.divisao.includes(a.id) && a.id !== e.ativa ? " lado" : "") + (a.dormindo ? " dormindo" : ""), title: (a.dormindo ? "Dormindo (sem memória usada) · " : "") + a.url, onclick: () => nav.ativarAba(a.id) },
     a.carregando ? el("span", { className: "gira" }) : favicon(a),
     el("span", { className: "titulo", textContent: a.titulo || a.url }),
     el("span", { className: "acoes" },
       el("button", { title: "Fixar aba", "aria-label": "Fixar aba", onclick: ev => { ev.stopPropagation(); nav.fixar(a.id); } }, icone("fixar")),
-      el("button", { title: "Fechar aba", "aria-label": "Fechar aba", onclick: ev => { ev.stopPropagation(); nav.fecharAba(a.id); } }, icone("fechar")))));
+      el("button", { title: "Fechar aba", "aria-label": "Fechar aba", onclick: ev => { ev.stopPropagation(); nav.fecharAba(a.id); } }, icone("fechar")))), a, false));
   $("#abas").replaceChildren(el("button", { className: "nova-aba-linha", onclick: () => abrePaleta("nova") }, icone("mais"), "Nova aba"), ...linhas);
   // rodape: espacos
   $("#rodape").replaceChildren(...e.espacos.map(x => el("button", { className: "espaco-ponto" + (x.id === e.espaco ? " ativo" : ""), title: x.nome, style: `--c:${x.cor}`, onclick: () => nav.ativarEspaco(x.id) }, el("span"))),

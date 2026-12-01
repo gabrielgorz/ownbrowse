@@ -290,6 +290,21 @@ function fechaAba(id) {
   } else estado();
 }
 function fixaAba(id) { const a = abas.find(x => x.id === id); if (!a || !permitida(a.url) || a.url === "about:blank") return; a.fixa = !a.fixa; salva(); estado(); }
+// Arrastar: `alvoId` = a aba antes da qual soltar (null = no fim do grupo); `fixar` true/false = soltou entre os favoritos / na lista.
+function moveAba(id, alvoId, fixar) {
+  const a = abas.find(x => x.id === id), alvo = alvoId == null ? null : abas.find(x => x.id === alvoId);
+  if (!a || (alvoId != null && !alvo) || (alvo && (alvo.espaco !== a.espaco || alvo.id === a.id))) return;
+  if (typeof fixar === "boolean" && fixar !== !!a.fixa) {
+    if (fixar && (!permitida(a.url) || a.url === "about:blank")) return;   // mesma regra de fixar: so pagina de verdade
+    a.fixa = fixar;
+  }
+  abas.splice(abas.indexOf(a), 1);
+  let i;
+  if (alvo) i = abas.indexOf(alvo);
+  else { const grupo = abas.map((x, k) => [x, k]).filter(([x]) => x.espaco === a.espaco && !!x.fixa === !!a.fixa); i = grupo.length ? grupo.at(-1)[1] + 1 : abas.length; }
+  abas.splice(i, 0, a);
+  salva(); estado();
+}
 function vai(d) { const lista = abas.filter(a => a.espaco === espaco); const i = lista.findIndex(a => a.id === ativa); if (i >= 0) ativaAba(lista[(i + d + lista.length) % lista.length].id); }
 function ativaEspaco(id) {
   if (!espacos.some(e => e.id === id)) return;
@@ -314,6 +329,7 @@ ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.wi
 ipcMain.on("nova-aba", (_e, entrada) => novaAba(typeof entrada === "string" ? entrada : undefined));
 ipcMain.on("fechar-aba", (_e, id) => fechaAba(id));
 ipcMain.on("ativar-aba", (_e, id) => ativaAba(id));
+ipcMain.on("mover-aba", (_e, id, alvoId, fixar) => { if (Number.isInteger(id) && (alvoId === null || Number.isInteger(alvoId))) moveAba(id, alvoId, typeof fixar === "boolean" ? fixar : null); });
 ipcMain.on("fixar", (_e, id) => fixaAba(id));
 ipcMain.on("espaco-ativar", (_e, id) => ativaEspaco(id));
 ipcMain.on("espaco-criar", (_e, nome) => criaEspaco(nome));
@@ -434,6 +450,24 @@ async function autoteste() {
     await session.fromPartition(`persist:espaco-${espacos[1].id}`).cookies.set({ url: "https://example.com", name: "t", value: "1" });
     const noOutro = await session.fromPartition(`persist:espaco-${espacos[0].id}`).cookies.get({ name: "t" });
     ok("sessao por espaco: cookie de um espaco nao aparece no outro", noOutro.length === 0 && (await abaAtiva().view.webContents.session.cookies.get({ name: "t" })).length === 1);
+
+    // ---- reordenar abas arrastando (eventos de arrastar reais, disparados na interface)
+    const t1 = novaAba("example.com"), t2 = novaAba("example.org"), t3 = novaAba("example.net");
+    await espera(500);
+    const ordem = () => abas.filter(a => a.espaco === espaco && !a.fixa).map(a => a.id);
+    const dnd = (tipo, sel) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.dispatchEvent(new DragEvent(${JSON.stringify(tipo)}, { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() })); })()`);
+    const arrasta = async (idOrigem, selAlvo) => { await dnd("dragstart", `.aba[data-id="${idOrigem}"]`); await dnd("dragover", selAlvo); await dnd("drop", selAlvo); await dnd("dragend", `.aba[data-id="${idOrigem}"]`).catch(() => {}); await espera(300); };
+    const antes = ordem();
+    await arrasta(t3.id, `.aba[data-id="${t1.id}"]`);
+    const depois = ordem();
+    ok("arrastar: soltar sobre uma aba a coloca antes dela", depois.indexOf(t3.id) === depois.indexOf(t1.id) - 1 && depois.length === antes.length, `${antes.length} abas`);
+    await dnd("dragstart", `.aba[data-id="${t2.id}"]`); await dnd("dragover", "#favoritos"); await dnd("drop", "#favoritos"); await espera(400);
+    ok("arrastar: soltar na area dos favoritos fixa a aba", t2.fixa === true && JSON.parse(fs.readFileSync(ARQ_ESTADO(), "utf8")).espacos.find(e => e.id === espaco).fixas.some(f => f.url.includes("example.org")));
+    await dnd("dragstart", `.fav[data-id="${t2.id}"]`); await dnd("dragover", `.aba[data-id="${t1.id}"]`); await dnd("drop", `.aba[data-id="${t1.id}"]`); await espera(400);
+    ok("arrastar: soltar um favorito na lista o desafixa, antes da aba alvo", t2.fixa === false && ordem().indexOf(t2.id) === ordem().indexOf(t1.id) - 1);
+    ok("arrastar: o corpo nao fica preso no modo de arrasto", await js("!document.body.classList.contains('arrastando')"));
+    for (const t of [t1, t2, t3]) fechaAba(t.id);
+    await espera(300);
 
     // ---- permissoes de sites: pedido na lateral, negar, permitir e lembrar, revogar
     const srv3 = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<p>oi</p>"); });

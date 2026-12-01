@@ -127,12 +127,13 @@ const marcas = () => ARQS_CONFIG.map(n => { try { return fs.statSync(path.join(C
 let marcaVista = "";
 // O CSS de plugins vem ANTES do da pessoa: o estilo.css dela sempre vence.
 const cssTotal = () => (plugins ? plugins.css() + "\n" : "") + cfg.css;
+let janelaFechada = false;
 function vigia() {
   let t;
-  fs.watch(CONFIG, (_ev, nome) => { if (nome === "erro.txt") return; clearTimeout(t); t = setTimeout(carregaConfig, 150); });
+  fs.watch(CONFIG, (_ev, nome) => { if (nome === "erro.txt") return; clearTimeout(t); t = setTimeout(() => { if (!janelaFechada) carregaConfig(); }, 150); });
   // fs.watch perde eventos de vez em quando (macOS, Windows, pastas sincronizadas): conferir as datas a cada 1 s garante que a edicao sempre chega
   sigI = assinaturaInterface(); let sigP = "";
-  setInterval(() => { if (plugins) { const np = assinaturaDir(plugins.DIR) + (fs.existsSync(plugins.ARQ_LOCK) ? fs.statSync(plugins.ARQ_LOCK).mtimeMs : ""); if (np !== sigP) { sigP = np; plugins.carregaTodos(); carregaConfig(); } }   // editar um plugin instalado o DESLIGA ate a pessoa revisar
+  setInterval(() => { if (janelaFechada) return; if (plugins) { const np = assinaturaDir(plugins.DIR) + (fs.existsSync(plugins.ARQ_LOCK) ? fs.statSync(plugins.ARQ_LOCK).mtimeMs : ""); if (np !== sigP) { sigP = np; plugins.carregaTodos(); carregaConfig(); } }   // editar um plugin instalado o DESLIGA ate a pessoa revisar
     if (marcas() !== marcaVista) carregaConfig(); const n = assinaturaInterface(); if (n !== sigI) { sigI = n; carregaInterface().then(() => carregaConfig()).catch(() => {}); } }, 1000);   // editar, criar ou apagar a interface do usuario a recarrega
 }
 
@@ -608,6 +609,7 @@ if (process.argv.includes("--probar-pty")) {   // `navegador --probar-pty`: prov
     if (MEDIR) medir();
   });
   win.on("resize", posiciona);
+  win.on("closed", () => { win = null; janelaFechada = true; });   // senao o vigia de arquivos e outros timers mexem num objeto destruido ("Object has been destroyed")
 });
 app.on("window-all-closed", () => app.quit());
 let encerrando = false;

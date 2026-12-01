@@ -1,0 +1,15 @@
+{
+  "api": 0,
+  "id": "atalhos-web",
+  "nome": "Atalhos Web",
+  "versao": "1.0.0",
+  "descricao": "Dois comandos de exemplo: abrir o Hacker News e mostrar o título da aba atual.",
+  "autor": "Exemplo",
+  "licenca": "MIT",
+  "permissoes": ["comandos", "abas.ler", "abas.controlar"],
+  "codigo": "comandos.js",
+  "comandos": [
+    { "id": "abrir-hn", "titulo": "Abrir o Hacker News" },
+    { "id": "titulo-aba", "titulo": "Mostrar o título e o endereço desta aba" }
+  ]
+}

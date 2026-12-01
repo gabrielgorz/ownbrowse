@@ -13,7 +13,7 @@ let E = { abas: [], ativa: null, espaco: null, espacos: [] };   // ultimo estado
 
 const dominio = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
 function favicon(a) {   // icone do site; sem ele, uma bolinha com a inicial
-  if (a.favicon) { const i = el("img", { className: "favicon", src: a.favicon, alt: "" }); i.onerror = () => i.replaceWith(inicial(a)); return i; }
+  if ((a.favicon || "").startsWith("data:image/")) { const i = el("img", { className: "favicon", src: a.favicon, alt: "" }); i.onerror = () => i.replaceWith(inicial(a)); return i; }
   return inicial(a);
 }
 const inicial = a => el("span", { className: "favicon", textContent: (dominio(a.url) || a.titulo || "?")[0].toUpperCase() });

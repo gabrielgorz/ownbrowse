@@ -1,0 +1,11 @@
+{
+  "api": 0,
+  "id": "tema-grafite",
+  "nome": "Tema Grafite",
+  "versao": "1.0.0",
+  "descricao": "Um tema escuro e discreto, só com CSS (sem código).",
+  "autor": "Exemplo",
+  "licenca": "MIT",
+  "permissoes": ["interface.estilo"],
+  "estilo": "estilo.css"
+}

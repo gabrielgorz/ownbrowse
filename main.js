@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFuturo, ESTADO_VERSAO, checaConfig, ACOES: LISTA_ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA } = require("./url.js");
 const { gerarGuia, schemaAjustes, schemaTeclas } = require("./guia.js");
+const { mimeValido, paraDataUrl, chave, dataUrlOk, LIMITE: LIMITE_FAV } = require("./favicon.js");
 const { API_INTERFACE, comPadroes, atalhosFaltando, escolheInterface, requisicaoDaInterface } = require("./camadas.js");
 const { buscaHistorico, apara } = require("./historico.js");
 const { nomeSeguro, unico } = require("./downloads.js");
@@ -120,7 +121,9 @@ function carregaEstado() {
   espacos = d?.espacos || [{ id: 1, nome: "Principal", cor: CORES[0], fixas: [] }];
   espaco = d?.espacoAtivo ?? espacos[0].id;
   for (const e of espacos) for (const f of e.fixas) {   // fixa nasce dormindo: aparece na barra sem gastar memoria ate voce clicar
-    abas.push({ id: proxId++, view: null, titulo: f.titulo || f.url, url: f.url, favicon: f.favicon, carregando: false, ultimoUso: 0, dormindo: true, fixa: true, espaco: e.id });
+    const fx = { id: proxId++, view: null, titulo: f.titulo || f.url, url: f.url, favicon: f.favicon, faviconData: "", carregando: false, ultimoUso: 0, dormindo: true, fixa: true, espaco: e.id };
+    abas.push(fx);
+    setImmediate(() => carregaIcone(fx, session.fromPartition(particaoDe(e.id))));   // do cache em disco quando ha; senao busca uma vez
   }
 }
 // ---------------------------------------------------------------- historico (userData/historico.jsonl, so neste computador)
@@ -198,6 +201,29 @@ function ligaDownloads(ses) {   // uma vez por sessao (cada espaco tem a sua)
   });
 }
 
+// ---------------------------------------------------------------- icones dos sites: o MAIN os busca; a interface nao tem rede
+const favCache = new Map(); const DIR_FAV = () => path.join(app.getPath("userData"), "favicons");
+async function dadosFavicon(url, ses) {   // devolve um data: de imagem, ou "" (sem icone)
+  if (favCache.has(url)) return favCache.get(url);
+  const arq = path.join(DIR_FAV(), chave(url) + ".json");
+  try { const d = JSON.parse(fs.readFileSync(arq, "utf8")).data; if (dataUrlOk(d)) { favCache.set(url, d); return d; } } catch { /* sem cache */ }
+  try {
+    const r = await ses.fetch(url, { signal: AbortSignal.timeout(5000) });
+    const mime = r.ok ? mimeValido(r.headers.get("content-type")) : null;
+    if (!mime || Number(r.headers.get("content-length") || 0) > LIMITE_FAV) return "";
+    const leitor = r.body.getReader(), partes = []; let total = 0;
+    for (;;) { const { done, value } = await leitor.read(); if (done) break; total += value.length; if (total > LIMITE_FAV) { await leitor.cancel(); return ""; } partes.push(value); }   // teto mesmo sem content-length
+    const data = paraDataUrl(mime, Buffer.concat(partes));
+    favCache.set(url, data);
+    try { fs.mkdirSync(DIR_FAV(), { recursive: true }); fs.writeFileSync(arq, JSON.stringify({ url, data })); } catch { /* sem gravar cache */ }
+    return data;
+  } catch { return ""; }
+}
+function podaFavicons() {   // cache em disco: remove o que nao e usado ha 60 dias
+  try { for (const f of fs.readdirSync(DIR_FAV())) { const p = path.join(DIR_FAV(), f); if (Date.now() - fs.statSync(p).mtimeMs > 60 * 86400000) fs.rmSync(p, { force: true }); } } catch { /* sem pasta ainda */ }
+}
+const carregaIcone = (a, ses) => { if (a.favicon) dadosFavicon(a.favicon, ses).then(d => { if (d && a.favicon) { a.faviconData = d; estado(); } }); };
+
 // ---------------------------------------------------------------- marcadores (userData/marcadores.json; globais, nao por espaco)
 let marcadores = [], marcados = new Set();
 const ARQ_MARC = () => path.join(app.getPath("userData"), "marcadores.json");
@@ -241,7 +267,7 @@ const ativaWC = () => abas.find(a => a.id === ativa)?.view?.webContents;
 const abaAtiva = () => abas.find(a => a.id === ativa);
 function estado() {
   win?.webContents.send("abas", { ativa, espaco, divisao: divisao ? divisao.ids : null, espacos: espacos.map(({ id, nome, cor }) => ({ id, nome, cor })),
-    abas: abas.map(a => ({ id: a.id, titulo: a.titulo, url: a.url, carregando: a.carregando, dormindo: a.dormindo, favicon: a.favicon || "", fixa: !!a.fixa, espaco: a.espaco, marcado: marcados.has(a.url) })) });
+    abas: abas.map(a => ({ id: a.id, titulo: a.titulo, url: a.url, carregando: a.carregando, dormindo: a.dormindo, favicon: a.faviconData || "", fixa: !!a.fixa, espaco: a.espaco, marcado: marcados.has(a.url) })) });
 }
 // Quais paginas estao na janela agora: nenhuma com a barra de comandos aberta, uma, ou duas lado a lado (divisao de tela).
 let divisao = null;   // { ids: [esquerda, direita] } ou null
@@ -274,15 +300,16 @@ function dividir(idOutra) {
 function saiDivisao() { if (!divisao) return; divisao = null; sincroniza(); estado(); }
 
 // Cria (ou recria, ao acordar) a pagina de uma aba. Conteudo de site: sem Node, sem preload, isolado e em sandbox. Nada da interface vaza para ele.
+const particaoDe = espaco => cfg.ajustes?.sessao_por_espaco === false ? "persist:principal" : `persist:espaco-${espaco}`;
 function criaView(a) {
   // Sessao (cookies, logins) por espaco, como perfis; ajustes.sessao_por_espaco=false junta todos numa so.
-  const particao = cfg.ajustes?.sessao_por_espaco === false ? "persist:principal" : `persist:espaco-${a.espaco}`;
+  const particao = particaoDe(a.espaco);
   const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: particao } });
   const wc = view.webContents;
   ligaDownloads(wc.session);
   a.view = view;
   wc.on("page-title-updated", (_e, t) => { a.titulo = t; estado(); if (a.fixa) salva(); });
-  wc.on("page-favicon-updated", (_e, icones) => { const f = icones.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; estado(); if (a.fixa) salva(); } });
+  wc.on("page-favicon-updated", (_e, icones) => { const f = icones.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; a.faviconData = ""; carregaIcone(a, wc.session); if (a.fixa) salva(); } });   // a URL e guardada; o icone chega como data:
   wc.on("focus", () => { if (divisao?.ids.includes(a.id) && ativa !== a.id) { ativa = a.id; a.ultimoUso = Date.now(); estado(); } });   // clicar no outro lado da divisao o torna a aba ativa
   wc.on("found-in-page", (_e, r) => { if (a.id === ativa) win?.webContents.send("busca-resultado", { ativo: r.activeMatchOrdinal, total: r.matches }); });
   wc.on("did-start-loading", () => { a.carregando = true; estado(); });
@@ -441,7 +468,7 @@ if (CLONAR) {   // `navegador --clonar-interface`: sem janela
     app.exit(erros.length ? 1 : 0);
   });
 } else app.whenReady().then(() => {
-  // A interface (padrao ou clone) nunca busca codigo na rede: so arquivos locais, data: e imagens (favicons). As abas usam outras sessoes e nao passam por aqui.
+  // A interface (padrao ou clone) nao tem rede: so arquivos locais e data:. As abas usam outras sessoes e nao passam por aqui.
   session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !requisicaoDaInterface(d.url, d.resourceType) }));
   semeia();
   escreveGuia();
@@ -455,6 +482,7 @@ if (CLONAR) {   // `navegador --clonar-interface`: sem janela
   win.webContents.on("will-navigate", e => e.preventDefault());                 // a interface nunca navega para fora
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.once("did-finish-load", () => {
+    podaFavicons();
     carregaEstado();
     carregaHistorico();
     carregaMarcadores();
@@ -482,7 +510,7 @@ async function autoteste() {
   const aj = path.join(CONFIG, "ajustes.json"), ajOrig = fs.readFileSync(aj, "utf8"), css = path.join(CONFIG, "estilo.css"), cssOrig = fs.readFileSync(css, "utf8");
   try {
     await espera(4000);
-    ok("abre com uma aba e favicon", abas.length === 1 && /^https?:/.test(abas[0].favicon || ""), (abas[0]?.favicon || "").slice(0, 40));
+    ok("abre com uma aba e o icone chega como data: (a interface nao busca nada)", abas.length === 1 && /^https?:/.test(abas[0].favicon || "") && (abas[0].faviconData || "").startsWith("data:image/") && (await js("document.querySelector('.aba img.favicon, .fav img.favicon')?.src.startsWith('data:image/') === true")), (abas[0]?.favicon || "").slice(0, 40));
     ok("layout arc: pagina ao lado da barra lateral", abaAtiva().view.getBounds().x > 200, `x=${abaAtiva().view.getBounds().x}`);
 
     await js("document.querySelector('#pill').click()");   // abre a barra de comandos clicando
@@ -669,12 +697,13 @@ async function autoteste() {
     await js("document.querySelector('#pill').click()"); await espera(300);
     ok("interface do usuario: continua funcional (barra de comandos abre e fecha)", (await js("!document.querySelector('#paleta').hidden")) && (await js("document.querySelector('#paleta-q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true")) && await ate(() => naJanela.size >= 1));
     // sem rede: tira a CSP do clone (como um clone mal feito faria) e tenta carregar um script de fora
-    const srv4 = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "application/javascript" }); r.end("window.pwned = 1;"); });
+    let acessosSrv4 = 0; const srv4 = require("node:http").createServer((_q, r) => { acessosSrv4++; r.writeHead(200, { "content-type": "application/javascript" }); r.end("window.pwned = 1;"); });
     await new Promise(r => srv4.listen(0, "127.0.0.1", r));
     const idx = path.join(clone, "index.html"); fs.writeFileSync(idx, fs.readFileSync(idx, "utf8").replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*/, ""));
     await ate(async () => (await js("document.querySelectorAll('meta[http-equiv]').length")) === 0, 10000);
     const rede = await js(`new Promise(r => { const s = document.createElement('script'); s.src = 'http://127.0.0.1:${srv4.address().port}/x.js'; s.onload = () => r('rodou'); s.onerror = () => r('bloqueado'); document.head.append(s); })`);
-    ok("interface: mesmo sem CSP, nao carrega codigo da rede", rede === "bloqueado" && (await js("window.pwned")) === undefined, rede);
+    const rede2 = await js(`new Promise(r => { const i = new Image(); i.onload = () => r('carregou'); i.onerror = () => r('bloqueado'); i.src = 'http://127.0.0.1:${srv4.address().port}/i.png'; })`);
+    ok("interface: mesmo sem CSP, nao carrega codigo nem imagem da rede (o servidor nem e contatado)", rede === "bloqueado" && rede2 === "bloqueado" && (await js("window.pwned")) === undefined && acessosSrv4 === 0, `${rede}/${rede2}/${acessosSrv4} acessos`);
     srv4.close();
     // API incompativel: volta a padrao, avisa, e NAO toca no clone
     const fotoEditado = fotoClone(), manifesto = path.join(clone, "interface.json");

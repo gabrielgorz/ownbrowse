@@ -21,9 +21,9 @@ function escolheInterface({ temDir, temIndex, manifesto, apiAtual = API_INTERFAC
   return { usar: "usuario" };
 }
 
-// A interface (clonada ou nao) nunca busca codigo na rede: so arquivos locais, data: e, para favicons, imagens http(s).
-function requisicaoDaInterface(url, tipo) {
-  if (/^(file|data|devtools|blob):/.test(url)) return true;
-  return /^https?:/.test(url) && tipo === "image";
+// A interface (clonada ou nao) NAO tem rede nenhuma: so arquivos locais e data:. Os icones dos sites chegam prontos do processo principal (favicon.js).
+// Isso fecha o canal de vazamento (um CSS de plugin poderia pedir uma imagem para contar quais sites voce abre).
+function requisicaoDaInterface(url) {
+  return /^(file|data|devtools|blob):/.test(url);
 }
 module.exports = { API_INTERFACE, padroesAjustes, comPadroes, atalhosFaltando, escolheInterface, requisicaoDaInterface };

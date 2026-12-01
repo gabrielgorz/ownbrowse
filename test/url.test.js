@@ -162,6 +162,15 @@ test("camadas: so usa a interface do usuario se estiver inteira e na API certa",
 });
 test("camadas: a interface nunca busca codigo na rede", () => {
   for (const u of ["file:///x/index.html", "data:text/css,a", "devtools://x", "blob:abc"]) assert.ok(requisicaoDaInterface(u, "script"), u);
-  assert.ok(requisicaoDaInterface("https://site.com/favicon.ico", "image"));       // favicons
+  assert.ok(!requisicaoDaInterface("https://site.com/favicon.ico", "image"));      // nem imagem: os icones chegam prontos (data:)
   for (const [u, tipo] of [["https://evil.com/x.js", "script"], ["http://evil.com/x", "xhr"], ["https://evil.com/", "mainFrame"], ["https://evil.com/s.css", "stylesheet"], ["ws://evil.com", "webSocket"], ["ftp://x/y", "image"]]) assert.ok(!requisicaoDaInterface(u, tipo), u + " " + tipo);
+});
+
+const { LIMITE, mimeValido, paraDataUrl, chave, dataUrlOk } = require("../favicon.js");
+test("favicon: so imagem de tipo conhecido, e so data: de imagem volta do cache", () => {
+  assert.equal(mimeValido("image/png"), "image/png"); assert.equal(mimeValido("IMAGE/SVG+XML; charset=utf-8"), "image/svg+xml");
+  for (const ruim of ["text/html", "application/javascript", "image/x-evil", "", undefined]) assert.equal(mimeValido(ruim), null, String(ruim));
+  const d = paraDataUrl("image/png", Buffer.from([1, 2, 3])); assert.equal(d, "data:image/png;base64,AQID"); assert.ok(dataUrlOk(d));
+  for (const ruim of ["https://x.com/i.png", "javascript:1", "data:text/html;base64,PHNjcmlwdD4=", "data:image/png,naobase64", 5, null, "data:image/png;base64," + "A".repeat(LIMITE * 2)]) assert.ok(!dataUrlOk(ruim), String(ruim).slice(0, 30));
+  assert.equal(chave("https://a.com/i.ico").length, 40); assert.notEqual(chave("https://a.com/i.ico"), chave("https://b.com/i.ico"));
 });

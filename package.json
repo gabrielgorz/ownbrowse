@@ -35,6 +35,8 @@
       "url.js",
       "guia.js",
       "camadas.js",
+      "agentehost.js",
+      "agente.js",
       "selos.js",
       "importhost.js",
       "importar.js",

@@ -317,3 +317,30 @@ test("selos: so vale o que foi selado com a chave, e qualquer mudanca invalida",
   assert.ok(!S.confere("naochave", obj, selo));
   assert.equal(S.canonico({ b: 1, a: [2, { d: 1, c: 2 }] }), '{"a":[2,{"c":2,"d":1}],"b":1}');
 });
+
+const AG = require("../agente.js");
+test("agente: o pedido e validado antes de ir a qualquer lugar", () => {
+  assert.equal(AG.validaPedido("  deixa o fundo mais escuro  ").pedido, "deixa o fundo mais escuro");
+  assert.equal(AG.validaPedido("linha 1\r\nlinha 2").pedido, "linha 1\nlinha 2");                                   // quebra de linha vale
+  for (const ruim of ["", "   ", null, undefined, 5, {}, "a".repeat(AG.MAX_PEDIDO + 1), "tem\u0000nulo", "tem\u0007sino", "esc\u001b[31m"]) assert.ok(AG.validaPedido(ruim).erro, String(ruim).slice(0, 20));
+});
+test("agente: o prompt leva o pedido como dado e as regras que protegem o usuario", () => {
+  const p = AG.montaPrompt("quero o tema claro");
+  assert.ok(p.includes('"""\nquero o tema claro\n"""') && p.includes("AGENTS.md") && p.includes("meus-plugins/<id>/") && p.includes("plugins.lock.json") && /NÃO tente instalar/.test(p) && /diga isso com clareza/.test(p));
+});
+test("agente: o comando do Claude Code so le e edita arquivos, sem shell, sem sessao salva", () => {
+  const a = AG.argvClaude();
+  assert.equal(a[a.indexOf("--tools") + 1], "Read,Edit,Write,Glob,Grep");
+  assert.ok(!a.join(" ").includes("Bash") && !a.includes("--dangerously-skip-permissions") && !a.includes("bypassPermissions"));   // nunca o modo perigoso
+  assert.equal(a[a.indexOf("--permission-mode") + 1], "acceptEdits"); assert.ok(a.includes("--no-session-persistence") && a.includes("--setting-sources") && a.includes("-p"));
+  assert.ok(!a.some(x => x.includes("quero")) && AG.comandoVisivel("/usr/bin/claude").startsWith("/usr/bin/claude -p "));       // o pedido nunca vira argumento
+});
+test("agente: diff das fotos, plugins novos e a camada que o agente pode mexer", () => {
+  const antes = { "estilo.css": "1", "ajustes.json": "2", "plugins/x/a.js": "3" }, depois = { "estilo.css": "9", "ajustes.json": "2", "meus-plugins/novo-um/plugin.json": "4", "meus-plugins/novo-um/estilo.css": "5", "meus-plugins/Ruim/plugin.json": "6" };
+  const d = AG.diffFotos(antes, depois);
+  assert.deepEqual(d, { adicionados: ["meus-plugins/Ruim/plugin.json", "meus-plugins/novo-um/estilo.css", "meus-plugins/novo-um/plugin.json"], removidos: ["plugins/x/a.js"], alterados: ["estilo.css"] });
+  assert.ok(AG.mudou(d) && !AG.mudou(AG.diffFotos(antes, antes)));
+  assert.deepEqual(AG.pluginsNovos(d), ["novo-um"]);                                                                           // id invalido (maiuscula) nao conta
+  for (const proibido of ["plugins.lock.json", "AGENTS.md", "CLAUDE.md", "schema", "referencia"]) assert.ok(!AG.CAMADA_USUARIO.includes(proibido), proibido);
+  assert.equal(AG.relSeguro("/a/b", "/a/b/c/d.txt"), "c/d.txt"); assert.equal(AG.relSeguro("/a/b", "/a/x"), null); assert.equal(AG.relSeguro("/a/b", "/a/b"), null);
+});

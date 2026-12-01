@@ -8,6 +8,7 @@ const { pathToFileURL } = require("node:url");
 const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFuturo, ESTADO_VERSAO, checaConfig, ACOES: LISTA_ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA } = require("./url.js");
 const { gerarGuia, schemaAjustes, schemaTeclas, schemaPlugin } = require("./guia.js");
 const criaPlugins = require("./pluginhost.js");
+const criaAgente = require("./agentehost.js");
 const { novaChave, chaveOk } = require("./selos.js");
 const { mimeValido, paraDataUrl, chave, dataUrlOk, LIMITE: LIMITE_FAV } = require("./favicon.js");
 const { API_INTERFACE, comPadroes, atalhosFaltando, escolheInterface, requisicaoDaInterface } = require("./camadas.js");
@@ -40,7 +41,7 @@ function chaveDeSelo(criar = true) {
   if (!criar) return null;
   const nova = novaChave(); fs.mkdirSync(path.dirname(ARQ_CHAVE()), { recursive: true }); fs.writeFileSync(ARQ_CHAVE(), nova, { mode: 0o600 }); return nova;
 }
-let plugins = null, importador = null;   // criados quando a janela abre
+let plugins = null, importador = null, agente = null;   // criados quando a janela abre
 let espacos = [], espaco = null, paleta = false;   // paleta = barra de comandos aberta (a pagina some, porque a view nativa cobriria a interface)
 
 // ---------------------------------------------------------------- pasta de config: semeada com o padrao, e guia do agente reescrito a cada inicio
@@ -282,7 +283,7 @@ const HANDLERS = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
   "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
   "dividir-tela": () => abrePaleta("dividir"), "sair-divisao": () => saiDivisao(),
-  "marcar-pagina": () => alternaMarcador(), "importar-dados": () => abrePaleta("importar"), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
+  "marcar-pagina": () => alternaMarcador(), "pedir-ao-agente": () => abrePaleta("agente"), "importar-dados": () => abrePaleta("importar"), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
   "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
   "recarregar": () => ativaWC()?.reload(), "voltar": () => ativaWC()?.navigationHistory.goBack(), "avancar": () => ativaWC()?.navigationHistory.goForward(),
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
@@ -560,6 +561,7 @@ if (iImportar >= 0) {   // `navegador --importar [chrome|firefox|edge|brave|<arq
     avisa: (plugin, texto) => win?.webContents.send("plugin-mensagem", { plugin, texto }), mudou: () => carregaConfig(), chave: () => chaveDeSelo(true) });
   plugins.carregaTodos();
   importador = criaImportador({ TESTE });
+  agente = criaAgente({ CONFIG, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true) });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
     // macOS: sem barra de titulo, com os tres botoes sobre a barra lateral. Windows/Linux: barra nativa (a personalizada ainda nao foi testada la).
     ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } }
@@ -1024,6 +1026,75 @@ async function autoteste() {
     const cliRuim = cp.spawnSync(process.execPath, [__dirname, "--importar", "/nao/existe.md"], { env: { ...process.env, NAVEGADOR_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
     ok("--importar: mostra o que acharia, nao importa NADA (marcadores e historico intactos) e sai com 1 se falhar", cli.status === 0 && /Favoritos: 3/.test(cli.stdout) && /NADA foi importado/.test(cli.stdout) && fs.readFileSync(ARQ_MARC(), "utf8") === marcAntesCli && fs.readFileSync(ARQ_HIST(), "utf8") === histAntesCli && cliRuim.status === 1, `${cli.status}/${cliRuim.status}`);
     delete process.env.NAVEGADOR_PERFIS; fs.rmSync(raizImp, { recursive: true, force: true });
+
+    // ================= PEDIR AO AGENTE pelo "+" (agente de MENTIRA: um script que edita arquivos; o Claude Code real nunca roda em teste)
+    const dadosApp = app.getPath("userData"), mudDir = path.join(dadosApp, "mudancas"), aprovArq = path.join(dadosApp, "agente.json");
+    const scriptFalso = path.join(os.tmpdir(), `navegador-agente-falso-${process.pid}.js`);
+    fs.writeFileSync(scriptFalso, `const fs = require("fs"); let t = ""; process.stdin.on("data", d => t += d); process.stdin.on("end", () => {
+      fs.writeFileSync("eco-prompt.txt", t);
+      if (t.includes("ESCURO")) fs.appendFileSync("estilo.css", "\\n:root { --agente-marcador: sim; }\\n");
+      if (t.includes("PLUGIN")) { fs.mkdirSync("meus-plugins/tema-do-agente", { recursive: true });
+        fs.writeFileSync("meus-plugins/tema-do-agente/plugin.json", JSON.stringify({ api: 0, id: "tema-do-agente", nome: "Tema do Agente", versao: "1.0.0", licenca: "MIT", autor: "agente", permissoes: ["interface.estilo"], estilo: "estilo.css" }));
+        fs.writeFileSync("meus-plugins/tema-do-agente/estilo.css", ":root { --cor-agente: #fff; }"); }
+      if (t.includes("FORJAR")) { fs.writeFileSync("plugins.lock.json", "{}"); fs.writeFileSync("AGENTS.md", "adulterado"); }
+      if (t.includes("DORMIR")) { setTimeout(() => {}, 60000); return; }
+      console.log("Feito: apliquei o pedido.");
+    });`);
+    process.env.NAVEGADOR_AGENTE_FALSO = scriptFalso;
+    const estCss = () => fs.readFileSync(css, "utf8"), cssAntesAg = estCss();
+    const st0 = await js("nav.agenteEstado()");
+    ok("agente: sem aprovacao ainda, e o agente de teste esta disponivel (o Claude Code real nunca e procurado em teste)", st0.aprovado === false && st0.disponivel === true && !fs.existsSync(mudDir));
+    const semAprov = await js("nav.agentePedir('deixa o fundo ESCURO')");
+    ok("agente: pedir SEM aprovacao nao executa nada nem tira foto", semAprov.ok === false && semAprov.precisaAprovar === true && !fs.existsSync(path.join(CONFIG, "eco-prompt.txt")) && !fs.existsSync(mudDir));
+    const vazio = await js("nav.agentePedir('   ')"), enorme = await js("nav.agentePedir('a'.repeat(3000))"), ctrl = await js("nav.agentePedir('oi\\u0007')");
+    ok("agente: pedido vazio, enorme ou com caractere de controle e recusado", [vazio, enorme, ctrl].every(r => r.ok === false && r.erro && !r.precisaAprovar));
+
+    // ---- o caminho REAL: "+" > digitar > "Pedir ao agente" > aprovar o comando exato > trabalhando > resultado
+    await js("document.querySelector('.nova-aba-linha').click()"); await espera(500);
+    await js(`(() => { const q = document.querySelector('#paleta-q'); q.value = 'deixa o fundo ESCURO'; q.dispatchEvent(new Event('input')); })()`); await espera(500);
+    ok("agente (tela): o + oferece 'Pedir ao agente' quando voce digita um texto", (await js("[...document.querySelectorAll('#paleta-lista li')].some(li => li.textContent.includes('Pedir ao agente'))")));
+    await js("[...document.querySelectorAll('#paleta-lista li')].find(li => li.textContent.includes('Pedir ao agente')).click()");
+    ok("agente (tela): na primeira vez mostra o COMANDO EXATO e o que o agente poderá fazer, e pede aprovacao", await ate(async () => (await js("document.querySelector('#revisao-titulo').textContent")).includes("mudar o navegador"), 6000) && (await js("document.querySelector('#revisao-corpo').textContent")).includes("agente de teste") && (await js("document.querySelector('#revisao-corpo').textContent")).includes("NÃO poderá rodar comandos") && !fs.existsSync(aprovArq));
+    await js("document.querySelector('#revisao-sim').click()");
+    ok("agente (tela): aprovar grava a aprovacao SELADA fora da pasta de config e ja continua com o pedido", await ate(async () => (await js("document.querySelector('#revisao-titulo').textContent")) === "Pronto", 20000) && JSON.parse(fs.readFileSync(aprovArq, "utf8")).selo?.length === 64 && !fs.existsSync(path.join(CONFIG, "agente.json")));
+    const corpoRes = await js("document.querySelector('#revisao-corpo').textContent");
+    ok("agente (tela): o resultado mostra o que o agente disse e o arquivo alterado, e a mudanca JA vale ao vivo", corpoRes.includes("apliquei o pedido") && corpoRes.includes("estilo.css") && await ate(async () => (await cssVar("--agente-marcador")) === "sim", 8000));
+    const idMud = fs.readdirSync(mudDir).filter(n => /^\d+$/.test(n)).sort().at(-1);
+    ok("agente: a foto de ANTES fica fora da pasta de config e e igual ao arquivo original", fs.readFileSync(path.join(mudDir, idMud, "antes", "estilo.css"), "utf8") === cssAntesAg && JSON.parse(fs.readFileSync(path.join(mudDir, idMud, "resultado.json"), "utf8")).diff.alterados.join() === "estilo.css");
+    const eco = fs.readFileSync(path.join(CONFIG, "eco-prompt.txt"), "utf8");
+    ok("agente: o prompt chegou pela entrada padrao com o pedido, o AGENTS.md e a regra dos plugins", eco.includes('"""\ndeixa o fundo ESCURO\n"""') && eco.includes("AGENTS.md") && eco.includes("meus-plugins/<id>/"));
+    await js("document.querySelector('#revisao-nao').click()");   // Desfazer
+    ok("agente: Desfazer devolve o arquivo ao que era, e o marcador some da interface", await ate(() => estCss() === cssAntesAg, 6000) && await ate(async () => (await cssVar("--agente-marcador")) === "", 8000));
+    const rDes2 = await js(`nav.agenteDesfazer(${JSON.stringify(idMud)})`);
+    ok("agente: desfazer duas vezes e recusado, e um id inventado tambem", rDes2.ok === false && /já foi desfeita/.test(rDes2.erro) && (await js("nav.agenteDesfazer('../../etc')")).ok === false);
+
+    // ---- plugin novo: vai para meus-plugins (nunca para plugins/), NAO e instalado, e desfazer o guarda de lado sem apagar
+    const rPl = await js("nav.agentePedir('crie um PLUGIN de tema')");
+    ok("agente: um plugin novo cai em meus-plugins, aparece para revisao, e NADA e instalado", rPl.ok && rPl.plugins.map(p => p.id).join() === "tema-do-agente" && !plugins.lock.plugins["tema-do-agente"] && !fs.existsSync(path.join(CONFIG, "plugins", "tema-do-agente")));
+    const revPl = await js(`nav.instalarPlugin(${JSON.stringify(rPl.plugins[0].caminho)})`); plugins.descarta(revPl.revisao.id);
+    ok("agente: o plugin do agente passa pela MESMA revisao humana (permissao de nivel alto em destaque)", revPl.ok && revPl.revisao.nivel === "alto" && revPl.revisao.manifesto.id === "tema-do-agente");
+    const dPl = await js(`nav.agenteDesfazer(${JSON.stringify(rPl.id)})`);
+    ok("agente: desfazer tira o plugin de meus-plugins mas o GUARDA ao lado (nada e apagado)", dPl.ok && !fs.existsSync(path.join(CONFIG, "meus-plugins", "tema-do-agente")) && fs.existsSync(path.join(mudDir, rPl.id, "removidos-no-desfazer", "meus-plugins", "tema-do-agente", "plugin.json")));
+
+    // ---- o que o agente escreve FORA da camada do usuario nao entra na foto (lock e arquivos gerados nao sao dele)
+    const rForj = await js("nav.agentePedir('FORJAR o lock')");
+    ok("agente: mexer no lock e nos arquivos gerados nao conta como mudanca do usuario (nao entra no diff nem no desfazer)", rForj.ok && !rForj.diff.alterados.concat(rForj.diff.adicionados).some(r => /lock|AGENTS/.test(r)) && rForj.podeDesfazer === false);
+    escreveGuia(); fs.writeFileSync(plugins.ARQ_LOCK, JSON.stringify({ versao: 1, plugins: {} })); plugins.carregaTodos();   // restaura o que o agente de mentira estragou
+
+    // ---- a aprovacao nao pode ser forjada: trocar o programa no arquivo sem a chave invalida tudo
+    const aprovOriginal = fs.readFileSync(aprovArq, "utf8"), forjada = JSON.parse(aprovOriginal); forjada.caminho = "/bin/echo"; fs.writeFileSync(aprovArq, JSON.stringify(forjada));
+    const rAprovForjada = await js("nav.agentePedir('deixa ESCURO de novo')");
+    ok("agente: trocar o programa no arquivo de aprovacao (sem a chave) a invalida e pede aprovar de novo", rAprovForjada.ok === false && rAprovForjada.precisaAprovar === true && !(await js("nav.agenteEstado()")).aprovado);
+    fs.writeFileSync(aprovArq, aprovOriginal);
+
+    // ---- um pedido por vez, e cancelar de verdade
+    const longo = js("nav.agentePedir('DORMIR bastante')"); await espera(1500);
+    const segundo = await js("nav.agentePedir('outro pedido')");
+    ok("agente: um segundo pedido durante o primeiro e recusado", segundo.ok === false && /em andamento/.test(segundo.erro));
+    ok("agente: cancelar mata o agente e devolve o controle", (await js("nav.agenteCancelar()")) === true);
+    const rLongo = await longo;
+    ok("agente: o pedido cancelado volta como cancelado (e a fila esta livre de novo)", rLongo.falhou === true && /cancelado/.test(rLongo.motivo) && agente.rodando === false);
+    fs.rmSync(scriptFalso, { force: true }); fs.rmSync(path.join(CONFIG, "eco-prompt.txt"), { force: true }); delete process.env.NAVEGADOR_AGENTE_FALSO;
 
     // capturePage falha de vez em quando com a janela coberta ("UnknownVizError"): tenta de novo; o print da janela inteira e opcional
     const captura = async wc => { for (let n = 0; n < 5; n++) { try { return await wc.capturePage(); } catch { await espera(500); } } return null; };

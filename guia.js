@@ -113,7 +113,7 @@ commit, arquivos), e você **não consegue nem deve aprová-la por ela**. Tudo e
 Instalados agora:
 ${instal}
 
-**Para escrever um plugin a pedido da pessoa:** copie um modelo de \`referencia/exemplos/plugins/\` (\`tema-grafite\` é só CSS; \`atalhos-web\` tem comandos), ajuste, e confira o que ela verá com
+**Para escrever um plugin a pedido da pessoa:** escreva-o em \`meus-plugins/<id>/\` (não em \`plugins/\`, que é só dos instalados) e copie um modelo de \`referencia/exemplos/plugins/\` (\`tema-grafite\` é só CSS; \`atalhos-web\` tem comandos), ajuste, e confira o que ela verá com
 \`navegador --revisar-plugin <pasta>\` (somente leitura: não instala nada). Depois peça que ela instale pela barra de comandos. Esquema do manifesto: \`schema/plugin.schema.json\`.
 
 | Permissão | Nível | O que dá |
@@ -139,6 +139,16 @@ A pessoa pode trazer favoritos e histórico do Chrome, Edge, Brave, Firefox ou A
 - Importa favoritos (a pasta de origem vira um texto usado na busca) e o histórico mais recente (até 5000). **Senhas, extensões, cookies e abas abertas não são importados.** O que a pessoa já tem nunca é apagado.
 - **Arc:** o formato não é documentado e não foi verificado; a leitura é tolerante e traz todos os links, como marcadores. O arquivo oficial é \`Arc Data Export.md\` (Arc > Ajustes > Avançado > Exportar dados).
 - Se a leitura falhar ("feche o outro navegador", "não entendi o banco"), diga o erro; não tente abrir nem copiar os arquivos do outro navegador por conta própria.
+
+## Pedidos feitos pelo "+" do navegador
+
+A pessoa pode descrever uma mudança direto no navegador (o "+" abre a barra de comandos; escolher **"Pedir ao agente"** ou usar Cmd/Ctrl+Enter). Se você foi chamado assim, a pasta de trabalho é esta e o pedido está entre aspas triplas no início da conversa.
+
+- **Foi tirada uma foto** dos arquivos da pessoa antes de você começar, e ela verá exatamente o que você mudou e poderá **desfazer**. Mesmo assim, mude o mínimo necessário.
+- Seu comando só tem as ferramentas de **ler e editar arquivos**: você não roda comandos, e **não instala plugins**. Escreva plugins novos em \`meus-plugins/<id>/\` (**nunca** em \`plugins/\`); depois do seu trabalho o navegador oferece "Revisar e instalar", e quem aprova é a pessoa.
+- Os arquivos que você pode mudar: \`ajustes.json\`, \`teclas.json\`, \`estilo.css\`, \`minhas-instrucoes.md\`, \`interface/\` (se ela já clonou) e \`meus-plugins/\`. **Nunca** \`plugins.lock.json\`, \`plugins/\`, \`AGENTS.md\`, \`CLAUDE.md\`, \`schema/\` nem \`referencia/\`.
+- Se o pedido exigir algo que o navegador não oferece (bloquear anúncios, mexer no conteúdo das páginas, terminal, extensões do Chrome, painéis com dados externos), **diga isso com clareza** e proponha o que dá para fazer. Não improvise nem finja que fez.
+- Feche com 2 a 4 linhas: o que mudou e onde. Responda em português.
 
 ## \`ajustes.json\`
 

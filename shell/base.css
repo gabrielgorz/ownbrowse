@@ -93,6 +93,8 @@ body.arrastando #favoritos:empty { display: grid; min-height: 46px; border: 1.5p
 .rev-nivel { flex: none; min-width: 52px; text-align: center; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 700; background: var(--vidro-forte); }
 .nivel-alto .rev-nivel, .nivel-critico .rev-nivel { background: #b4341f; color: #fff; }
 .nivel-medio .rev-nivel { background: #b7791f; color: #fff; }
+.rev-pre { white-space: pre-wrap; font-size: 13px; line-height: 1.5; }
+.rev-botao { margin-top: 6px; height: 28px; padding: 0 12px; border-radius: 8px; background: var(--cor-destaque); color: #fff; font-weight: 600; }
 .rev-opcao { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .rev-nota { font-size: 12px; color: var(--texto-suave); }
 #revisao-botoes { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }

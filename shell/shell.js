@@ -7,7 +7,7 @@ const el = (tag, props = {}, ...filhos) => {
 };
 const SVG = "http://www.w3.org/2000/svg";
 const ICONES = { voltar: "M15 5l-7 7 7 7", avancar: "M9 5l7 7-7 7", recarregar: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", mais: "M12 5v14M5 12h14", fechar: "M6 6l12 12M18 6L6 18",
-  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14", cima: "M6 15l6-6 6 6", baixo: "M6 9l6 6 6-6", estrela: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
+  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14", cima: "M6 15l6-6 6 6", baixo: "M6 9l6 6 6-6", faisca: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z", estrela: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
 const icone = nome => { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(SVG, "path"); p.setAttribute("d", ICONES[nome]); s.append(p); return s; };
 let E = { abas: [], ativa: null, espaco: null, espacos: [] };   // ultimo estado vindo do processo principal
 
@@ -77,8 +77,10 @@ function mostraAviso(quem, texto) {   // sempre com o nome do plugin na frente: 
 nav.aoMensagemPlugin(m => mostraAviso(String(m.plugin).slice(0, 60), String(m.texto)));
 let revisaoId = null, revisaoTipo = "plugin";
 const NIVEL_ROTULO = { baixo: "baixo", medio: "médio", alto: "ALTO", critico: "CRÍTICO" };
+function restauraBotoes() { $("#revisao-sim").hidden = false; $("#revisao-nao").hidden = false; $("#revisao-nao").textContent = "Cancelar"; }
 function abreRevisaoImportar(res) {
   if (!res.ok) { mostraAviso("Importar", res.erro); return; }
+  restauraBotoes();
   const r = res.revisao, corpo = $("#revisao-corpo"); revisaoId = r.id; revisaoTipo = "importar";
   $("#revisao-titulo").textContent = `Importar de ${r.fonte.nome}`;
   const opcao = (idc, rot, n, amostra) => el("div", { className: "rev-bloco" }, el("label", { className: "rev-opcao" }, el("input", { type: "checkbox", id: idc, checked: n > 0, disabled: n === 0 }), el("b", { textContent: ` ${rot}: ${n}` })),
@@ -94,6 +96,7 @@ function abreRevisaoImportar(res) {
 }
 function abreRevisao(res) {
   if (!res.ok) { mostraAviso("Plugin", res.erro); return; }
+  restauraBotoes();
   const r = res.revisao, m = r.manifesto, corpo = $("#revisao-corpo");
   revisaoId = r.id; revisaoTipo = "plugin";
   $("#revisao-titulo").textContent = r.tipo === "atualizacao" ? `Atualizar «${m.nome}» ${r.diff?.versao.de} → ${m.versao}` : r.tipo === "igual" ? `«${m.nome}» já está instalado e idêntico` : `Instalar «${m.nome}» ${m.versao}`;
@@ -115,7 +118,53 @@ function abreRevisao(res) {
   $("#revisao").hidden = false; nav.paleta(true);   // esconde a pagina (a view nativa cobriria esta tela)
   $("#revisao-nao").focus();
 }
+// ---- pedir uma mudanca ao agente (aprovar o comando, acompanhar, ver o resultado e, se quiser, DESFAZER)
+let agenteTexto = "", agenteMudanca = null, agenteAprovId = null, relogioAgente = null;
+function abreOverlay(titulo, nos, sim, nao) {
+  $("#revisao-titulo").textContent = titulo; $("#revisao-corpo").replaceChildren(...nos.filter(Boolean));
+  $("#revisao-sim").hidden = !sim; if (sim) { $("#revisao-sim").textContent = sim; $("#revisao-sim").disabled = false; }
+  $("#revisao-nao").hidden = !nao; if (nao) $("#revisao-nao").textContent = nao;
+  $("#revisao").hidden = false; nav.paleta(true); (nao ? $("#revisao-nao") : $("#revisao-sim")).focus();
+}
+function fechaOverlayAgente() { clearInterval(relogioAgente); $("#revisao").hidden = true; restauraBotoes(); nav.paleta(false); revisaoTipo = "plugin"; }
+async function pedeAgente(texto) {
+  agenteTexto = texto; revisaoTipo = "agente-trabalhando"; const t0 = Date.now();
+  const contador = el("div", { className: "rev-nota", textContent: "0 s" });
+  abreOverlay("O agente está trabalhando…", [el("p", { textContent: `Pedido: ${texto}` }), el("p", { className: "rev-nota", textContent: "Ele lê o AGENTS.md e edita a sua configuração. Costuma levar de 10 a 60 segundos. Cada mudança é fotografada antes, e você poderá desfazer." }), contador], null, "Cancelar");
+  clearInterval(relogioAgente); relogioAgente = setInterval(() => { contador.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 1000);
+  const r = await nav.agentePedir(texto); clearInterval(relogioAgente);
+  if (r.precisaAprovar) { const p = await nav.agentePreparar(); if (!p.ok) { fechaOverlayAgente(); mostraAviso("Agente", p.erro); return; } return abreAprovacaoAgente(p.revisao); }
+  if (!r.ok) { fechaOverlayAgente(); mostraAviso("Agente", r.erro); return; }
+  mostraResultadoAgente(r);
+}
+function abreAprovacaoAgente(rev) {
+  agenteAprovId = rev.id; revisaoTipo = "agente-aprovacao";
+  abreOverlay(`Usar o ${rev.agente} para mudar o navegador?`, [
+    el("p", { textContent: "Para fazer o seu pedido, o navegador vai rodar o programa abaixo na sua pasta de configuração. É a primeira vez, então a decisão é sua." }),
+    el("div", { className: "rev-bloco" }, el("b", { textContent: "Comando exato" }), el("div", { className: "rev-item", textContent: rev.comando })),
+    el("div", { className: "rev-bloco" }, el("b", { textContent: "O que ele poderá fazer" }),
+      el("div", { className: "rev-item", textContent: "ler e editar arquivos só dentro de " + rev.pasta }), el("div", { className: "rev-item", textContent: "NÃO poderá rodar comandos nem instalar plugins por conta própria" }), el("div", { className: "rev-item", textContent: "usa a sua conta do " + rev.agente + " (conta no seu uso)" })),
+    el("p", { className: "rev-nota", textContent: "Antes de cada pedido o navegador tira uma foto da sua personalização, mostra o que mudou depois e deixa você desfazer. Se alguém alterar esta aprovação fora do navegador, ela deixa de valer." })], "Aprovar e continuar", "Cancelar");
+}
+function mostraResultadoAgente(r) {
+  agenteMudanca = r.podeDesfazer ? r.id : null; revisaoTipo = "agente-resultado";
+  const lista = (t, itens) => itens.length ? el("div", { className: "rev-bloco" }, el("b", { textContent: t }), ...itens.map(x => el("div", { className: "rev-item", textContent: x }))) : null;
+  abreOverlay(r.falhou && !r.podeDesfazer ? "O agente não conseguiu" : r.falhou ? "O agente terminou com problema" : "Pronto", [
+    r.motivo ? el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: r.motivo })) : null,
+    r.saida ? el("div", { className: "rev-bloco" }, el("div", { className: "rev-pre", textContent: r.saida })) : null,
+    lista("Arquivos novos", r.diff.adicionados), lista("Arquivos alterados", r.diff.alterados), lista("Arquivos removidos", r.diff.removidos),
+    ...r.plugins.map(p => el("div", { className: "rev-bloco" }, el("b", { textContent: `Plugin novo: ${p.id}` }), el("div", { className: "rev-nota", textContent: "Ainda NÃO está instalado. Revise as permissões antes." }),
+      el("button", { className: "rev-botao", textContent: "Revisar e instalar…", onclick: () => { fechaOverlayAgente(); nav.instalarPlugin(p.caminho).then(abreRevisao); } }))),
+    !r.podeDesfazer && !r.falhou ? el("p", { className: "rev-nota", textContent: "Nada foi alterado." }) : null], r.podeDesfazer ? "Manter" : "Fechar", r.podeDesfazer ? "Desfazer" : null);
+}
 function fechaRevisao(aceitar) {
+  if (revisaoTipo === "agente-trabalhando") { nav.agenteCancelar(); return; }   // a tela fica ate o resultado chegar
+  if (revisaoTipo === "agente-aprovacao") {
+    if (!aceitar) { fechaOverlayAgente(); return; }
+    nav.agenteAprovar(agenteAprovId).then(x => { if (x.ok) pedeAgente(agenteTexto); else { fechaOverlayAgente(); mostraAviso("Agente", x.erro); } });
+    return;
+  }
+  if (revisaoTipo === "agente-resultado") { const id = agenteMudanca; fechaOverlayAgente(); if (!aceitar && id) nav.agenteDesfazer(id).then(x => mostraAviso("Agente", x.ok ? "mudança desfeita" : x.erro)); return; }
   const id = revisaoId, tipo = revisaoTipo, escolha = { marcadores: $("#imp-marc")?.checked === true, historico: $("#imp-hist")?.checked === true };
   revisaoId = null; $("#revisao").hidden = true; nav.paleta(false);
   if (tipo === "importar") {
@@ -131,7 +180,7 @@ function fechaRevisao(aceitar) {
 }
 $("#revisao-sim").onclick = () => fechaRevisao(true);
 $("#revisao-nao").onclick = () => fechaRevisao(false);
-$("#revisao").addEventListener("keydown", ev => { if (ev.key === "Escape") { ev.preventDefault(); fechaRevisao(false); } });
+$("#revisao").addEventListener("keydown", ev => { if (ev.key === "Escape") { ev.preventDefault(); fechaRevisao(revisaoTipo === "agente-resultado"); } });   // Esc nunca desfaz: no resultado, Esc = manter
 
 // ---------------------------------------------------------------- pedido de permissao de um site (camera, localizacao...). Fica na lateral: a pagina nao o cobre.
 let pedidoId = null;
@@ -187,7 +236,7 @@ function abrePaleta(m, prefixo = "") {
   const a = E.abas.find(x => x.id === E.ativa);
   $("#paleta").hidden = false;
   nav.paleta(true);   // esconde a pagina (a view nativa cobriria esta tela)
-  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : m === "plugin-instalar" ? "Cole o endereço https do git ou o caminho da pasta do plugin" : m === "importar" ? "Escolha de onde importar" : m === "importar-arquivo" ? "Caminho completo do arquivo do Arc (.md ou .json)" : m === "plugins" ? "Filtrar plugins" : "Pesquise, digite um endereço ou um comando";
+  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : m === "plugin-instalar" ? "Cole o endereço https do git ou o caminho da pasta do plugin" : m === "agente" ? "Descreva o que você quer mudar no navegador" : m === "importar" ? "Escolha de onde importar" : m === "importar-arquivo" ? "Caminho completo do arquivo do Arc (.md ou .json)" : m === "plugins" ? "Filtrar plugins" : "Pesquise, digite um endereço ou um comando";
   $("#paleta-q").value = prefixo || (m === "atual" && a && a.url !== "about:blank" ? a.url : "");
   sel = 0; sugestoes = []; desenhaLista(); buscaSugestoes();
   $("#paleta-q").focus(); $("#paleta-q").select();
@@ -197,6 +246,7 @@ function calculaItens() {
   const q = $("#paleta-q").value.trim(), ql = q.toLowerCase(), r = [];
   const ativaAba = E.abas.find(x => x.id === E.ativa);
   const espNome = (E.espacos.find(x => x.id === E.espaco) || {}).nome;
+  if (modo === "agente") { if (q) r.push({ rot: `Pedir ao agente: «${q}»`, dica: "Enter", agente: true, f: () => pedeAgente(q) }); return r; }
   if (modo === "importar") {   // lista so o que EXISTE (nada foi lido ainda); ler uma fonte so acontece ao escolhê-la, e mesmo assim nada e importado antes do seu OK
     for (const f of fontesImportar.filter(x => !q || x.nome.toLowerCase().includes(ql))) r.push({ rot: `Ler favoritos e histórico de ${f.nome}`, dica: "só lê uma cópia", f: () => nav.importarLer(f.id).then(abreRevisaoImportar) });
     if (!q || "arc".includes(ql)) r.push({ rot: "Importar do Arc, escolhendo o arquivo…", dica: "Arc Data Export.md ou StorableSidebar.json", f: () => abrePaleta("importar-arquivo") });
@@ -231,6 +281,7 @@ function calculaItens() {
   const ehNovoEspaco = /^espa[cç]o\s/i.test(q);
   if (ehNovoEspaco) r.push({ rot: `Criar espaço «${q.replace(/^espa[cç]o\s+/i, "")}»`, dica: "Enter", f: () => nav.criarEspaco(q.replace(/^espa[cç]o\s+/i, "")) });
   else if (q) r.push({ rot: `${modo === "atual" ? "Ir para" : "Abrir"} «${q}»`, dica: "Enter", f: () => nav.abrir(q, modo) });
+  if (q.length >= 3 && !ehNovoEspaco) r.push({ rot: `Pedir ao agente: «${q}»`, dica: "muda o navegador · ⌘/Ctrl+Enter", agente: true, f: () => pedeAgente(q) });   // o "+" tambem serve para pedir uma mudanca
   const abas = E.abas.filter(a => a.id !== E.ativa && (!q || `${a.titulo} ${a.url}`.toLowerCase().includes(ql)));
   for (const a of abas.slice(0, 6)) r.push({ rot: a.titulo || a.url, dica: (E.espacos.find(x => x.id === a.espaco)?.nome === espNome ? "" : (E.espacos.find(x => x.id === a.espaco) || {}).nome) || "aba", ab: a, f: () => nav.ativarAba(a.id) });
   const abertas = new Set(E.abas.map(a => a.url));
@@ -239,6 +290,7 @@ function calculaItens() {
   for (const h of sugestoes.filter(h => !abertas.has(h.url) && !nosFavs.has(h.url)).slice(0, 5)) r.push({ rot: h.titulo || h.url, dica: dominio(h.url), hist: true, f: () => nav.abrir(h.url, modo) });
   for (const c of cmdsPlugin.filter(c => !q || c.titulo.toLowerCase().includes(ql))) r.push({ rot: c.titulo, dica: `plugin · ${c.pluginNome}`, plug: true, f: () => nav.executarComando(c.plugin, c.id).then(x => { if (!x.ok) mostraAviso(c.pluginNome, x.erro); }) });
   const acoes = [
+    { rot: "Pedir uma mudança ao agente…", f: () => abrePaleta("agente") },
     { rot: "Importar de outro navegador…", f: () => abrePaleta("importar") },
     { rot: "Instalar plugin…", f: () => abrePaleta("plugin-instalar") },
     { rot: "Gerenciar plugins…", f: () => abrePaleta("plugins") },
@@ -261,7 +313,7 @@ function desenhaLista() {
   itens = calculaItens();
   sel = Math.min(sel, Math.max(0, itens.length - 1));
   $("#paleta-lista").replaceChildren(...itens.map((it, i) => el("li", { className: i === sel ? "sel" : "", onmousemove: () => { if (sel !== i) { sel = i; desenhaLista(); } }, onclick: () => executa(i) },
-    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.plug ? "mais" : it.fav ? "estrela" : it.hist ? "relogio" : it.dica === "comando" ? "mais" : "busca"),
+    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.agente ? "faisca" : it.plug ? "mais" : it.fav ? "estrela" : it.hist ? "relogio" : it.dica === "comando" ? "mais" : "busca"),
     el("span", { className: "rotulo", textContent: it.rot }), el("span", { className: "dica", textContent: it.dica || "" }))));
 }
 function executa(i) { const it = itens[i]; if (!it) return; fechaPaleta(); it.f(); }
@@ -270,7 +322,7 @@ $("#paleta-q").addEventListener("keydown", ev => {
   if (ev.key === "Escape") { ev.preventDefault(); fechaPaleta(); }
   else if (ev.key === "ArrowDown") { ev.preventDefault(); sel = (sel + 1) % Math.max(1, itens.length); desenhaLista(); }
   else if (ev.key === "ArrowUp") { ev.preventDefault(); sel = (sel - 1 + itens.length) % Math.max(1, itens.length); desenhaLista(); }
-  else if (ev.key === "Enter") { ev.preventDefault(); executa(sel); }
+  else if (ev.key === "Enter") { ev.preventDefault(); const aq = (ev.metaKey || ev.ctrlKey) ? itens.findIndex(x => x.agente) : -1; executa(aq >= 0 ? aq : sel); }   // Cmd/Ctrl+Enter: pede ao agente direto
 });
 $("#paleta").addEventListener("mousedown", ev => { if (ev.target === $("#paleta")) fechaPaleta(); });   // clicar fora fecha
 

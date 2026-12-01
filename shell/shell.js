@@ -65,7 +65,7 @@ function desenha(e) {
   $("#abas").replaceChildren(el("button", { className: "nova-aba-linha", onclick: () => abrePaleta("nova") }, icone("mais"), "Nova aba"), ...linhas);
   // rodape: espacos
   $("#rodape").replaceChildren(...e.espacos.map(x => el("button", { className: "espaco-ponto" + (x.id === e.espaco ? " ativo" : ""), title: x.nome, style: `--c:${x.cor}`, onclick: () => nav.ativarEspaco(x.id) }, el("span"))),
-    el("button", { className: "icone", title: "Novo espaço", "aria-label": "Novo espaço", onclick: () => abrePaleta("nova", "Espaço ") }, icone("mais")),
+    el("button", { className: "icone", title: "Novo espaço", "aria-label": "Novo espaço", onclick: () => abrePaleta("nova", "Espaço ") }, icone("espaco")),
     el("button", { id: "btn-downloads", className: "icone" + (D.some(d => d.estado === "baixando") ? " ativo" : ""), title: "Downloads", "aria-label": "Downloads", style: D.length ? "" : "display:none", onclick: () => { $("#painel-downloads").hidden = !$("#painel-downloads").hidden; } }, icone("baixar")),
     esp && el("span", { className: "rodape-nome", textContent: esp.nome }));
   if (!$("#paleta").hidden) desenhaLista();
@@ -367,6 +367,7 @@ $("#paleta").addEventListener("mousedown", ev => { if (ev.target === $("#paleta"
 for (const [id, nome] of [["#voltar", "voltar"], ["#avancar", "avancar"], ["#recarregar", "recarregar"], ["#voltar2", "voltar"], ["#avancar2", "avancar"], ["#recarregar2", "recarregar"]]) {
   $(id).replaceChildren(icone(nome)); $(id).onclick = () => nav.acao(nome);
 }
+for (const [id, ic, modo] of [["#terminal", "terminal", "terminais"], ["#terminal2", "terminal", "terminais"], ["#editar", "faisca", "agente"], ["#editar2", "faisca", "agente"]]) { $(id).replaceChildren(icone(ic)); $(id).onclick = () => abrePaleta(modo); }
 $("#pill").onclick = $("#pill2").onclick = () => abrePaleta("atual");
 $("#estrela").onclick = $("#estrela2").onclick = () => nav.marcarPagina();
 new ResizeObserver(medeArea).observe($("#conteudo"));

@@ -1,6 +1,7 @@
 {
   "abas": "arc",
   "tema": "escuro",
+  "barra_de_titulo": "nativa",
   "busca": "https://duckduckgo.com/?q=%s",
   "inicio": "https://duckduckgo.com",
   "dormir_apos_min": 30,

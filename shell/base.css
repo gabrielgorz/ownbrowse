@@ -22,6 +22,9 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 #janela { display: flex; height: 100%; }
 #lateral { width: var(--largura-lateral); flex: none; display: flex; flex-direction: column; gap: 10px; padding: 10px 10px 8px; min-height: 0; }
 #direita { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* Windows/Linux com barra_de_titulo "propria": uma faixa de 36px no alto (arrastavel) e os botoes da janela desenhados pelo sistema sobre ela */
+body.titulo-proprio #janela { margin-top: 36px; height: calc(100% - 36px); }
+body.titulo-proprio::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 36px; -webkit-app-region: drag; }
 /* macOS: os tres botoes da janela ficam sobre o topo da barra lateral */
 body.mac #topo-lateral { padding-left: 74px; -webkit-app-region: drag; }
 body.mac #topo-lateral button { -webkit-app-region: no-drag; }

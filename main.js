@@ -371,7 +371,7 @@ function criaEspaco(nome) {
 function abrePaleta(modo) { win.webContents.send("paleta", modo); }
 
 // ---------------------------------------------------------------- ponte com a interface (so estes comandos existem)
-ipcMain.handle("pronto", () => { carregaConfig(); estado(); return { ajustes: cfg.ajustes, css: cfg.css, plataforma: process.platform }; });
+ipcMain.handle("pronto", () => { carregaConfig(); estado(); return { ajustes: cfg.ajustes, css: cfg.css, plataforma: process.platform, tituloProprio: !MAC && barraPropria() }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; posiciona(); });
 ipcMain.on("nova-aba", (_e, entrada) => novaAba(typeof entrada === "string" ? entrada : undefined));
 ipcMain.on("fechar-aba", (_e, id) => fechaAba(id));
@@ -422,6 +422,11 @@ function dormeAbasParadas() {
   if (mudou) estado();
 }
 
+// Lido do arquivo ANTES da janela existir (o titleBarStyle so vale na criacao). Qualquer problema = barra nativa, a opcao segura.
+function barraPropria() {
+  try { const a = JSON.parse(fs.readFileSync(path.join(CONFIG, "ajustes.json"), "utf8")); return !validaAjustes(a) && a.barra_de_titulo === "propria"; } catch { return false; }
+}
+
 // ---------------------------------------------------------------- partida
 if (CLONAR) {   // `navegador --clonar-interface`: sem janela
   app.whenReady().then(() => {
@@ -442,7 +447,8 @@ if (CLONAR) {   // `navegador --clonar-interface`: sem janela
   escreveGuia();
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
     // macOS: sem barra de titulo, com os tres botoes sobre a barra lateral. Windows/Linux: barra nativa (a personalizada ainda nao foi testada la).
-    ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } } : {}),
+    ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } }
+      : barraPropria() ? { titleBarStyle: "hidden", titleBarOverlay: { color: "#14141a", symbolColor: "#f2f2f6", height: 36 } } : {}),   // Windows/Linux: so se a pessoa ligou (nao testado la)
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   if (!MAC) win.setMenuBarVisibility(false);   // sem barra de menu; os atalhos do teclas.json continuam valendo
   carregaInterface();
@@ -555,6 +561,13 @@ async function autoteste() {
     p = pede(); const voltou = await ate(pedidoVisivel, 4000); await responde("#permissao-nao", false); await p;
     ok("permissoes: revogar faz o site voltar a perguntar", voltou && !Object.keys(sitesPerm).length);
     srv3.close(); fechaAba(abaPerm.id); await espera(300);
+
+    // ---- barra de titulo propria (Windows/Linux): aqui so o LAYOUT e conferido, simulando a classe; os botoes reais do sistema nao existem no macOS
+    const yAntes = abaAtiva().view.getBounds().y;
+    await js("document.body.classList.add('titulo-proprio')");
+    const y1 = await ate(() => abaAtiva().view.getBounds().y >= yAntes + 36, 4000);
+    await js("document.body.classList.remove('titulo-proprio')");
+    ok("barra de titulo propria: a pagina desce 36px e volta (layout; botoes reais so em Windows/Linux)", y1 && await ate(() => abaAtiva().view.getBounds().y === yAntes, 4000), `${yAntes} -> +36`);
 
     // ---- tema claro: a interface E os sites passam a ver prefers-color-scheme: light
     fs.writeFileSync(aj, ajOrig.replace('"tema": "escuro"', '"tema": "claro"'));

@@ -190,4 +190,4 @@ nav.aoMudarAbas(desenha);
 nav.aoMudarConfig(aplicaConfig);
 nav.aoMudarDownloads(desenhaDownloads);
 nav.aoAbrirPaleta(m => abrePaleta(m));
-nav.pronto().then(r => { if (r.plataforma === "darwin") document.body.classList.add("mac"); aplicaConfig(r); });
+nav.pronto().then(r => { if (r.plataforma === "darwin") document.body.classList.add("mac"); if (r.tituloProprio) document.body.classList.add("titulo-proprio"); aplicaConfig(r); });

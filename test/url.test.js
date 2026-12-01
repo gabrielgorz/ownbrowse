@@ -141,6 +141,11 @@ test("camadas: ajuste novo ganha o padrao sem reescrever o arquivo do usuario", 
   assert.deepEqual(usuario, { abas: "topo", tema: "claro" });                      // e o objeto/arquivo dele nao muda
   assert.deepEqual(Object.keys(padroesAjustes(CAMPOS_AJUSTES)), Object.keys(CAMPOS_AJUSTES));
 });
+test("barra_de_titulo: so aceita nativa ou propria", () => {
+  const base = { abas: "arc", busca: "https://d.com/?q=%s", inicio: "https://d.com" };
+  assert.equal(validaAjustes({ ...base, barra_de_titulo: "propria" }), null); assert.equal(validaAjustes({ ...base, barra_de_titulo: "nativa" }), null);
+  assert.ok(validaAjustes({ ...base, barra_de_titulo: "escondida" }));
+});
 test("camadas: atalhos novos sao listados, nunca recolocados", () => {
   const padrao = { "CommandOrControl+T": "paleta-nova-aba", "CommandOrControl+F": "buscar-na-pagina", "CommandOrControl+W": "fechar-aba" };
   const usuario = { "CommandOrControl+T": "paleta-nova-aba", "Alt+W": "fechar-aba" };   // trocou W por Alt+W e nao tem o F

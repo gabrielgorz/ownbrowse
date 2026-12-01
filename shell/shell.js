@@ -1,35 +1,116 @@
 // Interface do navegador. Fala com o processo principal so por `window.nav` (preload.js). Sem innerHTML: so DOM.
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...filhos) => { const e = Object.assign(document.createElement(tag), props); e.append(...filhos.filter(Boolean)); return e; };
-let ativa = null;
+const SVG = "http://www.w3.org/2000/svg";
+const ICONES = { voltar: "M15 5l-7 7 7 7", avancar: "M9 5l7 7-7 7", recarregar: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", mais: "M12 5v14M5 12h14", fechar: "M6 6l12 12M18 6L6 18",
+  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4" };
+const icone = nome => { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(SVG, "path"); p.setAttribute("d", ICONES[nome]); s.append(p); return s; };
+let E = { abas: [], ativa: null, espaco: null, espacos: [] };   // ultimo estado vindo do processo principal
 
-function desenhaAbas({ abas, ativa: id }) {
-  ativa = id;
-  const nova = el("button", { id: "nova", title: "Nova aba", textContent: "+", onclick: () => nav.novaAba() });
-  $("#abas").replaceChildren(...abas.map(a => el("div", { className: "aba" + (a.id === id ? " ativa" : "") + (a.dormindo ? " dormindo" : ""), title: (a.dormindo ? "Dormindo (sem memoria usada) · " : "") + a.url, onclick: () => nav.ativarAba(a.id) },
-    a.carregando && el("span", { className: "gira" }),
+const dominio = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+function favicon(a) {   // icone do site; sem ele, uma bolinha com a inicial
+  if (a.favicon) { const i = el("img", { className: "favicon", src: a.favicon, alt: "" }); i.onerror = () => i.replaceWith(inicial(a)); return i; }
+  return inicial(a);
+}
+const inicial = a => el("span", { className: "favicon", textContent: (dominio(a.url) || a.titulo || "?")[0].toUpperCase() });
+
+function desenha(e) {
+  E = e;
+  const esp = e.espacos.find(x => x.id === e.espaco) || e.espacos[0];
+  if (esp) document.documentElement.style.setProperty("--cor-espaco", esp.cor);
+  const doEspaco = e.abas.filter(a => a.espaco === e.espaco);
+  const ativaAba = e.abas.find(a => a.id === e.ativa);
+
+  // endereco atual (o "pill"): so o dominio, como no Arc; clicar abre a barra de comandos
+  for (const id of ["#pill", "#pill2"]) {
+    const t = ativaAba && ativaAba.url !== "about:blank" ? dominio(ativaAba.url) || ativaAba.url : "Pesquise ou digite um endereço";
+    $(id).replaceChildren(icone(ativaAba?.url.startsWith("https:") ? "cadeado" : "busca"), el("span", { className: "pill-texto" + (ativaAba && ativaAba.url !== "about:blank" ? "" : " vazio"), textContent: t }));
+    $(id).title = ativaAba?.url || "";
+  }
+  // favoritos = abas fixas do espaco
+  $("#favoritos").replaceChildren(...doEspaco.filter(a => a.fixa).map(a => el("button", { className: "fav" + (a.id === e.ativa ? " ativa" : "") + (a.dormindo ? " dormindo" : ""), title: a.titulo || a.url,
+    onclick: () => nav.ativarAba(a.id), oncontextmenu: ev => { ev.preventDefault(); nav.fixar(a.id); } }, favicon(a), a.carregando && el("span", { className: "gira" }))));
+  // abas soltas do espaco
+  const linhas = doEspaco.filter(a => !a.fixa).map(a => el("div", { className: "aba" + (a.id === e.ativa ? " ativa" : "") + (a.dormindo ? " dormindo" : ""), title: (a.dormindo ? "Dormindo (sem memória usada) · " : "") + a.url, onclick: () => nav.ativarAba(a.id) },
+    a.carregando ? el("span", { className: "gira" }) : favicon(a),
     el("span", { className: "titulo", textContent: a.titulo || a.url }),
-    el("button", { className: "fechar", title: "Fechar aba", textContent: "×", onclick: e => { e.stopPropagation(); nav.fecharAba(a.id); } }))), nova);
-  const a = abas.find(x => x.id === id);
-  if (a && document.activeElement !== $("#endereco")) $("#endereco").value = a.url === "about:blank" ? "" : a.url;
+    el("span", { className: "acoes" },
+      el("button", { title: "Fixar aba", "aria-label": "Fixar aba", onclick: ev => { ev.stopPropagation(); nav.fixar(a.id); } }, icone("fixar")),
+      el("button", { title: "Fechar aba", "aria-label": "Fechar aba", onclick: ev => { ev.stopPropagation(); nav.fecharAba(a.id); } }, icone("fechar")))));
+  $("#abas").replaceChildren(el("button", { className: "nova-aba-linha", onclick: () => abrePaleta("nova") }, icone("mais"), "Nova aba"), ...linhas);
+  // rodape: espacos
+  $("#rodape").replaceChildren(...e.espacos.map(x => el("button", { className: "espaco-ponto" + (x.id === e.espaco ? " ativo" : ""), title: x.nome, style: `--c:${x.cor}`, onclick: () => nav.ativarEspaco(x.id) }, el("span"))),
+    el("button", { className: "icone", title: "Novo espaço", "aria-label": "Novo espaço", onclick: () => abrePaleta("nova", "Espaço ") }, icone("mais")),
+    esp && el("span", { className: "rodape-nome", textContent: esp.nome }));
+  if (!$("#paleta").hidden) desenhaLista();
 }
 function aplicaConfig({ ajustes, css, erros }) {
   if (ajustes) document.body.dataset.abas = ajustes.abas;
   $("#estilo-usuario").textContent = css || "";
-  const e = $("#erro"); e.hidden = !(erros && erros.length); e.textContent = (erros || []).join("\n");
+  const x = $("#erro"); x.hidden = !(erros && erros.length); x.textContent = (erros || []).join("\n");
   medeArea();   // mudar layout muda onde a pagina da aba deve ser desenhada
 }
 // O processo principal desenha a pagina por cima de #conteudo: diga a ele onde esse retangulo esta.
 // (DOMRect nao atravessa a ponte segura: perde os campos. Por isso vai um objeto simples.)
-function medeArea() { requestAnimationFrame(() => { const r = $("#conteudo").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }); }
+// (Sem requestAnimationFrame: ele fica parado com a janela coberta, e getBoundingClientRect ja forca o layout.)
+function medeArea() { const r = $("#conteudo").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
 
-$("#endereco").addEventListener("keydown", e => { if (e.key === "Enter") { nav.ir(e.target.value); e.target.blur(); } });
-$("#endereco").addEventListener("focus", e => e.target.select());
-$("#voltar").onclick = () => nav.acao("voltar");
-$("#avancar").onclick = () => nav.acao("avancar");
-$("#recarregar").onclick = () => nav.acao("recarregar");
+// ---------------------------------------------------------------- barra de comandos
+let modo = "nova", sel = 0, itens = [];
+function abrePaleta(m, prefixo = "") {
+  modo = m;
+  const a = E.abas.find(x => x.id === E.ativa);
+  $("#paleta").hidden = false;
+  nav.paleta(true);   // esconde a pagina (a view nativa cobriria esta tela)
+  $("#paleta-q").value = prefixo || (m === "atual" && a && a.url !== "about:blank" ? a.url : "");
+  sel = 0; desenhaLista();
+  $("#paleta-q").focus(); $("#paleta-q").select();
+}
+function fechaPaleta() { $("#paleta").hidden = true; nav.paleta(false); }
+function calculaItens() {
+  const q = $("#paleta-q").value.trim(), ql = q.toLowerCase(), r = [];
+  const ativaAba = E.abas.find(x => x.id === E.ativa);
+  const espNome = (E.espacos.find(x => x.id === E.espaco) || {}).nome;
+  const ehNovoEspaco = /^espa[cç]o\s/i.test(q);
+  if (ehNovoEspaco) r.push({ rot: `Criar espaço «${q.replace(/^espa[cç]o\s+/i, "")}»`, dica: "Enter", f: () => nav.criarEspaco(q.replace(/^espa[cç]o\s+/i, "")) });
+  else if (q) r.push({ rot: `${modo === "atual" ? "Ir para" : "Abrir"} «${q}»`, dica: "Enter", f: () => nav.abrir(q, modo) });
+  const abas = E.abas.filter(a => a.id !== E.ativa && (!q || `${a.titulo} ${a.url}`.toLowerCase().includes(ql)));
+  for (const a of abas.slice(0, 6)) r.push({ rot: a.titulo || a.url, dica: (E.espacos.find(x => x.id === a.espaco)?.nome === espNome ? "" : (E.espacos.find(x => x.id === a.espaco) || {}).nome) || "aba", ab: a, f: () => nav.ativarAba(a.id) });
+  const acoes = [
+    { rot: "Nova aba", f: () => nav.novaAba() },
+    { rot: ativaAba?.fixa ? "Desafixar esta aba" : "Fixar esta aba", f: () => ativaAba && nav.fixar(ativaAba.id) },
+    { rot: "Fechar esta aba", f: () => ativaAba && nav.fecharAba(ativaAba.id) },
+    { rot: "Recarregar", f: () => nav.acao("recarregar") },
+    { rot: "Inspecionar a interface do navegador", f: () => nav.acao("inspecionar-interface") },
+  ];
+  for (const x of acoes) if (q && x.rot.toLowerCase().includes(ql)) r.push({ ...x, dica: "comando" });
+  if (!q) for (const x of acoes.slice(0, 3)) r.push({ ...x, dica: "comando" });
+  return r;
+}
+function desenhaLista() {
+  itens = calculaItens();
+  sel = Math.min(sel, Math.max(0, itens.length - 1));
+  $("#paleta-lista").replaceChildren(...itens.map((it, i) => el("li", { className: i === sel ? "sel" : "", onmousemove: () => { if (sel !== i) { sel = i; desenhaLista(); } }, onclick: () => executa(i) },
+    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.dica === "comando" ? "mais" : "busca"),
+    el("span", { className: "rotulo", textContent: it.rot }), el("span", { className: "dica", textContent: it.dica || "" }))));
+}
+function executa(i) { const it = itens[i]; if (!it) return; fechaPaleta(); it.f(); }
+$("#paleta-q").addEventListener("input", () => { sel = 0; desenhaLista(); });
+$("#paleta-q").addEventListener("keydown", ev => {
+  if (ev.key === "Escape") { ev.preventDefault(); fechaPaleta(); }
+  else if (ev.key === "ArrowDown") { ev.preventDefault(); sel = (sel + 1) % Math.max(1, itens.length); desenhaLista(); }
+  else if (ev.key === "ArrowUp") { ev.preventDefault(); sel = (sel - 1 + itens.length) % Math.max(1, itens.length); desenhaLista(); }
+  else if (ev.key === "Enter") { ev.preventDefault(); executa(sel); }
+});
+$("#paleta").addEventListener("mousedown", ev => { if (ev.target === $("#paleta")) fechaPaleta(); });   // clicar fora fecha
+
+// ---------------------------------------------------------------- ligacoes
+for (const [id, nome] of [["#voltar", "voltar"], ["#avancar", "avancar"], ["#recarregar", "recarregar"], ["#voltar2", "voltar"], ["#avancar2", "avancar"], ["#recarregar2", "recarregar"]]) {
+  $(id).replaceChildren(icone(nome)); $(id).onclick = () => nav.acao(nome);
+}
+$("#pill").onclick = $("#pill2").onclick = () => abrePaleta("atual");
 new ResizeObserver(medeArea).observe($("#conteudo"));
-nav.aoMudarAbas(desenhaAbas);
+nav.aoMudarAbas(desenha);
 nav.aoMudarConfig(aplicaConfig);
-nav.aoFocarEndereco(() => $("#endereco").focus());
-nav.pronto().then(aplicaConfig);
+nav.aoAbrirPaleta(m => abrePaleta(m));
+nav.pronto().then(r => { if (r.plataforma === "darwin") document.body.classList.add("mac"); aplicaConfig(r); });

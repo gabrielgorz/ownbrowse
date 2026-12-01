@@ -13,8 +13,13 @@ npm run selftest   # abre, navega, troca estilo/layout, quebra a config de prop�
 ```
 
 ## O que tem
-Abas (`Ctrl/Cmd+T`, `W`, `Ctrl+Tab`), barra de endereço com busca, voltar/avançar/recarregar, abas no topo ou na lateral, tema por CSS,
-teclas configuráveis, recarga automática da interface, faixa de erro quando um arquivo de config está inválido.
+Interface inspirada no Arc (sem o nome, o logotipo nem os ícones dele): barra lateral com o endereço atual, **favoritos** (abas fixas, em grade),
+abas com ícone do site, **espaços** coloridos (cada um com as suas abas; o fundo toma a cor do espaço), página como cartão arredondado e **barra de comandos**
+(`Cmd/Ctrl+T` nova aba, `Cmd/Ctrl+L` ir para: busca abas, abre endereços, cria espaço com "espaço Nome", e roda comandos). `Cmd/Ctrl+D` fixa a aba.
+Espaços e abas fixas persistem entre aberturas (`estado.json` na pasta de dados do app). Também: busca, voltar/avançar/recarregar, layout clássico `"topo"`,
+tema por CSS, teclas configuráveis, recarga automática da interface, faixa de erro quando um arquivo de config está inválido.
+
+No macOS a janela não tem barra de título (os três botões ficam sobre a barra lateral). No Windows/Linux fica a barra nativa: a personalizada ainda não foi testada lá.
 
 ## Leveza (medido no macOS, Electron 45)
 Instalado 250 MB (quase tudo é o Chromium); instalador .dmg 113 MB. Memória com 6 abas: 942 MB; com 5 dormindo: 460 MB (-51%). Tirar idiomas economizou só 3 MB no Mac (o peso é o motor). O código do app em si é ~6 MB. Dormir aba é a única alavanca grande de memória.

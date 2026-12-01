@@ -1,7 +1,9 @@
 {
-  "CommandOrControl+T": "nova-aba",
+  "CommandOrControl+T": "paleta-nova-aba",
+  "CommandOrControl+L": "paleta-endereco",
   "CommandOrControl+W": "fechar-aba",
-  "CommandOrControl+L": "foco-endereco",
+  "CommandOrControl+D": "fixar-aba",
+  "CommandOrControl+Alt+Right": "espaco-proximo",
   "CommandOrControl+R": "recarregar",
   "CommandOrControl+[": "voltar",
   "CommandOrControl+]": "avancar",

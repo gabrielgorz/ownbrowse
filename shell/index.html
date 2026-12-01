@@ -2,23 +2,39 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src https: http: data:">
   <title>Navegador</title>
   <link rel="stylesheet" href="base.css">
   <style id="estilo-usuario"></style>
 </head>
-<body data-abas="topo">
+<body data-abas="arc">
   <div id="janela">
-    <aside id="abas"></aside>
+    <aside id="lateral">
+      <div id="topo-lateral">
+        <button id="voltar" class="icone" title="Voltar" aria-label="Voltar"></button>
+        <button id="avancar" class="icone" title="Avançar" aria-label="Avançar"></button>
+        <button id="recarregar" class="icone" title="Recarregar" aria-label="Recarregar"></button>
+      </div>
+      <button id="pill" title="Abrir a barra de comandos (Ctrl/Cmd+L)"></button>
+      <div id="favoritos"></div>
+      <div id="abas"></div>
+      <footer id="rodape"></footer>
+    </aside>
     <div id="direita">
       <header id="barra">
-        <button id="voltar" title="Voltar" aria-label="Voltar">‹</button>
-        <button id="avancar" title="Avançar" aria-label="Avançar">›</button>
-        <button id="recarregar" title="Recarregar" aria-label="Recarregar">↻</button>
-        <input id="endereco" type="text" spellcheck="false" autocomplete="off" placeholder="Digite um endereço ou uma busca" aria-label="Endereço">
+        <button id="voltar2" class="icone" title="Voltar" aria-label="Voltar"></button>
+        <button id="avancar2" class="icone" title="Avançar" aria-label="Avançar"></button>
+        <button id="recarregar2" class="icone" title="Recarregar" aria-label="Recarregar"></button>
+        <button id="pill2" title="Abrir a barra de comandos"></button>
       </header>
       <div id="erro" hidden></div>
       <main id="conteudo"></main>
+    </div>
+  </div>
+  <div id="paleta" hidden>
+    <div id="paleta-caixa" role="dialog" aria-label="Barra de comandos">
+      <input id="paleta-q" type="text" spellcheck="false" autocomplete="off" placeholder="Pesquise, digite um endereço ou um comando" aria-label="Barra de comandos">
+      <ul id="paleta-lista"></ul>
     </div>
   </div>
   <script src="shell.js"></script>

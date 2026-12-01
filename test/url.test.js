@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { resolve, permitida, validaAjustes, validaTeclas } = require("../url.js");
+const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado } = require("../url.js");
 
 test("resolve: dominio, busca, esquema perigoso", () => {
   assert.equal(resolve("github.com"), "https://github.com/");
@@ -18,9 +18,21 @@ test("valida config", () => {
   assert.equal(validaAjustes({ abas: "topo", busca: "https://d.com/?q=%s", inicio: "https://d.com" }), null);
   assert.equal(validaAjustes({ abas: "topo", busca: "https://d.com/?q=%s", inicio: "https://d.com", dormir_apos_min: 30 }), null);
   assert.ok(validaAjustes({ abas: "topo", busca: "https://d.com/?q=%s", inicio: "https://d.com", dormir_apos_min: "30" }));
-  assert.ok(validaAjustes({ abas: "esquerda", busca: "https://d.com/?q=%s", inicio: "https://d.com" }));
-  assert.ok(validaAjustes({ abas: "topo", busca: "javascript:%s", inicio: "https://d.com" }));
+  assert.ok(validaAjustes({ abas: "lateral", busca: "https://d.com/?q=%s", inicio: "https://d.com" }));
+  assert.ok(validaAjustes({ abas: "arc", busca: "javascript:%s", inicio: "https://d.com" }));
   assert.equal(validaTeclas({ "CommandOrControl+T": "nova-aba" }), null);
   assert.ok(validaTeclas({ "CommandOrControl+T": "formatar-disco" }));
   assert.ok(validaTeclas({ "T": "nova-aba" }));
+});
+test("limpaEstado: aceita o bom, descarta lixo e esquema perigoso", () => {
+  const bom = { espacos: [{ id: 1, nome: "Principal", cor: "#7c7cf5", fixas: [{ url: "https://a.com/", titulo: "A", favicon: "https://a.com/i.png" }] }], espacoAtivo: 1 };
+  assert.deepEqual(limpaEstado(bom), bom);
+  const sujo = { espacos: [{ id: 1, nome: "X", cor: "red", fixas: [] }, { id: 2, nome: "Y", cor: "#112233", fixas: [{ url: "javascript:1" }, { url: "file:///x" }, { url: "https://ok.com", favicon: "javascript:1" }] }], espacoAtivo: 99 };
+  const r = limpaEstado(sujo);
+  assert.equal(r.espacos.length, 1);                       // cor invalida some
+  assert.deepEqual(r.espacos[0].fixas.map(f => f.url), ["https://ok.com/".replace(/\/$/, "")]);
+  assert.equal(r.espacos[0].fixas[0].favicon, "");          // favicon que nao e http(s) e descartado
+  assert.equal(r.espacoAtivo, 2);                           // ativo inexistente cai no primeiro
+  assert.equal(limpaEstado(null), null);
+  assert.equal(limpaEstado({ espacos: [] }), null);
 });

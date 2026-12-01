@@ -1,14 +1,22 @@
-// Processo principal: janela, abas (uma WebContentsView por aba), menu de teclas e a vigia dos arquivos de config/.
+// Processo principal: janela, espacos, abas (uma WebContentsView por aba), menu de teclas e a vigia dos arquivos de config/.
 // Roda igual no macOS, Windows e Linux: so usa caminhos do `path`, atalhos "CommandOrControl" e nada especifico de sistema.
 const { app, BrowserWindow, WebContentsView, ipcMain, Menu } = require("electron");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
-const { resolve, permitida, validaAjustes, validaTeclas } = require("./url.js");
+const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado } = require("./url.js");
 
 const CONFIG = process.env.NAVEGADOR_CONFIG || path.join(__dirname, "config");
 const TESTE = process.argv.includes("--teste"), MEDIR = process.argv.includes("--medir");
+// Teste e medicao nunca tocam no seu estado de verdade (espacos e abas fixas).
+if (process.env.NAVEGADOR_DADOS) app.setPath("userData", process.env.NAVEGADOR_DADOS);
+else if (TESTE || MEDIR) app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "navegador-")));
+
+const MAC = process.platform === "darwin";
+const CORES = ["#7c7cf5", "#f5a623", "#34c759", "#ff5c8a", "#4cc9f0", "#b07cf5"];
 let win, abas = [], ativa = null, proxId = 1, area = { x: 0, y: 80, width: 800, height: 600 };
 let cfg = { ajustes: null, teclas: null, css: "" };
+let espacos = [], espaco = null, paleta = false;   // paleta = barra de comandos aberta (a pagina some, porque a view nativa cobriria a interface)
 
 // ---------------------------------------------------------------- config (arquivos que o agente edita)
 function le(nome) { return fs.readFileSync(path.join(CONFIG, nome), "utf8"); }
@@ -18,42 +26,82 @@ function carregaConfig() {
   try { const a = JSON.parse(le("ajustes.json")); const e = validaAjustes(a); e ? erros.push(`ajustes.json: ${e}`) : (novo.ajustes = a); } catch (e) { erros.push(`ajustes.json: ${e.message}`); }
   try { const t = JSON.parse(le("teclas.json")); const e = validaTeclas(t); e ? erros.push(`teclas.json: ${e}`) : (novo.teclas = t); } catch (e) { erros.push(`teclas.json: ${e.message}`); }
   try { novo.css = le("estilo.css"); } catch (e) { erros.push(`estilo.css: ${e.message}`); }
+  marcaVista = marcas();
   cfg = novo;   // so o que passou na validacao muda; o resto fica na ultima versao boa
   const arq = path.join(CONFIG, "erro.txt");
   if (erros.length) fs.writeFileSync(arq, erros.join("\n") + "\n"); else fs.rmSync(arq, { force: true });
   montaMenu();
   win?.webContents.send("config", { ajustes: cfg.ajustes, css: cfg.css, erros });
 }
+const ARQS_CONFIG = ["ajustes.json", "teclas.json", "estilo.css"];
+const marcas = () => ARQS_CONFIG.map(n => { try { return fs.statSync(path.join(CONFIG, n)).mtimeMs; } catch { return 0; } }).join(",");
+let marcaVista = "";
 function vigia() {
   let t;
   fs.watch(CONFIG, (_ev, nome) => { if (nome === "erro.txt") return; clearTimeout(t); t = setTimeout(carregaConfig, 150); });
+  // fs.watch perde eventos de vez em quando (macOS, Windows, pastas sincronizadas): conferir as datas a cada 1 s garante que a edicao sempre chega
+  setInterval(() => { if (marcas() !== marcaVista) carregaConfig(); }, 1000);
+}
+
+// ---------------------------------------------------------------- estado que persiste: espacos e abas fixas (userData/estado.json)
+const ARQ_ESTADO = () => path.join(app.getPath("userData"), "estado.json");
+function carregaEstado() {
+  let d = null;
+  try { d = limpaEstado(JSON.parse(fs.readFileSync(ARQ_ESTADO(), "utf8"))); } catch { /* primeira vez ou arquivo ruim: comeca do zero */ }
+  espacos = d?.espacos || [{ id: 1, nome: "Principal", cor: CORES[0], fixas: [] }];
+  espaco = d?.espacoAtivo ?? espacos[0].id;
+  for (const e of espacos) for (const f of e.fixas) {   // fixa nasce dormindo: aparece na barra sem gastar memoria ate voce clicar
+    abas.push({ id: proxId++, view: null, titulo: f.titulo || f.url, url: f.url, favicon: f.favicon, carregando: false, ultimoUso: 0, dormindo: true, fixa: true, espaco: e.id });
+  }
+}
+let salvando;
+function salva() {
+  clearTimeout(salvando);
+  salvando = setTimeout(() => {
+    const dados = { espacoAtivo: espaco, espacos: espacos.map(e => ({ id: e.id, nome: e.nome, cor: e.cor,
+      fixas: abas.filter(a => a.fixa && a.espaco === e.id).map(a => ({ url: a.url, titulo: a.titulo, favicon: a.favicon || "" })) })) };
+    try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.writeFileSync(ARQ_ESTADO(), JSON.stringify(dados, null, 2)); } catch (e) { console.error("nao salvou o estado:", e.message); }
+  }, 400);
 }
 
 // ---------------------------------------------------------------- menu = teclas.json
 const ACOES = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
-  "foco-endereco": () => win.webContents.send("foco-endereco"),
+  "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
+  "fixar-aba": () => ativa && fixaAba(ativa), "espaco-proximo": () => vaiEspaco(1),
   "recarregar": () => ativaWC()?.reload(), "voltar": () => ativaWC()?.navigationHistory.goBack(), "avancar": () => ativaWC()?.navigationHistory.goForward(),
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
 };
 function montaMenu() {
   const itens = Object.entries(cfg.teclas || {}).map(([tecla, acao]) => ({ label: acao, accelerator: tecla, click: ACOES[acao] }));
-  const edit = process.platform === "darwin" ? [{ role: "appMenu" }] : [];
+  const edit = MAC ? [{ role: "appMenu" }] : [];
   Menu.setApplicationMenu(Menu.buildFromTemplate([...edit, { label: "Navegador", submenu: itens }, { role: "editMenu" }]));
 }
 
 // ---------------------------------------------------------------- abas
 const ativaWC = () => abas.find(a => a.id === ativa)?.view?.webContents;
+const abaAtiva = () => abas.find(a => a.id === ativa);
 function estado() {
-  win?.webContents.send("abas", { ativa, abas: abas.map(a => ({ id: a.id, titulo: a.titulo, url: a.url, carregando: a.carregando, dormindo: a.dormindo })) });
+  win?.webContents.send("abas", { ativa, espaco, espacos: espacos.map(({ id, nome, cor }) => ({ id, nome, cor })),
+    abas: abas.map(a => ({ id: a.id, titulo: a.titulo, url: a.url, carregando: a.carregando, dormindo: a.dormindo, favicon: a.favicon || "", fixa: !!a.fixa, espaco: a.espaco })) });
 }
-function posiciona() { const a = abas.find(x => x.id === ativa); a?.view?.setBounds({ x: Math.round(area.x), y: Math.round(area.y), width: Math.round(area.width), height: Math.round(area.height) }); }
+function posiciona() { abaAtiva()?.view?.setBounds({ x: Math.round(area.x), y: Math.round(area.y), width: Math.round(area.width), height: Math.round(area.height) }); }
+function mostraView() {
+  const a = abaAtiva();
+  if (!a?.view || paleta) return;
+  win.contentView.addChildView(a.view);
+  try { a.view.setBorderRadius(10); } catch { /* versao sem suporte: fica com canto reto */ }
+  posiciona(); a.view.webContents.focus();
+}
+function escondeView() { const a = abaAtiva(); if (a?.view) win.contentView.removeChildView(a.view); }
+
 // Cria (ou recria, ao acordar) a pagina de uma aba. Conteudo de site: sem Node, sem preload, isolado e em sandbox. Nada da interface vaza para ele.
 function criaView(a) {
   const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
   const wc = view.webContents;
   a.view = view;
-  wc.on("page-title-updated", (_e, t) => { a.titulo = t; estado(); });
+  wc.on("page-title-updated", (_e, t) => { a.titulo = t; estado(); if (a.fixa) salva(); });
+  wc.on("page-favicon-updated", (_e, icones) => { const f = icones.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; estado(); if (a.fixa) salva(); } });
   wc.on("did-start-loading", () => { a.carregando = true; estado(); });
   wc.on("did-stop-loading", () => { a.carregando = false; estado(); });
   wc.on("did-navigate", (_e, u) => { a.url = u; estado(); });
@@ -64,7 +112,7 @@ function criaView(a) {
 }
 function novaAba(entrada) {
   const url = resolve(entrada, cfg.ajustes?.busca) || cfg.ajustes?.inicio || "about:blank";
-  const a = { id: proxId++, view: null, titulo: "Nova aba", url, carregando: true, ultimoUso: Date.now(), dormindo: false };
+  const a = { id: proxId++, view: null, titulo: "Nova aba", url, favicon: "", carregando: true, ultimoUso: Date.now(), dormindo: false, fixa: false, espaco };
   criaView(a);
   abas.push(a);
   ativaAba(a.id);
@@ -72,18 +120,75 @@ function novaAba(entrada) {
   return a;
 }
 function ativaAba(id) {
-  const velha = abas.find(a => a.id === ativa);
-  if (velha) { win.contentView.removeChildView(velha.view); velha.ultimoUso = Date.now(); }
+  const nova = abas.find(x => x.id === id);
+  if (!nova) return;
+  const velha = abaAtiva();
+  if (velha?.view) { win.contentView.removeChildView(velha.view); velha.ultimoUso = Date.now(); }
   ativa = id;
-  const a = abas.find(x => x.id === id);
-  if (a) {
-    if (a.dormindo) { criaView(a); a.dormindo = false; a.carregando = true; a.view.webContents.loadURL(a.url); }   // acorda: recarrega o endereco (shortcut: o historico de voltar/avancar da aba se perde ao dormir)
-    a.ultimoUso = Date.now();
-    win.contentView.addChildView(a.view); posiciona(); a.view.webContents.focus();
-  }
+  if (nova.espaco !== espaco) { espaco = nova.espaco; salva(); }
+  if (nova.dormindo) { criaView(nova); nova.dormindo = false; nova.carregando = true; nova.view.webContents.loadURL(nova.url); }   // acorda: recarrega o endereco (shortcut: o historico de voltar/avancar da aba se perde ao dormir)
+  nova.ultimoUso = Date.now();
+  mostraView();
   estado();
 }
-// Dormir = destruir a pagina (libera a memoria do renderer) e guardar so endereco e titulo. Nao dorme: a aba ativa, a que toca som, a que esta carregando.
+function dormeAba(a) { if (a.view && !a.view.webContents.isDestroyed()) a.view.webContents.close(); a.view = null; a.dormindo = true; }
+function fechaAba(id) {
+  const i = abas.findIndex(a => a.id === id);
+  if (i < 0) return;
+  const a = abas[i];
+  const doEspaco = abas.filter(x => x.espaco === a.espaco && x.id !== id);
+  if (a.fixa) {   // fechar uma fixa so a poe para dormir (como no Arc); para tirar, desafixe
+    if (ativa === id) escondeView();
+    dormeAba(a);
+    const outra = doEspaco.filter(x => !x.dormindo).sort((x, y) => y.ultimoUso - x.ultimoUso)[0];
+    if (ativa === id) { outra ? ativaAba(outra.id) : (ativa = null, novaAba()); } else estado();
+    return;
+  }
+  if (ativa === id) escondeView();
+  abas.splice(i, 1);
+  if (a.view) a.view.webContents.close();
+  if (ativa === id) {
+    const vizinha = doEspaco.find(x => abas.indexOf(x) >= i) || doEspaco.at(-1);   // a aba que ficou no lugar da fechada, ou a ultima
+    ativa = null;
+    vizinha ? ativaAba(vizinha.id) : novaAba();
+  } else estado();
+}
+function fixaAba(id) { const a = abas.find(x => x.id === id); if (!a || !permitida(a.url) || a.url === "about:blank") return; a.fixa = !a.fixa; salva(); estado(); }
+function vai(d) { const lista = abas.filter(a => a.espaco === espaco); const i = lista.findIndex(a => a.id === ativa); if (i >= 0) ativaAba(lista[(i + d + lista.length) % lista.length].id); }
+function ativaEspaco(id) {
+  if (!espacos.some(e => e.id === id)) return;
+  const alvo = abas.filter(a => a.espaco === id).sort((x, y) => y.ultimoUso - x.ultimoUso)[0];
+  espaco = id; salva();
+  if (alvo) ativaAba(alvo.id); else { escondeView(); ativa = null; novaAba(); }
+}
+function vaiEspaco(d) { const i = espacos.findIndex(e => e.id === espaco); ativaEspaco(espacos[(i + d + espacos.length) % espacos.length].id); }
+function criaEspaco(nome) {
+  const n = String(nome || "").trim().slice(0, 40) || `Espaço ${espacos.length + 1}`;
+  if (espacos.length >= 20) return;
+  const id = Math.max(...espacos.map(e => e.id)) + 1;
+  espacos.push({ id, nome: n, cor: CORES[espacos.length % CORES.length], fixas: [] });
+  ativaEspaco(id);
+}
+function abrePaleta(modo) { win.webContents.send("paleta", modo); }
+
+// ---------------------------------------------------------------- ponte com a interface (so estes comandos existem)
+ipcMain.handle("pronto", () => { carregaConfig(); estado(); return { ajustes: cfg.ajustes, css: cfg.css, plataforma: process.platform }; });
+ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; posiciona(); });
+ipcMain.on("nova-aba", (_e, entrada) => novaAba(typeof entrada === "string" ? entrada : undefined));
+ipcMain.on("fechar-aba", (_e, id) => fechaAba(id));
+ipcMain.on("ativar-aba", (_e, id) => ativaAba(id));
+ipcMain.on("fixar", (_e, id) => fixaAba(id));
+ipcMain.on("espaco-ativar", (_e, id) => ativaEspaco(id));
+ipcMain.on("espaco-criar", (_e, nome) => criaEspaco(nome));
+ipcMain.on("paleta", (_e, aberta) => { paleta = !!aberta; paleta ? escondeView() : mostraView(); });
+ipcMain.on("abrir", (_e, entrada, modo) => {
+  const u = resolve(String(entrada), cfg.ajustes?.busca);
+  if (!u) return;
+  if (modo === "atual" && ativaWC()) ativaWC().loadURL(u); else novaAba(u);
+});
+ipcMain.on("acao", (_e, nome) => { if (["recarregar", "voltar", "avancar", "inspecionar-interface"].includes(nome)) ACOES[nome](); });
+
+// ---------------------------------------------------------------- dormir abas paradas
 function dormeAbasParadas() {
   const min = cfg.ajustes?.dormir_apos_min;
   if (!min) return;
@@ -91,42 +196,26 @@ function dormeAbasParadas() {
   for (const a of abas) {
     if (a.id === ativa || a.dormindo || a.carregando || Date.now() - a.ultimoUso < min * 60000) continue;
     const wc = a.view.webContents;
-    if (wc.isDestroyed() || wc.isCurrentlyAudible()) continue;
-    wc.close();
-    a.view = null; a.dormindo = true; mudou = true;
+    if (wc.isDestroyed() || wc.isCurrentlyAudible()) continue;   // nao dorme a que toca som
+    dormeAba(a); mudou = true;
   }
   if (mudou) estado();
 }
-function fechaAba(id) {
-  const i = abas.findIndex(a => a.id === id);
-  if (i < 0) return;
-  const [a] = abas.splice(i, 1);
-  if (ativa === id) win.contentView.removeChildView(a.view);
-  if (a.view) a.view.webContents.close();
-  if (!abas.length) return novaAba();
-  if (ativa === id) ativaAba(abas[Math.min(i, abas.length - 1)].id); else estado();
-}
-function vai(d) { const i = abas.findIndex(a => a.id === ativa); if (i >= 0) ativaAba(abas[(i + d + abas.length) % abas.length].id); }
-
-// ---------------------------------------------------------------- ponte com a interface (so estes comandos existem)
-ipcMain.handle("pronto", () => { carregaConfig(); estado(); return { ajustes: cfg.ajustes, css: cfg.css }; });
-ipcMain.on("area", (_e, r) => { if (TESTE) console.log("area recebida", JSON.stringify(r)); area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; posiciona(); });
-ipcMain.on("nova-aba", (_e, entrada) => novaAba(typeof entrada === "string" ? entrada : undefined));
-ipcMain.on("fechar-aba", (_e, id) => fechaAba(id));
-ipcMain.on("ativar-aba", (_e, id) => ativaAba(id));
-ipcMain.on("ir", (_e, entrada) => { const u = resolve(String(entrada), cfg.ajustes?.busca); if (u) ativaWC()?.loadURL(u); });
-ipcMain.on("acao", (_e, nome) => { if (["recarregar", "voltar", "avancar"].includes(nome)) ACOES[nome](); });
 
 // ---------------------------------------------------------------- partida
 app.whenReady().then(() => {
-  win = new BrowserWindow({ width: 1280, height: 820, minWidth: 640, minHeight: 420, title: "Navegador",
+  win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
+    // macOS: sem barra de titulo, com os tres botoes sobre a barra lateral. Windows/Linux: barra nativa (a personalizada ainda nao foi testada la).
+    ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } } : {}),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
-  if (process.platform !== "darwin") win.setMenuBarVisibility(false);   // Windows/Linux: sem barra de menu; os atalhos do teclas.json continuam valendo
+  if (!MAC) win.setMenuBarVisibility(false);   // sem barra de menu; os atalhos do teclas.json continuam valendo
   win.loadFile(path.join(__dirname, "shell", "index.html"));
   win.webContents.on("will-navigate", e => e.preventDefault());                 // a interface nunca navega para fora
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.once("did-finish-load", () => {
-    novaAba();
+    carregaEstado();
+    const doEspaco = abas.filter(a => a.espaco === espaco);
+    doEspaco.length ? ativaAba(doEspaco[0].id) : novaAba();
     vigia();
     setInterval(dormeAbasParadas, 5000);
     if (TESTE) autoteste();
@@ -136,45 +225,63 @@ app.whenReady().then(() => {
 });
 app.on("window-all-closed", () => app.quit());
 
-// `npm run selftest`: abre uma aba, troca o estilo, tira um print da janela e sai. Serve para conferir sem olhar a tela.
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const js = c => win.webContents.executeJavaScript(c);
+async function ate(cond, ms = 5000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { if (await cond()) return true; } catch { /* tenta de novo */ } await espera(100); } return false; }   // espera a condicao (e nao um tempo fixo): UI real tem latencia variavel
+
+// `npm run selftest`: usa a interface de verdade (clica, digita), confere o resultado e sai. Estado e config voltam ao que eram.
 async function autoteste() {
   const sai = (c, m) => { console.log(m); app.exit(c); };
+  const checks = [];
+  const ok = (nome, cond, extra = "") => { checks.push(cond); console.log(`  ${cond ? "ok    " : "FALHOU"}  ${nome}${extra ? " (" + extra + ")" : ""}`); };
+  const aj = path.join(CONFIG, "ajustes.json"), ajOrig = fs.readFileSync(aj, "utf8"), css = path.join(CONFIG, "estilo.css"), cssOrig = fs.readFileSync(css, "utf8");
   try {
-    await new Promise(r => setTimeout(r, 2500));
-    const antes = abas.length;
-    novaAba("example.com");
-    await new Promise(r => setTimeout(r, 3500));
-    const css = path.join(CONFIG, "estilo.css"), orig = fs.readFileSync(css, "utf8");
-    fs.writeFileSync(css, orig + "\n:root { --cor-destaque: #e11d48; }\n");
-    await new Promise(r => setTimeout(r, 800));
-    const cor = await win.webContents.executeJavaScript("getComputedStyle(document.documentElement).getPropertyValue('--cor-destaque').trim()");
-    fs.writeFileSync(css, orig);
-    const img = await win.capturePage();
-    fs.writeFileSync(path.join(__dirname, "selftest.png"), img.toPNG());
-    const ativaAba_ = abas.find(x => x.id === ativa), pag = await ativaAba_.view.webContents.capturePage();   // a aba e uma view a parte: o print da janela nao a inclui
-    fs.writeFileSync(path.join(__dirname, "selftest-pagina.png"), pag.toPNG());
-    const b = ativaAba_.view.getBounds(), texto = await ativaAba_.view.webContents.executeJavaScript("document.body.innerText.slice(0,60)");
-    console.log("limites da aba", JSON.stringify(b), "| texto da pagina:", JSON.stringify(texto));
-    const bmp = pag.toBitmap(), cores = new Set();
-    for (let i = 0; i < bmp.length; i += 4 * 7) cores.add((bmp[i] << 16) | (bmp[i + 1] << 8) | bmp[i + 2]);   // pagina em branco/preta tem 1 cor; texto antialiased tem dezenas
-    console.log(`pagina desenhada: ${pag.getSize().width}x${pag.getSize().height}, ${cores.size} cores distintas`);
-    // layout lateral: a pagina tem de se mover para a direita das abas
-    const aj = path.join(CONFIG, "ajustes.json"), ajOrig = fs.readFileSync(aj, "utf8");
-    fs.writeFileSync(aj, ajOrig.replace('"topo"', '"lateral"'));
-    await new Promise(r => setTimeout(r, 900));
-    const lateral = abas.find(x => x.id === ativa).view.getBounds();
-    // config quebrada: a janela continua no ultimo layout bom e o erro aparece
+    await espera(4000);
+    ok("abre com uma aba e favicon", abas.length === 1 && /^https?:/.test(abas[0].favicon || ""), (abas[0]?.favicon || "").slice(0, 40));
+    ok("layout arc: pagina ao lado da barra lateral", abaAtiva().view.getBounds().x > 200, `x=${abaAtiva().view.getBounds().x}`);
+
+    await js("document.querySelector('#pill').click()");   // abre a barra de comandos clicando
+    await espera(400);
+    ok("barra de comandos abre e esconde a pagina", (await js("!document.querySelector('#paleta').hidden")) && !win.contentView.children.includes(abaAtiva().view));
+    const digita = t => js(`(() => { const q = document.querySelector('#paleta-q'); q.value = ${JSON.stringify(t)}; q.dispatchEvent(new Event('input')); q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await digita("example.com");   // clicar no endereco = "ir para": navega a aba atual
+    await espera(3500);
+    ok("endereco: Enter navega a aba atual e a pagina volta", abas.length === 1 && abaAtiva().url.startsWith("https://example.com") && win.contentView.children.includes(abaAtiva().view) && (await js("document.querySelector('#paleta').hidden")));
+    await js("document.querySelector('.nova-aba-linha').click()"); await espera(400);   // "+ Nova aba" = abrir em aba nova
+    await digita("example.org");
+    await espera(3500);
+    ok("nova aba: Enter abre aba nova", abas.length === 2 && abaAtiva().url.startsWith("https://example.org"));
+
+    await js(`nav.fixar(${ativa})`); await espera(900);
+    const salvo = JSON.parse(fs.readFileSync(ARQ_ESTADO(), "utf8"));
+    ok("fixar grava no estado", salvo.espacos[0].fixas.length === 1 && salvo.espacos[0].fixas[0].url.startsWith("https://example.org"));
+    ok("estado salvo e valido para reabrir", limpaEstado(salvo)?.espacos[0].fixas.length === 1);
+
+    await js("nav.criarEspaco('Trabalho')"); await espera(3000);
+    ok("novo espaco tem a propria aba", espacos.length === 2 && abaAtiva().espaco === espacos[1].id && abas.filter(a => a.espaco === espaco).length === 1);
+
+    fs.writeFileSync(css, cssOrig + "\n:root { --cor-destaque: #e11d48; }\n");
+    ok("estilo recarrega sozinho", await ate(async () => (await js("getComputedStyle(document.documentElement).getPropertyValue('--cor-destaque').trim()")) === "#e11d48"));
+    fs.writeFileSync(css, cssOrig);
+
+    fs.writeFileSync(aj, ajOrig.replace('"arc"', '"topo"'));
+    ok("layout topo: pagina na esquerda e abaixo da barra", await ate(() => { const b = abaAtiva().view.getBounds(); return b.x < 20 && b.y > 40; }), JSON.stringify(abaAtiva().view.getBounds()));
     fs.writeFileSync(aj, "{ isto nao e json");
-    await new Promise(r => setTimeout(r, 900));
-    const erroVisivel = await win.webContents.executeJavaScript("!document.querySelector('#erro').hidden"), manteve = cfg.ajustes.abas === "lateral" && fs.existsSync(path.join(CONFIG, "erro.txt"));
+    ok("config quebrada: erro na tela, ultimo layout bom mantido", await ate(async () => (await js("!document.querySelector('#erro').hidden")) && cfg.ajustes.abas === "topo" && fs.existsSync(path.join(CONFIG, "erro.txt"))));
     fs.writeFileSync(aj, ajOrig);
-    await new Promise(r => setTimeout(r, 900));
-    const limpou = !fs.existsSync(path.join(CONFIG, "erro.txt"));
-    console.log(`lateral: pagina em x=${lateral.x}; config quebrada: erro na tela=${erroVisivel}, manteve ultimo bom=${manteve}; apos corrigir erro some=${limpou}`);
-    const ok2 = lateral.x > 100 && erroVisivel && manteve && limpou;
-    const ok = ok2 && abas.length === antes + 1 && cor === "#e11d48" && abas.at(-1).url.startsWith("https://example.com") && b.width > 300 && cores.size > 10;
-    sai(ok ? 0 : 1, `abas ${antes}->${abas.length}, url=${abas.at(-1).url}, estilo recarregado=${cor === "#e11d48"} (${cor}) => ${ok ? "OK" : "FALHOU"}`);
-  } catch (e) { sai(1, "FALHOU: " + e.message); }
+    ok("corrigir a config limpa o erro e volta ao layout arc", await ate(() => !fs.existsSync(path.join(CONFIG, "erro.txt")) && cfg.ajustes.abas === "arc" && abaAtiva().view.getBounds().x > 200));
+
+    // capturePage falha de vez em quando com a janela coberta ("UnknownVizError"): tenta de novo; o print da janela inteira e opcional
+    const captura = async wc => { for (let n = 0; n < 5; n++) { try { return await wc.capturePage(); } catch { await espera(500); } } return null; };
+    const img = await captura(win.webContents);
+    if (img) fs.writeFileSync(path.join(__dirname, "selftest.png"), img.toPNG());
+    const pag = await captura(abaAtiva().view.webContents);
+    const bmp = pag ? pag.toBitmap() : Buffer.alloc(0), cores = new Set();
+    for (let i = 0; i < bmp.length; i += 28) cores.add((bmp[i] << 16) | (bmp[i + 1] << 8) | bmp[i + 2]);
+    ok("a pagina e de fato desenhada (varias cores)", cores.size > 10, `${cores.size} cores`);
+    const todos = checks.every(Boolean);
+    sai(todos ? 0 : 1, todos ? "OK" : "FALHOU");
+  } catch (e) { fs.writeFileSync(aj, ajOrig); fs.writeFileSync(css, cssOrig); sai(1, "FALHOU: " + e.message); }
 }
 
 // `npm run medir`: numero de verdade, igual no macOS, Windows e Linux (usa app.getAppMetrics, nao `ps`). Tambem prova que dormir aba libera memoria.
@@ -189,12 +296,11 @@ function tamanhoPasta(dir) {   // bytes; ignora links simbolicos para nao contar
   return t;
 }
 const memoriaMB = () => app.getAppMetrics().reduce((s, p) => s + p.memory.workingSetSize, 0) / 1024;   // KB -> MB (conta memoria compartilhada mais de uma vez: serve para comparar, nao como valor exato)
-const espera = ms => new Promise(r => setTimeout(r, ms));
 async function medir() {
   const sai = (c, m) => { console.log(m); app.exit(c); };
   try {
     const i = process.argv.indexOf("--limite-mb"), limite = i > 0 ? Number(process.argv[i + 1]) : null;
-    const raiz = process.platform === "darwin" ? path.resolve(process.execPath, "../../..") : path.dirname(process.execPath);
+    const raiz = MAC ? path.resolve(process.execPath, "../../..") : path.dirname(process.execPath);
     const disco = tamanhoPasta(raiz) / 1048576;
     await espera(5000);
     const m1 = memoriaMB();

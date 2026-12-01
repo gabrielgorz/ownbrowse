@@ -22,10 +22,10 @@ function permitida(url) {
 }
 
 // Valida os arquivos de config. Devolve {ok, erro}. Aceitador de tecla: formato do Electron.
-const ACOES = ["nova-aba", "fechar-aba", "foco-endereco", "recarregar", "voltar", "avancar", "aba-proxima", "aba-anterior", "inspecionar-interface"];
+const ACOES = ["nova-aba", "fechar-aba", "foco-endereco", "paleta-nova-aba", "paleta-endereco", "fixar-aba", "espaco-proximo", "recarregar", "voltar", "avancar", "aba-proxima", "aba-anterior", "inspecionar-interface"];
 function validaAjustes(a) {
   if (!a || typeof a !== "object") return "ajustes.json precisa ser um objeto";
-  if (!["topo", "lateral"].includes(a.abas)) return 'ajustes.abas precisa ser "topo" ou "lateral"';
+  if (!["arc", "topo"].includes(a.abas)) return 'ajustes.abas precisa ser "arc" ou "topo"';
   if (typeof a.busca !== "string" || !a.busca.includes("%s") || !permitida(a.busca.replace("%s", "x"))) return "ajustes.busca precisa ser uma URL http(s) com %s";
   if (!permitida(a.inicio)) return "ajustes.inicio precisa ser uma URL http(s)";
   if (a.dormir_apos_min !== undefined && !(typeof a.dormir_apos_min === "number" && a.dormir_apos_min >= 0 && a.dormir_apos_min <= 10080)) return "ajustes.dormir_apos_min precisa ser um numero de minutos entre 0 (desligado) e 10080";
@@ -39,4 +39,17 @@ function validaTeclas(t) {
   }
   return null;
 }
-module.exports = { resolve, permitida, validaAjustes, validaTeclas, ACOES };
+
+// Estado que sobrevive ao fechar o navegador (espacos e abas fixas). Le de um arquivo que pode ter sido editado/corrompido: limpa tudo.
+const COR = /^#[0-9a-f]{6}$/i;
+function limpaEstado(d) {
+  if (!d || !Array.isArray(d.espacos)) return null;
+  const espacos = d.espacos.filter(e => e && Number.isInteger(e.id) && typeof e.nome === "string" && COR.test(e.cor)).slice(0, 20).map(e => ({
+    id: e.id, nome: e.nome.slice(0, 40), cor: e.cor,
+    fixas: (Array.isArray(e.fixas) ? e.fixas : []).filter(f => f && permitida(f.url)).slice(0, 100).map(f => ({
+      url: f.url, titulo: String(f.titulo || "").slice(0, 200), favicon: /^https?:\/\//.test(f.favicon || "") ? f.favicon : "" })) }));
+  if (!espacos.length) return null;
+  return { espacos, espacoAtivo: espacos.some(e => e.id === d.espacoAtivo) ? d.espacoAtivo : espacos[0].id };
+}
+
+module.exports = { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, ACOES };

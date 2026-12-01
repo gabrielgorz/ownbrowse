@@ -7,9 +7,9 @@ Este é um navegador em Electron cuja **interface é feita de arquivos**. Quando
 
 | Arquivo | Para quê |
 |---|---|
-| `config/estilo.css` | Visual. Sobrescreva as variáveis: `--fundo --superficie --texto --texto-suave --borda --cor-destaque --raio --fonte --largura-abas --altura-barra`. Pode escrever CSS livre para os seletores `.aba`, `.aba.ativa`, `#barra`, `#endereco`, `#abas`, `#conteudo` |
-| `config/ajustes.json` | `abas`: `"topo"` ou `"lateral"`; `busca`: URL http(s) com `%s`; `inicio`: URL http(s) da aba nova; `dormir_apos_min`: minutos parada até a aba dormir (descarta a página e libera memória; `0` desliga; padrão 30) |
-| `config/teclas.json` | `{ "Tecla": "acao" }`. Ações: `nova-aba fechar-aba foco-endereco recarregar voltar avancar aba-proxima aba-anterior inspecionar-interface`. Use `CommandOrControl` (vira Cmd no Mac e Ctrl no Windows) |
+| `config/estilo.css` | Visual. Sobrescreva as variáveis: `--fundo --superficie --texto --texto-suave --borda --cor-destaque --raio --fonte --largura-abas --altura-barra`. Pode escrever CSS livre para: `#lateral`, `#pill` (endereço atual), `.fav` (favoritos = abas fixas), `.aba`, `.aba.ativa`, `.espaco-ponto`, `#conteudo` (a página, cartão arredondado), `#paleta-caixa` (barra de comandos). `--cor-espaco` é trocada pelo JS conforme o espaço ativo; mude `--cor-destaque` para não acompanhar |
+| `config/ajustes.json` | `abas`: `"arc"` (barra lateral, padrão) ou `"topo"` (clássico, endereço e abas no alto); `busca`: URL http(s) com `%s`; `inicio`: URL http(s) da aba nova; `dormir_apos_min`: minutos parada até a aba dormir (descarta a página e libera memória; `0` desliga; padrão 30) |
+| `config/teclas.json` | `{ "Tecla": "acao" }`. Ações: `nova-aba paleta-nova-aba paleta-endereco fixar-aba espaco-proximo fechar-aba foco-endereco recarregar voltar avancar aba-proxima aba-anterior inspecionar-interface`. Use `CommandOrControl` (vira Cmd no Mac e Ctrl no Windows) |
 
 Se você errar um arquivo, **a janela continua com a última versão boa** e mostra o erro numa faixa vermelha (também em `config/erro.txt`).
 Depois de editar, confira: `config/erro.txt` não pode existir. Para ver o resultado: `npm run selftest` (abre, testa, tira print em `selftest.png`).

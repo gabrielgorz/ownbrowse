@@ -6,11 +6,52 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/url.test.js",
-    "selftest": "electron . --teste"
+    "selftest": "electron . --teste",
+    "medir": "electron . --medir",
+    "empacotar": "electron-builder --dir",
+    "instalador": "electron-builder"
   },
   "license": "UNLICENSED",
   "private": true,
   "devDependencies": {
-    "electron": "^45.5.0"
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "dev.navegador.app",
+    "productName": "Navegador",
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
+    "files": [
+      "main.js",
+      "preload.js",
+      "url.js",
+      "shell/**",
+      "config/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Network"
+    }
   }
 }

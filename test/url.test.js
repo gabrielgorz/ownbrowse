@@ -344,3 +344,43 @@ test("agente: diff das fotos, plugins novos e a camada que o agente pode mexer",
   for (const proibido of ["plugins.lock.json", "AGENTS.md", "CLAUDE.md", "schema", "referencia"]) assert.ok(!AG.CAMADA_USUARIO.includes(proibido), proibido);
   assert.equal(AG.relSeguro("/a/b", "/a/b/c/d.txt"), "c/d.txt"); assert.equal(AG.relSeguro("/a/b", "/a/x"), null); assert.equal(AG.relSeguro("/a/b", "/a/b"), null);
 });
+
+const TM = require("../terminais.js");
+test("terminais: proposta valida e normalizada; comando e um PROGRAMA, nunca uma linha de shell", () => {
+  assert.deepEqual(TM.validaProposta({ nome: " Claude ", comando: "claude", args: ["--resume"] }).perfil, { nome: "Claude", comando: "claude", args: ["--resume"], cwd: "~" });
+  assert.ok(TM.validaProposta({ nome: "x", comando: "/usr/local/bin/meu-programa", cwd: "/tmp" }).perfil && TM.validaProposta({ nome: "w", comando: "C:\\Program Files\\App\\app.exe", cwd: "C:\\Users" }).perfil);
+  const recusa = p => assert.ok(TM.validaProposta(p).erro, JSON.stringify(p).slice(0, 70));
+  for (const c of ["rm -rf ~; echo", "sh -c 'id'", "claude && ls", "claude | tee x", "$(id)", "`id`", "a>b", "a<b", "a\nb", "claude\u0000", "", "   ", "x".repeat(301), "a*", "a?b", "a#b"]) recusa({ nome: "n", comando: c });
+  for (const n of ["", "  ", "a".repeat(41), "tem\u0007sino", 5, null]) recusa({ nome: n, comando: "claude" });
+  recusa({ nome: "n", comando: "claude", args: "--x" }); recusa({ nome: "n", comando: "claude", args: ["a", 5] }); recusa({ nome: "n", comando: "claude", args: Array(41).fill("a") }); recusa({ nome: "n", comando: "claude", args: ["a\nb"] });
+  for (const cwd of ["relativo/pasta", "../x", "", 5, "x".repeat(301), "~\u0000"]) recusa({ nome: "n", comando: "claude", cwd });
+  recusa(null); recusa([]); recusa("claude");
+  assert.deepEqual(TM.validaProposta({ nome: "n", comando: "claude", args: ["--dir", "uma pasta com espaco", "'aspas'", "$HOME"] }).perfil.args, ["--dir", "uma pasta com espaco", "'aspas'", "$HOME"]);   // argumento pode ter o que quiser: nunca passa por shell
+});
+test("terminais: terminais.json (lista ou objeto) so entrega os validos, sem repetir nome e no maximo 20", () => {
+  const r = TM.limpaPropostas({ terminais: [{ nome: "A", comando: "claude" }, { nome: "a", comando: "outro" }, { nome: "Mau", comando: "rm -rf /; x" }, null, { nome: "B", comando: "codex", args: ["--x"] }] });
+  assert.deepEqual(r.validos.map(p => p.nome), ["A", "B"]); assert.equal(r.recusados.length, 3); assert.ok(r.recusados.some(x => /repetido/.test(x.motivo)) && r.recusados.some(x => /shell/.test(x.motivo)));
+  assert.deepEqual(TM.limpaPropostas([{ nome: "L", comando: "x" }]).validos.length, 1);
+  assert.equal(TM.limpaPropostas(Array.from({ length: 50 }, (_, i) => ({ nome: "n" + i, comando: "x" }))).validos.length, TM.MAX_PERFIS);
+  assert.deepEqual(TM.limpaPropostas("texto").validos, []); assert.ok(TM.limpaPropostas("texto").recusados.length === 1); assert.deepEqual(TM.limpaPropostas(undefined), { validos: [], recusados: [] });
+});
+test("terminais: a aprovacao vale so para o comando EXATO (mudar qualquer parte pede aprovar de novo)", () => {
+  const p = { nome: "Claude", comando: "claude", args: ["--a"], cwd: "~" }, ap = [{ id: "i", nome: "Claude", proposto: { comando: "claude", args: ["--a"], cwd: "~" }, comando: "/usr/bin/claude", args: ["--a"], cwd: "~" }];
+  assert.equal(TM.estadoDaProposta(ap, p).estado, "aprovado");
+  for (const mudanca of [{ comando: "outro" }, { args: ["--a", "--perigoso"] }, { args: [] }, { cwd: "/" }]) assert.equal(TM.estadoDaProposta(ap, { ...p, ...mudanca }).estado, "mudou", JSON.stringify(mudanca));
+  assert.equal(TM.estadoDaProposta(ap, { ...p, nome: "Outro" }).estado, "nova");
+  assert.equal(TM.idDe({ comando: "a", args: ["x"], cwd: "~" }), TM.idDe({ cwd: "~", args: ["x"], comando: "a" }));                    // ordem das chaves nao importa
+  assert.notEqual(TM.idDe({ comando: "a", args: ["x"], cwd: "~" }), TM.idDe({ comando: "a", args: ["y"], cwd: "~" }));
+});
+test("terminais: o comando e iniciado SEM shell interpretando (programa e argumentos viram argv)", () => {
+  const u = TM.comoIniciar({ plataforma: "darwin", shell: "/bin/zsh", programa: "/usr/bin/claude", args: ["--x", "a b; rm -rf ~", "$(id)"] });
+  assert.equal(u.arquivo, "/bin/zsh"); assert.deepEqual(u.args.slice(0, 4), ["-l", "-i", "-c", 'exec "$0" "$@"']);
+  assert.deepEqual(u.args.slice(4), ["/usr/bin/claude", "--x", "a b; rm -rf ~", "$(id)"]);                                              // o texto perigoso e DADO (argv), nao codigo
+  assert.ok(!u.args[3].includes("rm") && !u.args[3].includes("claude"));                                                                // o unico texto de shell e fixo
+  assert.deepEqual(TM.comoIniciar({ plataforma: "linux", shell: "/bin/bash", programa: "/bin/bash", args: [], ehShell: true }), { arquivo: "/bin/bash", args: ["-l"] });
+  assert.deepEqual(TM.comoIniciar({ plataforma: "win32", shell: "cmd.exe", programa: "C:\\x\\a.exe", args: ["/k"] }), { arquivo: "C:\\x\\a.exe", args: ["/k"] });
+  assert.equal(TM.expandeCwd("~", "/h"), "/h"); assert.equal(TM.expandeCwd("~/p", "/h"), path.join("/h", "p")); assert.equal(TM.expandeCwd("/abs", "/h"), "/abs");
+  assert.equal(TM.shellDoSistema({ plataforma: "darwin", env: { SHELL: "/bin/fish" }, existe: () => true }), "/bin/fish"); assert.equal(TM.shellDoSistema({ plataforma: "darwin", env: { SHELL: "relativo" }, existe: () => true }), "/bin/zsh");
+  assert.equal(TM.shellDoSistema({ plataforma: "linux", env: {}, existe: () => false }), "/bin/bash"); assert.equal(TM.shellDoSistema({ plataforma: "win32", env: { ComSpec: "C:\\W\\cmd.exe" }, existe: () => true }), "C:\\W\\cmd.exe");
+  assert.deepEqual(TM.integrados({ shell: "/bin/zsh", temClaude: false }).map(p => p.nome), ["Shell do sistema"]); assert.deepEqual(TM.integrados({ shell: "/bin/zsh", temClaude: true }).map(p => p.nome), ["Shell do sistema", "Claude Code"]);
+});

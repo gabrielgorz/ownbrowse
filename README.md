@@ -53,7 +53,7 @@ Preferências para a IA vão em `minhas-instrucoes.md`. Detalhes em [`docs/ARQUI
 ## Pedir uma mudança pelo "+"
 No navegador, abra o **"+"** (ou `Cmd/Ctrl+T`) e **digite o que você quer diferente**: aparece **"Pedir ao agente"** (ou `Cmd/Ctrl+Enter` para pedir direto). O seu agente de IA (hoje o **Claude Code**) faz a mudança nos arquivos da sua personalização.
 Na primeira vez você **aprova o comando exato**. Antes de cada pedido o navegador **tira uma foto**, depois mostra **o que mudou arquivo por arquivo** e deixa você **Desfazer** (nada é apagado). O agente só pode ler e editar arquivos, **não roda comandos**, e plugins que ele criar **só entram depois da sua revisão**.
-**Não foi testado com o Claude Code de verdade**, só com um agente de teste; o primeiro uso real é a prova. Limites em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 5.2.
+**Já rodou de verdade com o Claude Code, uma vez, no macOS** (pedidos que alteram só o `estilo.css`, e cancelar funcionando); o autoteste usa um agente de teste. O Desfazer e plugins criados pelo agente ainda não foram exercitados com o Claude Code real. Limites em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 5.2.
 
 ## Plugins (v0: temas e comandos)
 Um plugin é uma pasta (ou um repositório git `https`) com um `plugin.json`. Instale pela barra de comandos: **"Instalar plugin…"**, cole o endereço ou o caminho, e leia a revisão (permissões com nível, commit exato, arquivos).

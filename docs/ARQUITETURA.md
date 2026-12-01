@@ -167,7 +167,15 @@ O "+" abre a barra de comandos; ao digitar um texto aparece **"Pedir ao agente: 
 levam um **selo HMAC** cuja chave fica em `chave-de-selo` (modo 0600), **na pasta de dados do app, fora da pasta que o agente escreve**. Lock sem selo válido = **todos os plugins desligados** até serem revisados de novo, e aprovar um plugin **não abençoa os outros** de um lock não confiável. Coberto por teste (hash recalculado + permissão acrescentada + selo apagado).
 
 **Limites honestos**
-- **O Claude Code real não roda no autoteste:** ele é provado com um agente de mentira (um script que edita arquivos). **Verificado uma vez em uso real, no macOS (2026-12-01, Claude Code 2.1.293, relato da pessoa e conferência dos arquivos):** a aprovação foi selada com o comando exato; dois pedidos terminaram (código 0) alterando **só o `estilo.css`** (o segundo substituiu a regra do primeiro em vez de empilhar outra), e um terceiro foi **cancelado** de verdade (código 143), sem mudanças. Arquivos gerados e o lock não foram tocados. **Não exercitado com o Claude Code real:** o Desfazer, e um plugin criado em `meus-plugins/`. Uma única sessão de uma pessoa não é prova de que sempre funciona.
+- **O Claude Code real não roda no autoteste:** ele é provado com um agente de mentira (um script que edita arquivos). **Verificado em uso real, numa única sessão no macOS (2026-12-01, Claude Code 2.1.293; relato da pessoa e conferência dos arquivos que o navegador guarda):**
+  - a aprovação foi selada com o comando exato;
+  - pedidos de estilo terminaram (código 0) alterando **só o `estilo.css`**, e um pedido seguinte **substituiu** a regra anterior em vez de empilhar outra;
+  - **cancelar** matou o agente de verdade (código 143), sem mudanças;
+  - o **Desfazer** devolveu o arquivo ao que era (`desfeito: true`);
+  - um pedido de plugin gerou os arquivos em `meus-plugins/<id>/` e **a pessoa o revisou e o instalou pelo painel**, com o lock selado e as permissões aprovadas;
+  - os arquivos gerados (`AGENTS.md`, `schema/`, `referencia/`) não foram tocados.
+  **O uso real também achou dois defeitos que o autoteste não pegava**, ambos corrigidos: cancelar mostrava "[Agente] undefined" (o teste só cancelava pela API, nunca pela tela), e o aviso de instalação dizia só "instalado", sem dizer o quê, como usar nem onde (agora diz o nome, os comandos, a pasta e como remover).
+  **Ainda não exercitado com o Claude Code real:** a execução do plugin instalado (o comando "Abrir o Hacker News" foi instalado, mas não consta que foi usado), e um pedido que o agente **recuse** por exigir algo que o navegador não tem. Uma sessão de uma pessoa não é prova de que sempre funciona.
 - **O confinamento a esta pasta é do Claude Code**, não nosso: `acceptEdits` só aceita edição dentro da pasta de trabalho, e `--tools` tira o `Bash`. Se isso falhar, a foto e o desfazer só cobrem a camada da pessoa, **não o resto do computador**.
 - O selo protege contra um agente **confinado à pasta de config**. Um agente com acesso total ao computador lê a chave, e nenhum selo o impede.
 - Só o **Claude Code** (o que consigo verificar). Outros agentes não foram testados e **não há como apontar um comando arbitrário** sem passar pela aprovação.

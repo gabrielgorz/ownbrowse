@@ -16,6 +16,11 @@
         <button id="recarregar" class="icone" title="Recarregar" aria-label="Recarregar"></button>
       </div>
       <button id="pill" title="Abrir a barra de comandos (Ctrl/Cmd+L)"></button>
+      <div id="permissao" hidden role="alertdialog" aria-labelledby="permissao-texto">
+        <div id="permissao-texto"></div>
+        <label id="permissao-opcao"><input type="checkbox" id="permissao-lembrar" checked> Lembrar para este site</label>
+        <div id="permissao-botoes"><button id="permissao-ok">Permitir</button><button id="permissao-nao">Negar</button></div>
+      </div>
       <div id="busca-pagina" hidden>
         <input id="busca-q" type="text" spellcheck="false" autocomplete="off" placeholder="Buscar na página" aria-label="Buscar na página">
         <span id="busca-n"></span>

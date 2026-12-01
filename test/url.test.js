@@ -100,3 +100,21 @@ test("downloads: nome repetido ganha (1), (2)", () => {
   assert.equal(unico("/d", "b.txt", p => ja.has(p)), "b.txt");
   assert.equal(unico("/d", "a.txt", p => ja.has(p)), "a (2).txt");
 });
+
+const { PEDE, LIBERADAS, origemDe, textoPedido, decisao, limpaPermissoes } = require("../permissoes.js");
+test("permissoes: texto do pedido, origem e o que nunca pergunta", () => {
+  assert.equal(origemDe("https://meet.google.com/abc?x=1"), "https://meet.google.com");
+  assert.equal(origemDe("file:///etc/passwd"), null); assert.equal(origemDe("javascript:1"), null); assert.equal(origemDe("lixo"), null);
+  assert.equal(textoPedido("https://meet.google.com", "media", ["video", "audio"]), "meet.google.com quer usar a câmera e o microfone");
+  assert.equal(textoPedido("https://a.com", "media", ["audio"]), "a.com quer usar o microfone");
+  assert.equal(textoPedido("https://a.com", "geolocation"), "a.com quer saber a sua localização");
+  assert.ok(LIBERADAS.has("fullscreen") && !("fullscreen" in PEDE));          // o que e liberado nao pergunta
+  assert.ok(!("openExternal" in PEDE) && !("mediaKeySystem" in PEDE));          // o que nao esta aqui e negado calado
+});
+test("permissoes: decisao guardada e limpeza do arquivo", () => {
+  const sites = { "https://a.com": { media: "allow", geolocation: "deny" } };
+  assert.equal(decisao(sites, "https://a.com", "media"), "allow"); assert.equal(decisao(sites, "https://a.com", "midi"), undefined); assert.equal(decisao(sites, "https://b.com", "media"), undefined);
+  const sujo = { versao: 1, sites: { "https://ok.com": { media: "allow", exec: "allow", notifications: "talvez" }, "javascript:1": { media: "allow" }, "https://x.com/caminho": { media: "allow" }, "https://nulo.com": null } };
+  assert.deepEqual(limpaPermissoes(sujo), { "https://ok.com": { media: "allow" } });   // permissao desconhecida, valor ruim, origem que nao e origem: tudo descartado
+  assert.deepEqual(limpaPermissoes(null), {}); assert.deepEqual(limpaPermissoes({ versao: 9, sites: {} }), {});
+});

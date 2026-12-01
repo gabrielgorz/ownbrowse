@@ -32,6 +32,7 @@
       "guia.js",
       "historico.js",
       "downloads.js",
+      "permissoes.js",
       "shell/**",
       "defaults/**",
       "package.json"
@@ -43,7 +44,11 @@
       "target": [
         "dmg"
       ],
-      "category": "public.app-category.productivity"
+      "category": "public.app-category.productivity",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Sites que você permitir podem usar a câmera.",
+        "NSMicrophoneUsageDescription": "Sites que você permitir podem usar o microfone."
+      }
     },
     "win": {
       "target": [

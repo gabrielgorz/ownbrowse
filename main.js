@@ -8,6 +8,7 @@ const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFutu
 const { gerarGuia, schemaAjustes, schemaTeclas } = require("./guia.js");
 const { buscaHistorico, apara } = require("./historico.js");
 const { nomeSeguro, unico } = require("./downloads.js");
+const { VERSAO: PERM_VERSAO, PEDE, LIBERADAS, origemDe, textoPedido, decisao, limpaPermissoes } = require("./permissoes.js");
 
 const TESTE = process.argv.includes("--teste"), MEDIR = process.argv.includes("--medir"), CHECK = process.argv.includes("--check");
 // Pasta de configuracao do USUARIO (o agente edita aqui). Teste e medicao usam uma pasta temporaria: nunca tocam na sua.
@@ -109,14 +110,46 @@ function registraVisita(url, titulo) {
 // ---------------------------------------------------------------- downloads (sempre na pasta Downloads do sistema, sem janela de pergunta)
 const downloads = []; let proxDl = 1; const sessoesLigadas = new WeakSet();
 const enviaDownloads = () => win?.webContents.send("downloads", downloads.map(({ item, ...d }) => d));
-// Permissoes de sites (camera, microfone, localizacao, notificacoes...): o Electron aprova TUDO se ninguem tratar. Aqui: nega por padrao, e libera so o que nao expoe a pessoa.
-// shortcut: ainda nao ha janela para o usuario liberar uma permissao (videochamada, por exemplo, nao funciona); e o proximo item de seguranca da fase 1.
-const PERMISSOES_OK = new Set(["fullscreen", "clipboard-sanitized-write", "pointerLock"]);
+// ---------------------------------------------------------------- permissoes de sites (camera, microfone, localizacao, notificacoes...)
+// O Electron aprova TUDO se ninguem tratar. Aqui: o que nao expoe a pessoa e liberado; o que ela pode decidir vira um pedido na lateral;
+// o resto e negado calado. A decisao "lembrar" fica por site em permissoes.json.
+let sitesPerm = {}; const pedidos = []; let pedidoAtual = null, proxPed = 1;
+const ARQ_PERM = () => path.join(app.getPath("userData"), "permissoes.json");
+function carregaPermissoes() { try { sitesPerm = limpaPermissoes(JSON.parse(fs.readFileSync(ARQ_PERM(), "utf8"))); } catch { sitesPerm = {}; } }
+function salvaPermissoes() { try { fs.writeFileSync(ARQ_PERM(), JSON.stringify({ versao: PERM_VERSAO, sites: sitesPerm }, null, 2)); } catch (e) { console.error("nao salvou permissoes:", e.message); } }
+function mostraPedido() {
+  if (pedidoAtual || !pedidos.length) return;
+  pedidoAtual = pedidos.shift();
+  win?.webContents.send("permissao-pedido", { id: pedidoAtual.id, texto: pedidoAtual.texto });
+}
+function respondePedido(permitir, lembrar) {
+  const p = pedidoAtual; if (!p) return;
+  pedidoAtual = null;
+  try { p.cb(permitir); } catch { /* a pagina ja foi fechada */ }
+  if (lembrar) { (sitesPerm[p.origem] ||= {})[p.permissao] = permitir ? "allow" : "deny"; salvaPermissoes(); }
+  win?.webContents.send("permissao-pedido", null);
+  mostraPedido();
+}
+function pedePermissao(wc, permissao, cb, det) {
+  if (LIBERADAS.has(permissao)) return cb(true);
+  const origem = origemDe(det?.requestingUrl || wc.getURL());
+  if (!origem || !(permissao in PEDE)) return cb(false);                  // sem origem http(s) ou permissao que nao pedimos: nega calado
+  const d = decisao(sitesPerm, origem, permissao);
+  if (d) return cb(d === "allow");
+  if (pedidos.length >= 5) return cb(false);                               // pagina que insiste nao enche a fila
+  const p = { id: proxPed++, origem, permissao, cb, wc, texto: textoPedido(origem, permissao, det?.mediaTypes) };
+  pedidos.push(p);
+  wc.once("destroyed", () => {                                             // aba fechada ou dormindo: o pedido some
+    const i = pedidos.indexOf(p); if (i >= 0) pedidos.splice(i, 1);
+    if (pedidoAtual === p) { pedidoAtual = null; win?.webContents.send("permissao-pedido", null); mostraPedido(); }
+  });
+  mostraPedido();
+}
 function ligaDownloads(ses) {   // uma vez por sessao (cada espaco tem a sua)
   if (sessoesLigadas.has(ses)) return;
   sessoesLigadas.add(ses);
-  ses.setPermissionRequestHandler((_wc, permissao, cb) => cb(PERMISSOES_OK.has(permissao)));
-  ses.setPermissionCheckHandler((_wc, permissao) => PERMISSOES_OK.has(permissao));
+  ses.setPermissionRequestHandler(pedePermissao);
+  ses.setPermissionCheckHandler((_wc, permissao, origemReq) => LIBERADAS.has(permissao) || (permissao in PEDE && decisao(sitesPerm, origemDe(origemReq) || "", permissao) === "allow"));
   ses.on("will-download", (_e, item) => {
     const dir = app.getPath("downloads");
     try { fs.mkdirSync(dir, { recursive: true }); } catch { /* o setSavePath avisa */ }
@@ -295,6 +328,9 @@ ipcMain.on("busca-pagina", (_e, texto, direcao) => {   // busca dentro da pagina
   wc.findInPage(t, { forward: direcao !== "tras", findNext: direcao === "frente" || direcao === "tras" });
 });
 ipcMain.on("busca-pagina-fim", () => ativaWC()?.stopFindInPage("clearSelection"));
+ipcMain.on("permissao-responder", (_e, id, permitir, lembrar) => { if (pedidoAtual?.id === id) respondePedido(permitir === true, lembrar === true); });
+ipcMain.handle("permissoes-site", () => { const o = origemDe(abaAtiva()?.url || ""); return { host: o ? new URL(o).host : "", n: o ? Object.keys(sitesPerm[o] || {}).length : 0 }; });
+ipcMain.on("permissao-revogar", () => { const o = origemDe(abaAtiva()?.url || ""); if (o && sitesPerm[o]) { delete sitesPerm[o]; salvaPermissoes(); } });   // sempre o site da aba ativa: a interface nao escolhe qual
 ipcMain.on("paleta", (_e, aberta) => { paleta = !!aberta; sincroniza(); });
 ipcMain.on("dividir", (_e, id) => dividir(id));
 ipcMain.on("sair-divisao", () => saiDivisao());
@@ -343,6 +379,7 @@ if (CHECK) {   // `navegador --check`: confere a config sem abrir janela (codigo
   win.webContents.once("did-finish-load", () => {
     carregaEstado();
     carregaHistorico();
+    carregaPermissoes();
     const doEspaco = abas.filter(a => a.espaco === espaco);
     doEspaco.length ? ativaAba(doEspaco[0].id) : novaAba();
     vigia();
@@ -398,15 +435,24 @@ async function autoteste() {
     const noOutro = await session.fromPartition(`persist:espaco-${espacos[0].id}`).cookies.get({ name: "t" });
     ok("sessao por espaco: cookie de um espaco nao aparece no outro", noOutro.length === 0 && (await abaAtiva().view.webContents.session.cookies.get({ name: "t" })).length === 1);
 
-    // ---- permissoes de sites: uma pagina que pede localizacao e notificacao recebe "negado"
+    // ---- permissoes de sites: pedido na lateral, negar, permitir e lembrar, revogar
     const srv3 = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<p>oi</p>"); });
     await new Promise(r => srv3.listen(0, "127.0.0.1", r));
     const abaPerm = novaAba(`http://127.0.0.1:${srv3.address().port}/`);
     await ate(() => !abaPerm.carregando, 5000); await espera(500);
-    const wcp = abaPerm.view.webContents;
-    const notif = await wcp.executeJavaScript("Notification.requestPermission()");
-    const geo = await wcp.executeJavaScript("new Promise(r => navigator.geolocation.getCurrentPosition(() => r('liberou'), e => r(e.code === 1 ? 'negado' : 'erro ' + e.code), { timeout: 4000 }))");
-    ok("permissoes: notificacao e localizacao sao negadas por padrao", notif === "denied" && geo === "negado", `${notif}/${geo}`);
+    const wcp = abaPerm.view.webContents, pede = () => wcp.executeJavaScript("Notification.requestPermission()");
+    const pedidoVisivel = () => js("!document.querySelector('#permissao').hidden");
+    const responde = (botao, lembrar) => js(`document.querySelector('#permissao-lembrar').checked = ${lembrar}; document.querySelector('${botao}').click()`);
+    let p = pede(); const apareceu = await ate(pedidoVisivel, 4000), texto = await js("document.querySelector('#permissao-texto').textContent");
+    await responde("#permissao-nao", false);
+    ok("permissoes: o pedido aparece na lateral e Negar devolve denied", apareceu && /127\.0\.0\.1.*notifica/.test(texto) && (await p) === "denied", `${texto} -> ${await p}`);
+    p = pede(); await ate(pedidoVisivel, 4000); await responde("#permissao-ok", true);
+    ok("permissoes: Permitir + lembrar devolve granted e grava por site", (await p) === "granted" && sitesPerm[Object.keys(sitesPerm)[0]]?.notifications === "allow" && fs.existsSync(ARQ_PERM()));
+    const de = Date.now(), r3 = await pede();
+    ok("permissoes: decisao lembrada nao pergunta de novo", r3 === "granted" && !(await pedidoVisivel()) && Date.now() - de < 2000);
+    ativaAba(abaPerm.id); await js("nav.revogarPermissoes()"); await espera(300);
+    p = pede(); const voltou = await ate(pedidoVisivel, 4000); await responde("#permissao-nao", false); await p;
+    ok("permissoes: revogar faz o site voltar a perguntar", voltou && !Object.keys(sitesPerm).length);
     srv3.close(); fechaAba(abaPerm.id); await espera(300);
 
     // ---- tema claro: a interface E os sites passam a ver prefers-color-scheme: light

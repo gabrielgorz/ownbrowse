@@ -47,6 +47,12 @@ function desenha(e) {
     esp && el("span", { className: "rodape-nome", textContent: esp.nome }));
   if (!$("#paleta").hidden) desenhaLista();
 }
+// ---------------------------------------------------------------- pedido de permissao de um site (camera, localizacao...). Fica na lateral: a pagina nao o cobre.
+let pedidoId = null;
+nav.aoPedirPermissao(p => { pedidoId = p ? p.id : null; $("#permissao").hidden = !p; if (p) { $("#permissao-texto").textContent = p.texto; $("#permissao-lembrar").checked = true; } });
+$("#permissao-ok").onclick = () => nav.responderPermissao(pedidoId, true, $("#permissao-lembrar").checked);
+$("#permissao-nao").onclick = () => nav.responderPermissao(pedidoId, false, $("#permissao-lembrar").checked);
+
 // ---------------------------------------------------------------- busca na pagina (a barra fica na lateral: a pagina continua visivel)
 const abreBusca = () => { $("#busca-pagina").hidden = false; $("#busca-q").focus(); $("#busca-q").select(); if ($("#busca-q").value) nav.buscarNaPagina($("#busca-q").value, "nova"); };
 const fechaBusca = () => { $("#busca-pagina").hidden = true; $("#busca-n").textContent = ""; nav.buscarNaPaginaFim(); };
@@ -87,9 +93,9 @@ function aplicaConfig({ ajustes, css, erros }) {
 function medeArea() { const r = $("#conteudo").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
 
 // ---------------------------------------------------------------- barra de comandos
-let modo = "nova", sel = 0, itens = [], sugestoes = [];   // sugestoes = historico que casa com o que foi digitado
+let modo = "nova", sel = 0, itens = [], sugestoes = [], permSite = { host: "", n: 0 };   // sugestoes = historico que casa com o que foi digitado
 let pedido = 0;
-function buscaSugestoes() { const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
+function buscaSugestoes() { nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
 function abrePaleta(m, prefixo = "") {
   modo = m;
   const a = E.abas.find(x => x.id === E.ativa);
@@ -120,6 +126,7 @@ function calculaItens() {
   const acoes = [
     { rot: "Nova aba", f: () => nav.novaAba() },
     { rot: "Limpar o histórico", f: () => nav.limparHistorico() },
+    ...(permSite.n ? [{ rot: `Revogar as permissões de ${permSite.host}`, f: () => nav.revogarPermissoes() }] : []),
     { rot: "Dividir a tela…", f: () => abrePaleta("dividir") },
     ...(E.divisao ? [{ rot: "Sair da divisão de tela", f: () => nav.sairDivisao() }] : []),
     { rot: ativaAba?.fixa ? "Desafixar esta aba" : "Fixar esta aba", f: () => ativaAba && nav.fixar(ativaAba.id) },

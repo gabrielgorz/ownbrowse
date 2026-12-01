@@ -32,7 +32,7 @@ conta, login ou serviço próprio; IA embutida que envie dados para um servidor 
 │  janela · abas · espaços · menu/teclas · config · estado · dormir abas        │
 │  única parte com acesso ao sistema (arquivos, janela). Valida TUDO que recebe. │
 └──────────┬───────────────────────────────┬────────────────────────────────────┘
-           │ IPC (31 canais, ver §4)       │ cria/destrói
+           │ IPC (35 canais, ver §4)       │ cria/destrói
 ┌──────────▼──────────┐          ┌─────────▼─────────┐   ┌───────────────────┐
 │ interface (shell/)  │          │ aba 1 (site)      │   │ aba N (site)      │
 │ HTML+CSS+JS próprio │          │ sandbox, sem Node │   │ sandbox, sem Node │
@@ -47,6 +47,7 @@ conta, login ou serviço próprio; IA embutida que envie dados para um servidor 
 | `url.js` | regras puras e testadas: resolver endereço, esquemas permitidos, validar config e estado; **fonte única** das ações de tecla e dos campos de ajuste |
 | `guia.js` | gera o guia do agente a partir de `url.js` e do CSS |
 | `historico.js`, `downloads.js`, `permissoes.js`, `marcadores.js`, `favicon.js` | regras puras testadas: histórico, nome seguro de arquivo baixado, permissões de sites, marcadores, tipo e tamanho de ícone |
+| `importar.js` · `importhost.js` | importação: regras puras de formato, limpeza e fusão · descoberta de perfis, cópia segura e leitura de SQLite |
 | `plugins.js` · `pluginhost.js` · `plugin-preload.js` · `exemplos/` | plugins: regras puras (manifesto, permissões, caminhos, origem, hash, diff, lock) · quarentena, instalação e execução isolada · a única ponte do plugin (`window.plugin`) · plugins modelo |
 | `shell/` | a interface (HTML, CSS, JS sem framework, sem `innerHTML`) |
 | `defaults/` | a configuração padrão, semeada na pasta do usuário só se faltar |
@@ -69,7 +70,7 @@ Cada aba é uma `WebContentsView`. A página dela é desenhada pelo processo pri
 | `historico.jsonl` | pasta de dados do app | o navegador | só neste computador; `ajustes.historico: false` para de registrar; "Limpar o histórico" na barra de comandos apaga |
 | cookies, cache | pasta de dados do app (Chromium) | Chromium | **uma sessão por espaço** (`persist:espaco-<id>`), como perfis separados; `sessao_por_espaco: false` junta todas. **[A CONFIRMAR]** que a sessão persiste entre aberturas do app (o teste cobre o isolamento entre espaços, não a persistência) |
 | `permissoes.json` | pasta de dados do app | o navegador | decisões "lembrar" por site; lido com limpeza (`limpaPermissoes`) |
-| `marcadores.json` | pasta de dados do app | o navegador | marcadores globais (não por espaço); gravado por arquivo temporário + renomear, para nunca ficar pela metade |
+| `marcadores.json` | pasta de dados do app | o navegador | marcadores globais (não por espaço), com `pasta` opcional (vinda de uma importação); gravado por arquivo temporário + renomear, para nunca ficar pela metade |
 | downloads | pasta Downloads do sistema | o navegador | o nome do arquivo vem do site e é sanitizado (nunca sai da pasta); sem janela de pergunta |
 
 `estado.json` tem campo `versao` (hoje 1). Arquivo de uma versão **mais nova** que o app é guardado de lado (`estado.json.versao-futura-<hora>`) em vez de lido ou sobrescrito.
@@ -83,18 +84,18 @@ Lacunas conhecidas: não há impressão, janela anônima, nem pastas de marcador
 | Nível | Quem | Pode | Não pode |
 |---|---|---|---|
 | 1. Processo principal | o código do navegador | tudo | — |
-| 2. Interface (`shell/`) | código do navegador | chamar os 31 canais de `window.nav` | Node, arquivos, **rede nenhuma** (ícones chegam prontos do principal), navegar para fora |
+| 2. Interface (`shell/`) | código do navegador | chamar os 35 canais de `window.nav` | Node, arquivos, **rede nenhuma** (ícones chegam prontos do principal), navegar para fora |
 | 3. Config do usuário | o usuário e o agente dele | mudar valores validados | executar código |
 | 4. Sites | qualquer um | rodar JS na página | Node, a interface, esquemas `file:`/`javascript:`/`data:` |
 
 Medidas já em vigor e testadas: `sandbox`, `contextIsolation`, `nodeIntegration: false` em todo conteúdo; CSP na interface (`default-src 'none'`); a interface nunca navega
 nem abre janela; `will-navigate` e `window.open` filtrados por `permitida()` (só `http:`/`https:`); a interface troca DOM, nunca `innerHTML`.
 
-Os 31 canais de IPC (`pronto`, `area`, `nova-aba`, `fechar-aba`, `ativar-aba`, `mover-aba`, `fixar`, `espaco-ativar`, `espaco-criar`, `historico`, `historico-limpar`,
+Os 35 canais de IPC (`pronto`, `area`, `nova-aba`, `fechar-aba`, `ativar-aba`, `mover-aba`, `fixar`, `espaco-ativar`, `espaco-criar`, `historico`, `historico-limpar`,
 `download-mostrar`, `download-cancelar`, `busca-pagina`, `busca-pagina-fim`, `permissao-responder`, `permissoes-site`, `permissao-revogar`, `marcadores`, `marcador-alternar`,
-`paleta`, `dividir`, `sair-divisao`, `abrir`, `acao`, e os de plugins: `plugin-instalar`, `plugin-decidir`, `plugin-listar`, `plugin-comandos`, `plugin-acao`, `plugin-executar-comando`) recebem dado não confiável e **validam no principal**: `abrir` passa por `resolve()`, `acao` aceita uma lista fixa,
+`paleta`, `dividir`, `sair-divisao`, `abrir`, `acao`, e os de plugins: `plugin-instalar`, `plugin-decidir`, `plugin-listar`, `plugin-comandos`, `plugin-acao`, `plugin-executar-comando`, e os de importação: `importar-fontes`, `importar-ler`, `importar-aplicar`, `importar-descartar`) recebem dado não confiável e **validam no principal**: `abrir` passa por `resolve()`, `acao` aceita uma lista fixa,
 `download-mostrar` só age sobre um download que o próprio app criou, a busca limita o tamanho do texto, e `marcador-alternar`, `permissao-revogar` e `permissoes-site` agem sempre
-sobre a **aba ativa** (a interface não escolhe qual site); `plugin-decidir` só instala o que passou pela quarentena e só com `aceitar === true`. Há ainda 2 canais **do lado do plugin** (`plugin-api` e `plugin-erro`), de nível de confiança menor, em que cada chamada é conferida contra as permissões aprovadas (§6). **Regra para novos comandos:** uma linha em `preload.js`, um handler em `main.js` que valida a entrada, e um teste.
+sobre a **aba ativa** (a interface não escolhe qual site); `plugin-decidir` só instala o que passou pela quarentena e só com `aceitar === true`; `importar-ler` só aceita uma fonte que foi **descoberta** (por id) ou um arquivo `.md`/`.json` de caminho completo, e `importar-aplicar` só grava com `marcadores === true` e/ou `historico === true`. Há ainda 2 canais **do lado do plugin** (`plugin-api` e `plugin-erro`), de nível de confiança menor, em que cada chamada é conferida contra as permissões aprovadas (§6). **Regra para novos comandos:** uma linha em `preload.js`, um handler em `main.js` que valida a entrada, e um teste.
 
 **Permissões de sites** (câmera, microfone, localização, notificações): o Electron **aprova tudo** se ninguém tratar o pedido, então o navegador decide em três níveis
 (`permissoes.js`): o que não expõe a pessoa é liberado (`fullscreen`, `clipboard-sanitized-write`, `pointerLock`); o que ela pode decidir (câmera/microfone, localização, notificações,
@@ -229,16 +230,35 @@ Hoje, plugins se compartilham passando o endereço do repositório.
 - Plugins são código **não auditado**. Um com `paginas.js` ou `terminal` (futuro) seria tão poderoso quanto instalar um programa, e o texto da revisão deve dizer isso.
 - **Nunca rodou em Windows nem em Linux** (caminhos e o `execFile` do git ficaram sem teste ali). Clones antigos da interface (§5.1) **não têm o painel de revisão**: instalam pelo comando `--revisar-plugin` + a interface padrão, ou atualize o clone.
 
-## 7. Importar de outros navegadores **[PROPOSTA]**
+## 7. Importar de outros navegadores **[HOJE, v0]**
 
-| De | O que importa | Como |
+A pessoa escolhe de onde importar pela barra de comandos ("Importar de outro navegador…"), vê **o que foi achado** e decide o que entra. Nada é importado sem o OK dela, e **nada é alterado no outro navegador**.
+
+| De | O que importa | Estado |
 |---|---|---|
-| Chrome, Edge, Brave (Chromium) | favoritos, histórico | lê **uma cópia** dos arquivos do perfil (nunca o original, que pode estar em uso) |
-| Firefox | favoritos, histórico | lê uma cópia do banco do perfil |
-| Arc | abas fixas e favoritos | pelo arquivo que o próprio Arc exporta (**o Arc deixa de funcionar em 22/12/2026**, e a exportação tem prazo; confirmar na fonte oficial) |
-| Senhas | **só por CSV**, opcional | dependem do cofre do sistema; não lemos o cofre de outro programa |
+| Chrome, Chromium, Edge, Brave | favoritos (com a pasta de origem) e o histórico mais recente | HOJE, testado com perfis **sintéticos**; **nunca rodou num perfil real** |
+| Firefox | favoritos (com a pasta; as etiquetas não repetem) e o histórico mais recente | HOJE, mesmo teste sintético |
+| Arc | todos os links achados em `Arc Data Export.md` ou `StorableSidebar.json`, **como marcadores**, sem espaços nem a distinção entre fixada e não fixada | HOJE, **tolerante e não verificado contra um arquivo real do Arc** |
+| Senhas | **não importa** | decisão: dependem do cofre do sistema; ler o cofre de outro programa não faz parte do projeto |
 
-Importar nunca apaga nada de origem e mostra um resumo antes de gravar.
+**Como lê, sem tocar na origem.** O arquivo original **nunca é aberto pelo SQLite**: o navegador copia o banco (e o `-wal`) para uma pasta temporária própria, lê a cópia com `PRAGMA query_only` e apaga a cópia. Abrir o original criaria `-wal`/`-shm` ao lado dele e
+poderia travar o navegador de origem. O teste confere que a pasta de origem fica **byte a byte igual** (conteúdo e datas), que nenhum arquivo novo aparece nela e que nenhuma cópia temporária sobra. Se o arquivo estiver em uso (o Windows trava o do Chrome aberto),
+o erro diz "feche o outro navegador".
+
+**Dado de fora é dado não confiável** (`importar.js`, regras puras testadas): só entra `http(s)`; `javascript:`, `file:`, `data:` e `chrome://` são descartados; título, URL e pasta têm tamanho máximo; no máximo 5000 itens por tipo; profundidade e aninhamento limitados (um arquivo hostil não estoura a pilha);
+datas absurdas viram "desconhecida"; a tela de revisão mostra só **título e domínio**, nunca a URL inteira (que pode ter um token).
+
+**Fusão sem perder nada:** o que você já tem **fica como está e na mesma ordem**; só entra o endereço que ainda não existe. Importar duas vezes não duplica (o teste confere). O histórico guarda as **5000 páginas mais recentes**, então páginas importadas mais antigas que isso são cortadas, e o aviso conta só o que sobrou.
+
+**Como a pessoa pede:** "Importar de outro navegador…" lista os perfis que existem (só a existência de pastas, nada é lido), ler uma fonte mostra a revisão (favoritos, histórico, amostra, avisos) com caixas para escolher o que importar, e só "Importar" grava.
+`navegador --importar [chrome|firefox|edge|brave|<arquivo do Arc>]` **só mostra o que acharia, nunca importa**.
+
+**Limites honestos:**
+- **Nunca foi executado contra um perfil real.** Os formatos do Chrome e do Firefox são os que conheço e foram reproduzidos em fixtures; se a versão real de algum for diferente, a leitura falha com um aviso e **não corrompe nada**. Quem puder, rode `navegador --importar chrome` (só conta) e relate.
+- O bug mais instrutivo veio de uma fixture realista: o Chrome guarda datas como `13351910400000000` (1,3 × 10¹⁶), **maior que o maior inteiro exato do JavaScript**, e o `node:sqlite` recusa devolvê-lo como número. Sem a correção (ler como `BigInt`), **toda importação de histórico de um Chrome real falharia**.
+- **Arc:** a página oficial não pôde ser lida (403) e as ferramentas de terceiros divergem sobre o formato interno, que não é documentado e muda entre versões. Por isso a leitura é tolerante e traz **todos** os links, inclusive abas não fixadas. O Arc para de funcionar em 22/12/2026 (segundo as fontes consultadas).
+- Os marcadores não têm pastas aninhadas: a pasta de origem vira um texto ("Barra de favoritos / Trabalho"), usado na busca. Abas fixas e espaços do Arc não são recriados.
+- Sem importar senhas, extensões, cookies, sessões nem abas abertas. Não testado em Windows nem em Linux (caminhos dos perfis e o arquivo em uso).
 
 ## 8. Terminal com IA **[PROPOSTA]**
 
@@ -304,7 +324,7 @@ O instalador só diminui trocando de motor (Tauri), o que perde a consistência 
 | **1. Uso diário** | **[HOJE]** histórico local, marcadores, downloads, busca na página, divisão de tela, tema claro, reordenar abas arrastando, janela de permissões, versão em `estado.json`, sessão por espaço | dá para trabalhar um dia inteiro nele (**ainda não verificado em uso real**; videochamada com câmera real não foi testada) |
 | **2. Qualidade multiplataforma** | **[HOJE, falta rodar nos outros sistemas]** camadas do usuário e interface clonável (premissa), barra de título própria opcional, CI e release escritos, empacotamento validado no Mac. **Faltam:** rodar o CI e corrigir o que quebrar em Windows e Linux, testar a barra de título e os instaladores lá, `brew`/`winget`/script | o autoteste inteiro passa no Windows e no Linux **no CI** |
 | **3. Plugins v0** | **[HOJE]** manifesto, instalação por pasta ou git com quarentena e lock, revisão, permissões, temas e comandos isolados, adulteração desliga, atualizar e remover, `--revisar-plugin`, interface sem rede. **Faltam:** testar em Windows e Linux, lista curada, painéis | plugin de terceiro instalado, revisado e removido sem tocar no navegador (**verificado no Mac, com plugins de exemplo; nenhum plugin de terceiro real foi usado**) |
-| **4. Importação** | Chromium, Firefox, Arc | importar um perfil real sem perda e sem tocar na origem |
+| **4. Importação** | **[HOJE]** Chromium, Firefox e Arc (tolerante), com revisão, cópia segura, filtro de dado hostil, fusão sem perda e `--importar` somente leitura. **Faltam:** rodar num **perfil real** (nenhum foi lido por teste), Windows e Linux, e confirmar o formato real do Arc | importar um perfil real sem perda e sem tocar na origem (**provado em fixtures sintéticas; não em perfil real**) |
 | **5. Terminal com IA** | pty, perfis, permissão `terminal` | protótipo nos três sistemas antes de começar |
 | **6. Extras** | Boosts (por site), painéis, notas, arquivamento automático | só depois do modelo de permissões provado |
 
@@ -323,6 +343,6 @@ O instalador só diminui trocando de motor (Tauri), o que perde a consistência 
 ## 15. Como confirmar o que está dito aqui
 
 - `npm test`: lógica pura, validadores, o guia e a coerência dos padrões com o validador.
-- `npm run selftest`: usa a interface de verdade (clica, digita, fixa, cria espaço, baixa um arquivo de um servidor local, busca na página, divide a tela, arrasta abas, marca páginas, responde a pedidos de permissão, troca o tema, quebra a config de propósito, confere o guia, o `--check` e a emergência): 86 verificações, incluindo a simulação de uma atualização, a interface clonada e o ciclo completo de plugins (instalar por git, permissões, isolamento, adulteração, atualização, remoção).
+- `npm run selftest`: usa a interface de verdade (clica, digita, fixa, cria espaço, baixa um arquivo de um servidor local, busca na página, divide a tela, arrasta abas, marca páginas, responde a pedidos de permissão, troca o tema, quebra a config de propósito, confere o guia, o `--check` e a emergência): 101 verificações, incluindo a simulação de uma atualização, a interface clonada, o ciclo completo de plugins e a importação (perfis sintéticos do Chrome e do Firefox, banco corrompido, dado hostil, origem intacta, importar duas vezes).
 - `npm run medir`: disco, memória e o efeito de dormir abas.
 - `npm run check`: valida a config do usuário sem abrir janela.

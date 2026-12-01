@@ -15,6 +15,8 @@ Este é um navegador em Electron cuja **interface é feita de arquivos**. Quando
 
 **Plugins:** uma permissão nova entra em `PERMISSOES` (`plugins.js`), é verificada em `plugin-api` (`pluginhost.js`) e ganha teste de recusa e de aceite; nunca confie no manifesto, só no `plugins.lock.json` aprovado. Mudou o contrato de `window.plugin` ou do manifesto de forma incompatível: suba `API_PLUGIN`. **A interface não pode ter rede** (`requisicaoDaInterface`): ícones e qualquer dado externo passam pelo processo principal. Plugin de exemplo novo vai em `exemplos/plugins/`.
 
+**Importação:** tudo que vem de outro navegador é dado NÃO confiável: passe por `limpaEntrada` (só `http(s)`, tamanhos e quantidades limitados) e escreva o parser como função **pura** em `importar.js`, com teste hostil. Nunca abra o arquivo ORIGINAL com o SQLite: copie para uma pasta temporária e leia a cópia (`importhost.js`). Datas do Chrome passam de 2^53: leia inteiros do `node:sqlite` como `BigInt`. **Testes jamais podem ler dados reais do usuário:** em modo de teste a descoberta de perfis fica desligada (só valem os perfis injetados por `NAVEGADOR_PERFIS`), e o autoteste afirma isso. Se precisar olhar dado real, pergunte antes e mostre só contagens.
+
 Ao adicionar uma ação de tecla ou um campo de `ajustes.json`: registre em `url.js` (`ACOES_DESC` / `CAMPOS_AJUSTES`, fonte única), implemente em `main.js`
 (`HANDLERS`), atualize `defaults/` se tiver padrão, e rode `npm test` e `npm run selftest`: eles falham se o guia, o validador ou o código divergirem.
 

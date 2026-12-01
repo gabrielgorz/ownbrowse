@@ -36,3 +36,30 @@ test("limpaEstado: aceita o bom, descarta lixo e esquema perigoso", () => {
   assert.equal(limpaEstado(null), null);
   assert.equal(limpaEstado({ espacos: [] }), null);
 });
+
+const { gerarGuia, leCss, schemaAjustes, schemaTeclas } = require("../guia.js");
+const { ACOES, ACOES_DESC, CAMPOS_AJUSTES } = require("../url.js");
+const fs = require("node:fs"), path = require("node:path");
+const css = fs.readFileSync(path.join(__dirname, "../shell/base.css"), "utf8");
+
+test("guia: cita toda acao, todo campo e toda variavel do CSS (nada fica de fora)", () => {
+  const g = gerarGuia({ home: "/x/navegador", acoes: ACOES_DESC, campos: CAMPOS_AJUSTES, css, versao: "t" });
+  for (const a of ACOES) assert.ok(g.includes(`\`${a}\``), "acao " + a);
+  for (const c of Object.keys(CAMPOS_AJUSTES)) assert.ok(g.includes(`\`${c}\``), "campo " + c);
+  const { variaveis, seletores } = leCss(css);
+  assert.ok(variaveis.length >= 8 && variaveis.some(v => v.nome === "--cor-espaco"));
+  for (const v of variaveis) assert.ok(g.includes(v.nome), "variavel " + v.nome);
+  assert.ok(seletores.includes("#paleta-caixa") && seletores.includes(".aba") && seletores.includes(".fav"));
+  assert.ok(!seletores.some(s => /^\.\d/.test(s)), "numero decimal nao e seletor");
+  assert.match(g, /Control\+Alt\+Shift\+Escape/);
+});
+test("defaults e esquemas ficam coerentes com o validador", () => {
+  const dir = path.join(__dirname, "../defaults");
+  const aj = JSON.parse(fs.readFileSync(path.join(dir, "ajustes.json"), "utf8"));
+  assert.equal(validaAjustes(aj), null);
+  for (const [k, c] of Object.entries(CAMPOS_AJUSTES)) assert.deepEqual(aj[k], c.padrao, "padrao de " + k + " difere do arquivo de defaults");
+  assert.equal(require("../url.js").checaConfig(dir).length, 0);
+  assert.equal(validaTeclas(JSON.parse(fs.readFileSync(path.join(dir, "teclas.json"), "utf8"))), null);
+  assert.deepEqual(schemaTeclas(ACOES_DESC).additionalProperties.enum, ACOES);
+  assert.deepEqual(Object.keys(schemaAjustes(CAMPOS_AJUSTES).properties), Object.keys(CAMPOS_AJUSTES));
+});

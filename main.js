@@ -4,10 +4,12 @@ const { app, BrowserWindow, WebContentsView, ipcMain, Menu } = require("electron
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado } = require("./url.js");
+const { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, checaConfig, ACOES: LISTA_ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA } = require("./url.js");
+const { gerarGuia, schemaAjustes, schemaTeclas } = require("./guia.js");
 
-const CONFIG = process.env.NAVEGADOR_CONFIG || path.join(__dirname, "config");
-const TESTE = process.argv.includes("--teste"), MEDIR = process.argv.includes("--medir");
+const TESTE = process.argv.includes("--teste"), MEDIR = process.argv.includes("--medir"), CHECK = process.argv.includes("--check");
+// Pasta de configuracao do USUARIO (o agente edita aqui). Teste e medicao usam uma pasta temporaria: nunca tocam na sua.
+const CONFIG = process.env.NAVEGADOR_HOME || ((TESTE || MEDIR) ? fs.mkdtempSync(path.join(os.tmpdir(), "navegador-cfg-")) : path.join(os.homedir(), ".config", "navegador"));
 // Teste e medicao nunca tocam no seu estado de verdade (espacos e abas fixas).
 if (process.env.NAVEGADOR_DADOS) app.setPath("userData", process.env.NAVEGADOR_DADOS);
 else if (TESTE || MEDIR) app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "navegador-")));
@@ -17,6 +19,30 @@ const CORES = ["#7c7cf5", "#f5a623", "#34c759", "#ff5c8a", "#4cc9f0", "#b07cf5"]
 let win, abas = [], ativa = null, proxId = 1, area = { x: 0, y: 80, width: 800, height: 600 };
 let cfg = { ajustes: null, teclas: null, css: "" };
 let espacos = [], espaco = null, paleta = false;   // paleta = barra de comandos aberta (a pagina some, porque a view nativa cobriria a interface)
+
+// ---------------------------------------------------------------- pasta de config: semeada com o padrao, e guia do agente reescrito a cada inicio
+const ARQS_CONFIG = ["ajustes.json", "teclas.json", "estilo.css"];
+function semeia() {   // copia o padrao so do que FALTA: nunca sobrescreve o que o usuario (ou o agente) editou
+  fs.mkdirSync(CONFIG, { recursive: true });
+  for (const n of ARQS_CONFIG) if (!fs.existsSync(path.join(CONFIG, n))) fs.copyFileSync(path.join(__dirname, "defaults", n), path.join(CONFIG, n));
+}
+function escreveGuia() {   // arquivos GERADOS (iguais aos do Herdr): refletem o que o codigo aceita, e por isso nunca ficam desatualizados
+  const grava = (rel, texto) => { const p = path.join(CONFIG, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, texto); };
+  const css = fs.readFileSync(path.join(__dirname, "shell", "base.css"), "utf8");
+  grava("AGENTS.md", gerarGuia({ home: CONFIG, acoes: ACOES_DESC, campos: CAMPOS_AJUSTES, css, versao: app.getVersion() }));
+  grava("CLAUDE.md", "# Instruções\n\nLeia `AGENTS.md`, nesta pasta. Ele é escrito pelo Navegador a cada início e descreve tudo o que você pode mudar.\n");
+  grava("schema/ajustes.schema.json", JSON.stringify(schemaAjustes(CAMPOS_AJUSTES), null, 2) + "\n");
+  grava("schema/teclas.schema.json", JSON.stringify(schemaTeclas(ACOES_DESC), null, 2) + "\n");
+  grava("referencia/base.css", css);
+  grava("referencia/index.html", fs.readFileSync(path.join(__dirname, "shell", "index.html"), "utf8"));
+}
+// Saida de emergencia (tecla fixa, fora do teclas.json): guarda a config atual como *.reset-<hora> e volta ao padrao.
+function repoeConfig() {
+  const t = Date.now();
+  for (const n of ARQS_CONFIG) { const p = path.join(CONFIG, n); if (fs.existsSync(p)) fs.renameSync(p, `${p}.reset-${t}`); }
+  semeia();
+  carregaConfig();
+}
 
 // ---------------------------------------------------------------- config (arquivos que o agente edita)
 function le(nome) { return fs.readFileSync(path.join(CONFIG, nome), "utf8"); }
@@ -33,7 +59,6 @@ function carregaConfig() {
   montaMenu();
   win?.webContents.send("config", { ajustes: cfg.ajustes, css: cfg.css, erros });
 }
-const ARQS_CONFIG = ["ajustes.json", "teclas.json", "estilo.css"];
 const marcas = () => ARQS_CONFIG.map(n => { try { return fs.statSync(path.join(CONFIG, n)).mtimeMs; } catch { return 0; } }).join(",");
 let marcaVista = "";
 function vigia() {
@@ -65,7 +90,7 @@ function salva() {
 }
 
 // ---------------------------------------------------------------- menu = teclas.json
-const ACOES = {
+const HANDLERS = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
   "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
   "fixar-aba": () => ativa && fixaAba(ativa), "espaco-proximo": () => vaiEspaco(1),
@@ -73,9 +98,10 @@ const ACOES = {
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
 };
 function montaMenu() {
-  const itens = Object.entries(cfg.teclas || {}).map(([tecla, acao]) => ({ label: acao, accelerator: tecla, click: ACOES[acao] }));
+  const itens = Object.entries(cfg.teclas || {}).map(([tecla, acao]) => ({ label: acao, accelerator: tecla, click: HANDLERS[acao] }));
   const edit = MAC ? [{ role: "appMenu" }] : [];
-  Menu.setApplicationMenu(Menu.buildFromTemplate([...edit, { label: "Navegador", submenu: itens }, { role: "editMenu" }]));
+  const emergencia = { label: "Repor configuração padrão", accelerator: TECLA_EMERGENCIA, click: repoeConfig };   // fixa: o teclas.json nao a toca
+  Menu.setApplicationMenu(Menu.buildFromTemplate([...edit, { label: "Navegador", submenu: [...itens, { type: "separator" }, emergencia] }, { role: "editMenu" }]));
 }
 
 // ---------------------------------------------------------------- abas
@@ -186,7 +212,7 @@ ipcMain.on("abrir", (_e, entrada, modo) => {
   if (!u) return;
   if (modo === "atual" && ativaWC()) ativaWC().loadURL(u); else novaAba(u);
 });
-ipcMain.on("acao", (_e, nome) => { if (["recarregar", "voltar", "avancar", "inspecionar-interface"].includes(nome)) ACOES[nome](); });
+ipcMain.on("acao", (_e, nome) => { if (["recarregar", "voltar", "avancar", "inspecionar-interface"].includes(nome)) HANDLERS[nome](); });
 
 // ---------------------------------------------------------------- dormir abas paradas
 function dormeAbasParadas() {
@@ -203,7 +229,16 @@ function dormeAbasParadas() {
 }
 
 // ---------------------------------------------------------------- partida
-app.whenReady().then(() => {
+if (CHECK) {   // `navegador --check`: confere a config sem abrir janela (codigo 0 = ok)
+  app.whenReady().then(() => {
+    semeia();
+    const erros = checaConfig(CONFIG);
+    console.log(erros.length ? `Config com erro (${CONFIG}):\n` + erros.map(e => "  - " + e).join("\n") : `Config ok (${CONFIG})`);
+    app.exit(erros.length ? 1 : 0);
+  });
+} else app.whenReady().then(() => {
+  semeia();
+  escreveGuia();
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
     // macOS: sem barra de titulo, com os tres botoes sobre a barra lateral. Windows/Linux: barra nativa (a personalizada ainda nao foi testada la).
     ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } } : {}),
@@ -270,6 +305,23 @@ async function autoteste() {
     ok("config quebrada: erro na tela, ultimo layout bom mantido", await ate(async () => (await js("!document.querySelector('#erro').hidden")) && cfg.ajustes.abas === "topo" && fs.existsSync(path.join(CONFIG, "erro.txt"))));
     fs.writeFileSync(aj, ajOrig);
     ok("corrigir a config limpa o erro e volta ao layout arc", await ate(() => !fs.existsSync(path.join(CONFIG, "erro.txt")) && cfg.ajustes.abas === "arc" && abaAtiva().view.getBounds().x > 200));
+
+    // ---- guia do agente, --check e saida de emergencia
+    const lerCfg = n => fs.readFileSync(path.join(CONFIG, n), "utf8");
+    const guia = lerCfg("AGENTS.md");
+    ok("guia do agente gerado, com toda acao e campo", LISTA_ACOES.every(a => guia.includes("`" + a + "`")) && Object.keys(CAMPOS_AJUSTES).every(c => guia.includes("`" + c + "`")) && lerCfg("CLAUDE.md").includes("AGENTS.md"));
+    ok("esquemas e referencia gerados", JSON.parse(lerCfg("schema/ajustes.schema.json")).properties.abas.enum.includes("arc") && lerCfg("referencia/base.css").includes("--cor-espaco") && fs.existsSync(path.join(CONFIG, "referencia", "index.html")));
+    ok("todo item de ACOES_DESC tem implementacao", JSON.stringify(Object.keys(HANDLERS).sort()) === JSON.stringify([...LISTA_ACOES].sort()));
+    fs.writeFileSync(css, "/* meu estilo */\n"); semeia();
+    ok("semear nunca sobrescreve o que o usuario editou", lerCfg("estilo.css") === "/* meu estilo */\n");
+    const roda = () => require("node:child_process").spawnSync(process.execPath, [__dirname, "--check"], { env: { ...process.env, NAVEGADOR_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    const certo = roda(); fs.writeFileSync(aj, '{ "abas": "arc", "busca": "javascript:%s", "inicio": "https://a.com" }'); const errado = roda();
+    ok("--check: 0 com config certa, 1 e a causa com config errada", certo.status === 0 && errado.status === 1 && /busca/.test(errado.stdout), `${certo.status}/${errado.status}`);
+    fs.writeFileSync(aj, "{ quebrado"); await ate(() => fs.existsSync(path.join(CONFIG, "erro.txt")));
+    repoeConfig();   // o mesmo que a tecla de emergencia
+    const guardou = fs.readdirSync(CONFIG).some(n => /^ajustes\.json\.reset-\d+$/.test(n));
+    ok("emergencia: guarda a config quebrada e volta ao padrao", guardou && checaConfig(CONFIG).length === 0 && !fs.existsSync(path.join(CONFIG, "erro.txt")) && cfg.ajustes.abas === "arc");
+    ok("tecla de emergencia nao pode ser remapeada", validaTeclas({ [TECLA_EMERGENCIA]: "nova-aba" }) !== null);
 
     // capturePage falha de vez em quando com a janela coberta ("UnknownVizError"): tenta de novo; o print da janela inteira e opcional
     const captura = async wc => { for (let n = 0; n < 5; n++) { try { return await wc.capturePage(); } catch { await espera(500); } } return null; };

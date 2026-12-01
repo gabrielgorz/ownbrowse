@@ -8,6 +8,7 @@
     "test": "node --test test/url.test.js",
     "selftest": "electron . --teste",
     "medir": "electron . --medir",
+    "check": "electron . --check",
     "empacotar": "electron-builder --dir",
     "instalador": "electron-builder"
   },
@@ -28,8 +29,9 @@
       "main.js",
       "preload.js",
       "url.js",
+      "guia.js",
       "shell/**",
-      "config/**",
+      "defaults/**",
       "package.json"
     ],
     "directories": {

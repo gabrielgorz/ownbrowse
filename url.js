@@ -1,5 +1,6 @@
 // Funcoes puras (testadas com `npm test`). Nada aqui toca o Electron.
 const SEGURO = new Set(["http:", "https:"]);
+const TECLA_EMERGENCIA = "Control+Alt+Shift+Escape";   // reservada: nenhuma config a remapeia (repoe o padrao)
 
 // O que o usuario digitou na barra -> URL, ou null se nao pode abrir.
 function resolve(entrada, modeloBusca) {
@@ -22,10 +23,30 @@ function permitida(url) {
 }
 
 // Valida os arquivos de config. Devolve {ok, erro}. Aceitador de tecla: formato do Electron.
-const ACOES = ["nova-aba", "fechar-aba", "foco-endereco", "paleta-nova-aba", "paleta-endereco", "fixar-aba", "espaco-proximo", "recarregar", "voltar", "avancar", "aba-proxima", "aba-anterior", "inspecionar-interface"];
+// Fonte unica das acoes de tecla: o validador, o menu e o guia do agente leem daqui (o autoteste confere que main.js implementa todas).
+const ACOES_DESC = {
+  "nova-aba": "abre uma aba em branco (vai para o endereço de início)",
+  "paleta-nova-aba": "abre a barra de comandos para abrir algo numa aba nova",
+  "paleta-endereco": "abre a barra de comandos para ir a um endereço na aba atual",
+  "foco-endereco": "o mesmo que paleta-endereco (nome antigo)",
+  "fechar-aba": "fecha a aba atual (uma aba fixa só dorme)",
+  "fixar-aba": "fixa ou desafixa a aba atual (fixas viram favoritos e persistem)",
+  "espaco-proximo": "vai para o próximo espaço",
+  "aba-proxima": "próxima aba do espaço", "aba-anterior": "aba anterior do espaço",
+  "recarregar": "recarrega a página", "voltar": "volta na história da aba", "avancar": "avança na história da aba",
+  "inspecionar-interface": "abre as ferramentas de desenvolvedor da INTERFACE do navegador (não de um site)",
+};
+const ACOES = Object.keys(ACOES_DESC);
+// Campos de ajustes.json: tambem fonte unica (validador, guia e JSON Schema). O autoteste confere que o validador aceita o padrao.
+const CAMPOS_AJUSTES = {
+  abas: { tipo: "string", valores: ["arc", "topo"], padrao: "arc", desc: '"arc" = barra lateral com favoritos e espaços; "topo" = clássico, endereço e abas no alto' },
+  busca: { tipo: "string", padrao: "https://duckduckgo.com/?q=%s", desc: "URL http(s) de busca; %s vira o que foi digitado" },
+  inicio: { tipo: "string", padrao: "https://duckduckgo.com", desc: "URL http(s) que a aba nova abre" },
+  dormir_apos_min: { tipo: "number", min: 0, max: 10080, padrao: 30, desc: "minutos parada até a aba dormir e liberar memória; 0 desliga" },
+};
 function validaAjustes(a) {
   if (!a || typeof a !== "object") return "ajustes.json precisa ser um objeto";
-  if (!["arc", "topo"].includes(a.abas)) return 'ajustes.abas precisa ser "arc" ou "topo"';
+  if (!CAMPOS_AJUSTES.abas.valores.includes(a.abas)) return 'ajustes.abas precisa ser "arc" ou "topo"';
   if (typeof a.busca !== "string" || !a.busca.includes("%s") || !permitida(a.busca.replace("%s", "x"))) return "ajustes.busca precisa ser uma URL http(s) com %s";
   if (!permitida(a.inicio)) return "ajustes.inicio precisa ser uma URL http(s)";
   if (a.dormir_apos_min !== undefined && !(typeof a.dormir_apos_min === "number" && a.dormir_apos_min >= 0 && a.dormir_apos_min <= 10080)) return "ajustes.dormir_apos_min precisa ser um numero de minutos entre 0 (desligado) e 10080";
@@ -34,6 +55,7 @@ function validaAjustes(a) {
 function validaTeclas(t) {
   if (!t || typeof t !== "object" || Array.isArray(t)) return "teclas.json precisa ser um objeto { tecla: acao }";
   for (const [k, v] of Object.entries(t)) {
+    if (k.toLowerCase().replace(/\s/g, "") === TECLA_EMERGENCIA.toLowerCase()) return `${k} é a tecla de emergência e não pode ser remapeada`;
     if (!ACOES.includes(v)) return `acao desconhecida em "${k}": ${v} (use: ${ACOES.join(", ")})`;
     if (!/^(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super)(\+(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super))*\+[\w`\[\]\;',./=-]+$/i.test(k)) return `tecla invalida: ${k}`;
   }
@@ -52,4 +74,15 @@ function limpaEstado(d) {
   return { espacos, espacoAtivo: espacos.some(e => e.id === d.espacoAtivo) ? d.espacoAtivo : espacos[0].id };
 }
 
-module.exports = { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, ACOES };
+// Confere os tres arquivos de uma pasta de config SEM abrir janela (o app usa o mesmo para `--check`). Devolve a lista de erros.
+const fs = require("node:fs"), path = require("node:path");
+function checaConfig(dir) {
+  const erros = [];
+  const le = (n, f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")); } catch (e) { erros.push(`${n}: ${e.code === "ENOENT" ? "arquivo não existe" : e.message}`); return undefined; } };
+  const a = le("ajustes.json"), t = le("teclas.json");
+  if (a !== undefined) { const e = validaAjustes(a); if (e) erros.push(`ajustes.json: ${e}`); }
+  if (t !== undefined) { const e = validaTeclas(t); if (e) erros.push(`teclas.json: ${e}`); }
+  if (!fs.existsSync(path.join(dir, "estilo.css"))) erros.push("estilo.css: arquivo não existe");
+  return erros;
+}
+module.exports = { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, checaConfig, ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA };

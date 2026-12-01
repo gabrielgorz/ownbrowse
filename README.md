@@ -31,5 +31,10 @@ Favoritos, histórico, downloads, extensões, senhas, perfis, atualização auto
 Sem código específico de Mac. **Ainda não rodou em Windows**: foi desenvolvido e testado no macOS. Para empacotar `.exe`, adicione o
 `electron-builder` (`npx electron-builder --win`); não incluí para o protótipo não depender dele.
 
+## Configuração e agente
+A configuração do usuário mora em `~/.config/navegador` (`ajustes.json`, `teclas.json`, `estilo.css`), semeada de `defaults/`. A cada início o navegador escreve
+ali o **guia do agente** (`AGENTS.md`, `CLAUDE.md`, `schema/`, `referencia/`), gerado do que o código aceita, então nunca fica desatualizado. `npm run check` confere a
+config sem abrir janela; `Control+Alt+Shift+Escape` repõe o padrão.
+
 ## Estrutura
-`main.js` (janela, abas, menu, vigia de `config/`) · `preload.js` (ponte) · `url.js` (regras puras e validação) · `shell/` (interface) · `config/` (o que o agente edita)
+`main.js` (janela, abas, menu, vigia da config) · `preload.js` (ponte) · `url.js` (regras puras, validação, fonte única de ações e campos) · `guia.js` (gera o guia do agente) · `shell/` (interface) · `defaults/` (config padrão)

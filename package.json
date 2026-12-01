@@ -14,7 +14,8 @@
     "clonar-interface": "electron . --clonar-interface",
     "selftest:ci": "electron . --teste --no-sandbox",
     "revisar-plugin": "electron . --revisar-plugin",
-    "importar": "electron . --importar"
+    "importar": "electron . --importar",
+    "probar-pty": "electron . --probar-pty"
   },
   "license": "UNLICENSED",
   "private": true,
@@ -35,6 +36,11 @@
       "url.js",
       "guia.js",
       "camadas.js",
+      "terminal-preload.js",
+      "terminalhost.js",
+      "terminais.js",
+      "ptyboot.js",
+      "terminal/**",
       "agentehost.js",
       "agente.js",
       "selos.js",
@@ -51,7 +57,9 @@
       "shell/**",
       "defaults/**",
       "package.json",
-      "exemplos/**"
+      "exemplos/**",
+      "!**/node_modules/**/*.map",
+      "!**/node_modules/node-pty/{src,deps,third_party,scripts,typings}/**"
     ],
     "directories": {
       "output": "dist"
@@ -64,11 +72,17 @@
       "extendInfo": {
         "NSCameraUsageDescription": "Sites que você permitir podem usar a câmera.",
         "NSMicrophoneUsageDescription": "Sites que você permitir podem usar o microfone."
-      }
+      },
+      "files": [
+        "!**/node_modules/node-pty/prebuilds/{win32,linux}-*/**"
+      ]
     },
     "win": {
       "target": [
         "nsis"
+      ],
+      "files": [
+        "!**/node_modules/node-pty/prebuilds/{darwin,linux}-*/**"
       ]
     },
     "linux": {
@@ -77,12 +91,23 @@
         "deb"
       ],
       "category": "Network",
-      "maintainer": "Navegador <contato@exemplo.invalid>"
+      "maintainer": "Navegador <contato@exemplo.invalid>",
+      "files": [
+        "!**/node_modules/node-pty/prebuilds/{darwin,win32}-*/**"
+      ]
     },
-    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "asarUnpack": [
+      "**/node_modules/node-pty/**"
+    ]
   },
   "author": {
     "name": "Navegador",
     "email": "contato@exemplo.invalid"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "node-pty": "^1.1.0"
   }
 }

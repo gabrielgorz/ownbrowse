@@ -1,0 +1,273 @@
+# Arquitetura do Navegador
+
+> Este documento tem duas camadas, sempre marcadas:
+> **[HOJE]** existe no código e é coberto por teste. **[PROPOSTA]** é o desenho que queremos discutir com a comunidade; nada dela está implementado.
+> Quando algo não foi verificado, está escrito **[A CONFIRMAR]**.
+
+## 1. O que é, e para quem
+
+Um navegador de código aberto, que roda em macOS, Windows e Linux, cuja **interface é feita de arquivos** que o próprio usuário (ou o agente de IA dele)
+edita, e que pode ser estendido pela comunidade por **plugins instalados por git**. A inspiração de interface é o Arc (barra lateral, espaços, barra de
+comandos); a inspiração de configuração é o Herdr (a interface como arquivos, e um guia que o próprio programa escreve para o agente).
+
+### Princípios
+
+1. **100% offline por padrão.** Sem conta, sem telemetria, sem sincronização na nuvem, sem verificar atualização sozinho. Tudo o que fala com a rede é a navegação do usuário e o que ele ligar.
+2. **O usuário manda.** Toda configuração é um arquivo dele, que nenhuma atualização sobrescreve.
+3. **Segurança antes de conveniência.** Sites e plugins são código de terceiros e rodam isolados. O que pode ferir o usuário exige permissão declarada e aprovada.
+4. **Leve.** O peso do Chromium é inevitável; todo o resto tem orçamento medido (seção 9).
+5. **Comunidade primeiro.** Criar, compartilhar e instalar uma melhoria tem de ser trivial, e revisável antes de rodar.
+
+### Fora de escopo (decidido)
+
+Sincronização entre usuários e quadros colaborativos (a parte "nuvem" do Arc); extensões do Chrome (suporte parcial no Electron e superfície de ataque grande);
+conta, login ou serviço próprio; IA embutida que envie dados para um servidor do projeto.
+
+## 2. Visão geral
+
+**[HOJE]** Electron (Chromium + Node). Três tipos de processo:
+
+```
+┌───────────────────────── processo principal (main.js) ─────────────────────────┐
+│  janela · abas · espaços · menu/teclas · config · estado · dormir abas        │
+│  única parte com acesso ao sistema (arquivos, janela). Valida TUDO que recebe. │
+└──────────┬───────────────────────────────┬────────────────────────────────────┘
+           │ IPC (11 comandos, ver §4)     │ cria/destrói
+┌──────────▼──────────┐          ┌─────────▼─────────┐   ┌───────────────────┐
+│ interface (shell/)  │          │ aba 1 (site)      │   │ aba N (site)      │
+│ HTML+CSS+JS próprio │          │ sandbox, sem Node │   │ sandbox, sem Node │
+│ só enxerga window.nav│         │ sem preload       │   │ sem preload       │
+└─────────────────────┘          └───────────────────┘   └───────────────────┘
+```
+
+| Arquivo | Papel |
+|---|---|
+| `main.js` | processo principal: janela, abas, espaços, persistência, vigia da config, autoteste e medição |
+| `preload.js` | a **única** ponte entre a interface e o principal (`window.nav`) |
+| `url.js` | regras puras e testadas: resolver endereço, esquemas permitidos, validar config e estado; **fonte única** das ações de tecla e dos campos de ajuste |
+| `guia.js` | gera o guia do agente a partir de `url.js` e do CSS |
+| `shell/` | a interface (HTML, CSS, JS sem framework, sem `innerHTML`) |
+| `defaults/` | a configuração padrão, semeada na pasta do usuário só se faltar |
+
+Cada aba é uma `WebContentsView`. A página dela é desenhada pelo processo principal **por cima** de um retângulo (`#conteudo`) que a interface mede e informa
+(`area`). Consequência técnica importante: uma view nativa cobre qualquer coisa da interface, então a **barra de comandos esconde a página** enquanto está aberta.
+
+## 3. Dados e onde ficam
+
+**[HOJE]**
+
+| O quê | Onde | Quem escreve | Observação |
+|---|---|---|---|
+| `ajustes.json`, `teclas.json`, `estilo.css` | `~/.config/navegador` (`NAVEGADOR_HOME` muda) | usuário ou agente | valem ao vivo (<1 s); inválido = mantém a última versão boa e mostra o erro |
+| `AGENTS.md`, `CLAUDE.md`, `schema/`, `referencia/` | mesma pasta | **o navegador**, a cada início | gerados do código, nunca ficam desatualizados |
+| `estado.json` (espaços e abas fixas) | pasta de dados do app | o navegador | lido com limpeza defensiva (`limpaEstado`): cor, esquema e tamanho validados |
+| cookies, cache | pasta de dados do app (Chromium) | Chromium | **[A CONFIRMAR]** se a sessão padrão persiste entre aberturas e se os espaços a compartilham (hoje compartilham) |
+
+Lacunas conhecidas: `estado.json` ainda **não tem campo de versão** (precisa antes de qualquer mudança de formato); não há histórico, downloads nem favoritos globais.
+
+## 4. Fronteiras de confiança
+
+**[HOJE]** Quatro níveis, do mais confiável ao menos:
+
+| Nível | Quem | Pode | Não pode |
+|---|---|---|---|
+| 1. Processo principal | o código do navegador | tudo | — |
+| 2. Interface (`shell/`) | código do navegador | chamar os 11 comandos de `window.nav` | Node, arquivos, rede além de favicons, navegar para fora |
+| 3. Config do usuário | o usuário e o agente dele | mudar valores validados | executar código |
+| 4. Sites | qualquer um | rodar JS na página | Node, a interface, esquemas `file:`/`javascript:`/`data:` |
+
+Medidas já em vigor e testadas: `sandbox`, `contextIsolation`, `nodeIntegration: false` em todo conteúdo; CSP na interface (`default-src 'none'`); a interface nunca navega
+nem abre janela; `will-navigate` e `window.open` filtrados por `permitida()` (só `http:`/`https:`); a interface troca DOM, nunca `innerHTML`.
+
+Os 11 comandos de IPC (`pronto`, `area`, `nova-aba`, `fechar-aba`, `ativar-aba`, `fixar`, `espaco-ativar`, `espaco-criar`, `paleta`, `abrir`, `acao`) recebem dado
+não confiável e **validam no principal** (`abrir` passa por `resolve()`, `acao` aceita uma lista fixa). **Regra para novos comandos:** uma linha em `preload.js`, um handler em
+`main.js` que valida a entrada, e um teste.
+
+**Tecla de emergência:** `Control+Alt+Shift+Escape` guarda a config atual (`*.reset-<hora>`) e volta ao padrão. É fixa: o validador recusa remapeá-la.
+
+## 5. Configuração como produto, e o guia do agente
+
+**[HOJE]** O usuário muda o navegador pedindo ao agente dele ("deixa mais escuro", "abas no topo"). O que torna isso confiável:
+
+- Todo campo e toda ação têm **fonte única** em `url.js` (`CAMPOS_AJUSTES`, `ACOES_DESC`). O validador, o guia e os JSON Schemas leem dali. Os testes falham se divergirem.
+- O guia (`AGENTS.md`) é regenerado a cada início: ações, campos, variáveis do CSS com valor padrão, seletores, receitas, regras de segurança e a saída de emergência.
+- `navegador --check` valida sem abrir janela (código 0/1) e `erro.txt` mostra por que uma edição foi recusada.
+- As **variáveis** do CSS são a interface estável. Os **seletores podem mudar** entre versões, e o guia avisa.
+
+Regra para contribuir: ao adicionar ação ou campo, registrar em `url.js`, implementar em `main.js` e rodar `npm test` + `npm run selftest`.
+
+## 6. Plugins **[PROPOSTA]**
+
+Esta é a decisão mais arriscada do projeto: plugin de terceiros num navegador vê senhas, sessões e tudo o que o usuário abre. O desenho abaixo parte de
+**código não confiável, isolado por padrão, com permissões declaradas, aprovadas e travadas em um commit exato**.
+
+### 6.1 O que é um plugin
+
+Um repositório git com um `plugin.json` na raiz:
+
+```json
+{
+  "id": "tema-grafite",
+  "nome": "Tema Grafite",
+  "versao": "1.0.0",
+  "api": 0,
+  "descricao": "Um tema escuro e discreto",
+  "autor": "fulana",
+  "licenca": "MIT",
+  "permissoes": ["interface.estilo"],
+  "estilo": "estilo.css"
+}
+```
+
+`api` é a versão do contrato; o navegador recusa plugin de `api` que não conhece. O `id` é minúsculo, `[a-z0-9-]`, e é o nome da pasta.
+
+### 6.2 Tipos, do mais seguro ao mais poderoso
+
+| Tipo | O que faz | Código | Risco |
+|---|---|---|---|
+| **Tema / estilo** | CSS para a interface | nenhum (só CSS) | baixo |
+| **Comando** | itens na barra de comandos | JS isolado | médio |
+| **Painel** | uma área na barra lateral | JS isolado + UI | médio |
+| **Boost** (por site) | CSS/JS injetado em sites escolhidos | JS **dentro das páginas** | alto |
+| **Terminal** | abre terminais (§8) | JS + processo do sistema | **crítico** |
+
+A primeira versão da API (`api: 0`) cobre **só temas e comandos**. O resto entra depois, quando o modelo de permissões estiver provado.
+
+### 6.3 Permissões
+
+Declaradas no manifesto, mostradas na instalação, **verificadas pelo processo principal a cada chamada** (o plugin nunca é a barreira, o principal é).
+
+| Permissão | Dá acesso a | Nível |
+|---|---|---|
+| `interface.estilo` | CSS na interface | baixo |
+| `abas.ler` | título e endereço das abas | médio |
+| `abas.controlar` | abrir, fechar e navegar abas | médio |
+| `comandos` | registrar itens na barra de comandos | baixo |
+| `rede:<host>` | chamar um host específico, e só ele | médio |
+| `paginas.css:<host>` / `paginas.js:<host>` | alterar páginas daquele host | alto |
+| `terminal` | abrir terminais | **crítico** |
+
+Sem permissão, a chamada é recusada e registrada. Permissões **críticas** e **altas** aparecem em destaque na instalação, com o texto do que significam.
+
+### 6.4 Execução isolada
+
+Cada plugin com código roda em **um contexto próprio**: uma página oculta, em sandbox, sem Node e sem acesso a arquivos, criada **sob demanda** (só quando um comando dele é usado) e
+destruída ao ficar ocioso. Só enxerga uma pequena API (`plugin.*`) cujos métodos o processo principal checa contra o manifesto aprovado. Plugin que passe do orçamento de CPU ou memória é encerrado e a pessoa é avisada.
+
+### 6.5 Instalação, travamento e atualização
+
+```
+navegador plugin add https://github.com/fulana/tema-grafite        # ou, na interface, colando o link
+```
+
+1. Baixa o repositório numa pasta de quarentena e mostra: nome, autor, **permissões** e **o commit exato** (hash).
+2. Só depois do "sim" da pessoa copia para `~/.config/navegador/plugins/<id>` e grava em `plugins.lock.json` o hash e as permissões aprovadas.
+3. **Nunca atualiza sozinho.** Atualizar mostra o que mudou (manifesto e lista de arquivos alterados) e **pede aprovação de novo**, principalmente se as permissões cresceram.
+4. Remover apaga a pasta e a entrada do lock.
+
+Instalar de um link por git (HTTPS) é o caminho padrão; precisa do `git` instalado, ou do download do código pelo próprio navegador para quem não tiver. **[A CONFIRMAR]** qual dos dois adotar.
+
+### 6.6 Descoberta, sem servidor
+
+Não há loja nem registro central do projeto (princípio 1). Proposta: um repositório git público com uma **lista curada** de plugins (nome, link, hash revisado),
+que o navegador só consulta se a pessoa ligar essa opção. Plugins também ficam descobríveis por um tópico no GitHub.
+
+### 6.7 O limite honesto
+
+Isolar JavaScript não é perfeito, e permissão declarada só protege se a pessoa a ler. Por isso: poucas permissões na primeira versão, travamento por commit,
+nada de atualização automática e aviso forte nas permissões altas. **Um plugin com `paginas.js` ou `terminal` é tão poderoso quanto instalar um programa**, e é assim que o texto da
+instalação deve dizer.
+
+## 7. Importar de outros navegadores **[PROPOSTA]**
+
+| De | O que importa | Como |
+|---|---|---|
+| Chrome, Edge, Brave (Chromium) | favoritos, histórico | lê **uma cópia** dos arquivos do perfil (nunca o original, que pode estar em uso) |
+| Firefox | favoritos, histórico | lê uma cópia do banco do perfil |
+| Arc | abas fixas e favoritos | pelo arquivo que o próprio Arc exporta (**o Arc deixa de funcionar em 22/12/2026**, e a exportação tem prazo; confirmar na fonte oficial) |
+| Senhas | **só por CSV**, opcional | dependem do cofre do sistema; não lemos o cofre de outro programa |
+
+Importar nunca apaga nada de origem e mostra um resumo antes de gravar.
+
+## 8. Terminal com IA **[PROPOSTA]**
+
+Um painel de terminal (pty real) dentro do navegador, em que a pessoa roda **qualquer** programa, inclusive uma CLI de IA.
+
+- **Perfis de terminal** em `terminais.json`: `{ "nome": "claude", "comando": "claude", "args": [], "cwd": "~" }`. O navegador não conhece IA nenhuma: só roda o comando que o usuário configurou.
+- **Só a interface abre terminal**, por ação da pessoa. Nenhuma página web e nenhum plugin sem a permissão `terminal` consegue. É o recurso mais perigoso do navegador.
+- **Risco técnico a testar primeiro:** o pty exige um módulo nativo (`node-pty`) que precisa de binário por sistema. Windows usa o ConPTY. Fazer um protótipo mínimo nos três sistemas **antes** de prometer a funcionalidade.
+- O guia do agente passa a documentar `terminais.json`.
+
+## 9. Desempenho e leveza
+
+**[HOJE]** Medido no macOS (Electron 45):
+
+| Métrica | Valor |
+|---|---|
+| Instalado | 252 MB (o motor é quase tudo; o código do app tem uns 6 MB) |
+| Instalador `.dmg` | 113 MB |
+| Memória, 6 abas | 978 MB, e **509 MB com 5 dormindo (48% a menos)** |
+
+A memória é a soma do que o Electron informa por processo e conta memória compartilhada mais de uma vez: **serve para comparar, não como valor absoluto**.
+A única alavanca grande de memória é **dormir abas paradas** (`dormir_apos_min`, padrão 30): a aba é destruída e fica só o endereço e o título; ao acordar recarrega a página
+(o histórico de voltar/avançar dela se perde). Aba ativa, com som ou carregando nunca dorme; fixa nasce dormindo.
+
+**Orçamento (regra de contribuição):** `npm run medir -- --limite-mb N` falha o CI se uma aba passar do limite. Plugins carregam sob demanda e têm orçamento próprio (§6.4).
+O instalador só diminui trocando de motor (Tauri), o que perde a consistência entre sistemas: não é plano, é plano B.
+
+## 10. Plataformas e distribuição
+
+- **[HOJE]** Código sem nada específico de macOS (caminhos com `path`, atalhos `CommandOrControl`). Testado **apenas no macOS**. No Windows e Linux a barra de título é a nativa; a personalizada ainda não foi testada.
+- **[PROPOSTA] CI** em GitHub Actions nos três sistemas, rodando `npm test`, `npm run selftest` e `npm run medir` com limite. É a única forma de testar Windows e Linux sem ter as máquinas.
+- **[PROPOSTA] Instaladores** com `electron-builder`: `.dmg` (macOS), `.exe` (Windows), `AppImage` e `.deb` (Linux). Depois: `brew install --cask`, `winget` e um script de instalação com **checksum**.
+- **Assinatura de código** custa (conta de desenvolvedor da Apple; certificado no Windows). Sem ela, o macOS e o Windows mostram alerta de app não confiável. Decisão pendente: lançar sem assinar, avisando, ou financiar a assinatura.
+- Atualização automática fica **desligada por padrão** (princípio 1); quando existir, será opt-in, vinda de GitHub Releases.
+
+## 11. Riscos conhecidos
+
+| Risco | Detalhe | Mitigação |
+|---|---|---|
+| **Electron não é um navegador de uso geral** | Login do Google costuma recusar navegadores embutidos; DRM (Netflix, Spotify) exige uma versão especial do Electron; extensões do Chrome só em parte | aceito para o nicho; avaliar fork de Chromium ou Firefox se for um impeditivo real |
+| **Segurança do Chromium** | cada correção do Chromium exige novo lançamento nosso | acompanhar as versões do Electron; processo de lançamento enxuto |
+| **Plugins maliciosos** | o maior risco do projeto | §6: isolamento, permissões, travamento por commit, sem atualização automática |
+| **Pty nativo** | módulo nativo por sistema, difícil de manter | protótipo nos três sistemas antes de prometer |
+| **Cópia do Arc** | só o jeito e o fluxo, nunca o nome, o logotipo nem os ícones | revisar a identidade visual antes de uma versão pública |
+| **Dependência de um mantenedor** | projeto de uma pessoa só | governança e documentação desde cedo (§12) |
+
+## 12. Comunidade e contribuição **[PROPOSTA]**
+
+- **Licença: decisão pendente.** MIT/Apache (qualquer um pode fechar um derivado) ou GPL (derivados continuam abertos). Precisa estar definida **antes** da primeira contribuição externa.
+- Pacote mínimo para contribuir: `CONTRIBUTING.md`, modelo de plugin (repositório-molde), `docs/decisoes/` com registros curtos de decisão (um arquivo por decisão), e o CI da seção 10.
+- **Regra de revisão:** toda mudança que adicione um comando de IPC, uma permissão ou uma ação precisa de teste e de uma nota em `docs/decisoes/`.
+- Plugins são de quem os cria, em repositórios próprios: o projeto só mantém o contrato (`api`), o repositório-molde e a lista curada opcional.
+
+## 13. Roteiro
+
+| Fase | Entrega | Pronto quando |
+|---|---|---|
+| **0. Protótipo** | **[HOJE]** abas, espaços, favoritos, barra de comandos, dormir abas, guia do agente, `--check`, emergência | autoteste de 20 verificações e 6 testes de lógica passando, só no macOS |
+| **1. Uso diário** | histórico e favoritos locais, downloads, busca na página, divisão de tela, tema claro, versão em `estado.json`, sessão por espaço | dá para trabalhar um dia inteiro nele |
+| **2. Qualidade multiplataforma** | CI nos três sistemas, barra de título própria no Windows/Linux, instaladores | os 20 testes passam no Windows e no Linux |
+| **3. Plugins v0** | manifesto, instalação por git com quarentena e lock, permissões, temas e comandos | plugin de terceiro instalado, revisado e removido sem tocar no navegador |
+| **4. Importação** | Chromium, Firefox, Arc | importar um perfil real sem perda e sem tocar na origem |
+| **5. Terminal com IA** | pty, perfis, permissão `terminal` | protótipo nos três sistemas antes de começar |
+| **6. Extras** | Boosts (por site), painéis, notas, arquivamento automático | só depois do modelo de permissões provado |
+
+## 14. Decisões em aberto
+
+| # | Decisão | Opções | Recomendação |
+|---|---|---|---|
+| 1 | Base técnica | Electron · fork de Chromium · fork de Firefox · Tauri | Electron agora; reavaliar na fase 2 |
+| 2 | Licença | MIT/Apache · GPL | decidir antes de aceitar contribuição de fora |
+| 3 | Nome | o atual é provisório | escolher antes de qualquer lançamento público |
+| 4 | Instalação de plugin | git do sistema · download pelo navegador | download pelo navegador (menos pré-requisito) |
+| 5 | Registro de plugins | nenhum · lista curada em git | lista curada, opcional e desligada por padrão |
+| 6 | Assinatura de código | lançar sem assinar · financiar | sem assinar no início, avisando |
+| 7 | Idioma do guia e dos documentos | PT-BR · EN · ambos | ambos, antes de uma versão internacional |
+
+## 15. Como confirmar o que está dito aqui
+
+- `npm test`: lógica pura, validadores, o guia e a coerência dos padrões com o validador.
+- `npm run selftest`: usa a interface de verdade (clica, digita, fixa, cria espaço, quebra a config de propósito, confere o guia, o `--check` e a emergência).
+- `npm run medir`: disco, memória e o efeito de dormir abas.
+- `npm run check`: valida a config do usuário sem abrir janela.

@@ -36,5 +36,8 @@ A configuração do usuário mora em `~/.config/navegador` (`ajustes.json`, `tec
 ali o **guia do agente** (`AGENTS.md`, `CLAUDE.md`, `schema/`, `referencia/`), gerado do que o código aceita, então nunca fica desatualizado. `npm run check` confere a
 config sem abrir janela; `Control+Alt+Shift+Escape` repõe o padrão.
 
+## Arquitetura e contribuição
+Leia [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md): como funciona hoje, o modelo de segurança, a proposta de plugins por git, o roteiro e as decisões em aberto.
+
 ## Estrutura
 `main.js` (janela, abas, menu, vigia da config) · `preload.js` (ponte) · `url.js` (regras puras, validação, fonte única de ações e campos) · `guia.js` (gera o guia do agente) · `shell/` (interface) · `defaults/` (config padrão)

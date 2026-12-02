@@ -684,7 +684,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   terminals = createTerminals({ CONFIG, automatic, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), createTab: (view, meta) => openTerminalTab(view, meta) });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Ownbrowse", backgroundColor: "#14141a",
     // macOS: no title bar, with the three buttons over the sidebar. Windows/Linux: native bar (the custom one has not been tested there yet).
-    ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 20 } }
+    ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 19 } }
       : customTitleBar() ? { titleBarStyle: "hidden", titleBarOverlay: { color: "#14141a", symbolColor: "#f2f2f6", height: 36 } } : {}),   // Windows/Linux: only if the person turned it on (not tested there)
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, ...(TEST_MODE || MEASURE ? { backgroundThrottling: false } : {}) } });
   if (!MAC) win.setMenuBarVisibility(false);   // no menu bar; the keys.json shortcuts still work

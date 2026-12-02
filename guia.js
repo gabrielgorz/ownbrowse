@@ -122,7 +122,7 @@ ${linhasPerms}
 
 Regras do plugin:
 
-- Declare **só** o que precisa; \`estilo\` exige \`interface.estilo\`, e \`codigo\`/\`comandos\` exigem \`comandos\`. Declare \`licenca\` e \`autor\`.
+- Declare **só** o que precisa; \`estilo\` exige \`interface.estilo\`, e \`codigo\`/\`comandos\` exigem \`comandos\`. \`paineis\` (até 5: \`{ id, titulo, arquivo }\`, um \`.html\` do plugin) exige \`paineis\`: abre numa **aba isolada, sem rede e sem acesso ao navegador**. Declare \`licenca\` e \`autor\`.
 - O código (\`codigo\`) roda **só quando um comando é usado**, num contexto isolado: **sem rede, sem arquivos, sem Node**. Só existe \`plugin.aoComando(fn)\`, \`plugin.mensagem(texto)\`,
   \`plugin.abas.ativa()\`, \`plugin.abas.abrir(url)\` e \`plugin.abas.navegar(url)\` (só \`http(s)\`). O navegador confere cada chamada contra o que a pessoa aprovou.
 - O CSS de plugins vem **antes** do \`estilo.css\` dela, que sempre vence.
@@ -223,6 +223,7 @@ function schemaPlugin() {
       descricao: { type: "string", maxLength: 300 }, autor: { type: "string", maxLength: 80 }, licenca: { type: "string", maxLength: 40 },
       permissoes: { type: "array", maxItems: 10, uniqueItems: true, items: { enum: Object.keys(PERMS_PLUGIN) } },
       estilo: { type: "string", pattern: "\\.css$", description: "exige a permissão interface.estilo" }, codigo: { type: "string", pattern: "\\.js$", description: "exige a permissão comandos" },
-      comandos: { type: "array", maxItems: 20, items: { type: "object", required: ["id", "titulo"], properties: { id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,39}$" }, titulo: { type: "string", maxLength: 60 } } } } } };
+      comandos: { type: "array", maxItems: 20, items: { type: "object", required: ["id", "titulo"], properties: { id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,39}$" }, titulo: { type: "string", maxLength: 60 } } } },
+      paineis: { type: "array", maxItems: 5, description: "exige a permissão paineis", items: { type: "object", required: ["id", "titulo", "arquivo"], properties: { id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,39}$" }, titulo: { type: "string", maxLength: 60 }, arquivo: { type: "string", pattern: "\\.html$" } } } } } };
 }
 module.exports = { gerarGuia, leCss, schemaAjustes, schemaTeclas, schemaPlugin, TECLA_EMERGENCIA };

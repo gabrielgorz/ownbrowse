@@ -314,8 +314,8 @@ const HANDLERS = {
   "new-tab": () => newTab(), "close-tab": () => active && closeTab(active),
   "focus-address": () => openPalette("current"), "palette-address": () => openPalette("current"), "palette-new-tab": () => openPalette("new"),
   "split-screen": () => openPalette("split"), "exit-split": () => exitSplit(),
-  "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "settings": () => win?.webContents.send("settings-open"), "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
-  "pin-tab": () => active && pinTab(active), "find-in-page": () => win.webContents.send("find-open"), "next-space": () => goSpace(1),
+  "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "settings": () => { focusInterface(); win?.webContents.send("settings-open"); }, "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
+  "pin-tab": () => active && pinTab(active), "find-in-page": () => { focusInterface(); win.webContents.send("find-open"); }, "next-space": () => goSpace(1),
   "reload": () => activeWC()?.reload(), "back": () => activeWC()?.navigationHistory.goBack(), "forward": () => activeWC()?.navigationHistory.goForward(),
   "next-tab": () => go(1), "previous-tab": () => go(-1), "inspect-interface": () => win.webContents.toggleDevTools(),
 };
@@ -500,7 +500,9 @@ function createSpace(name) {
   spaces.push({ id, name: n, color: COLORS[spaces.length % COLORS.length], pinnedTabs: [] });
   activateSpace(id);
 }
-function openPalette(mode) { win.webContents.send("palette", mode); }
+// The page of the active tab holds the keyboard focus: give it to the interface first, or the box that opens would need a click before typing.
+const focusInterface = () => { try { win.webContents.focus(); } catch { /* window closing */ } };
+function openPalette(mode) { focusInterface(); win.webContents.send("palette", mode); }
 
 // ---------------------------------------------------------------- bridge with the interface (only these commands exist)
 ipcMain.handle("ready", () => { loadConfig(); state(); return { settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
@@ -705,6 +707,10 @@ async function selftest() {
     ok(tr("opens with one tab and the icon arrives as data: (the interface fetches nothing)"), tabs.length === 1 && /^https?:/.test(tabs[0].favicon || "") && (tabs[0].faviconData || "").startsWith("data:image/") && (await js("document.querySelector('.tab img.favicon, .fav img.favicon')?.src.startsWith('data:image/') === true")), (tabs[0]?.favicon || "").slice(0, 40));
     ok(tr("arc layout: page next to the sidebar"), activeTab().view.getBounds().x > 200, `x=${activeTab().view.getBounds().x}`);
 
+    activeTab().view.webContents.focus(); await wait(300);   // the keyboard focus is in the page, as when someone is reading it
+    HANDLERS["palette-new-tab"](); await wait(500);
+    ok(tr("Cmd/Ctrl+T: the command bar opens with the keyboard already in its box (no click needed)"), win.webContents.isFocused() && (await js("document.activeElement?.id")) === "palette-input", `focused=${win.webContents.isFocused()}`);
+    await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
     await js("document.querySelector('#pill').click()");   // opens the command bar by clicking
     await wait(400);
     ok(tr("command bar opens and hides the page"), (await js("!document.querySelector('#palette').hidden")) && !win.contentView.children.includes(activeTab().view));

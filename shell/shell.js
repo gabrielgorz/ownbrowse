@@ -125,6 +125,7 @@ function openReview(res) {
   $("#review-no").focus();
 }
 // ---- ask the agent for a change (approve the command, follow along, see the result and, if you want, UNDO)
+let currentSettings = {};   // the last settings.json the main process sent (for the gear)
 let agentText = "", agentChange = null, agentApprovalId = null, agentClock = null, agentFollowUps = [], agentQuestion = "";
 // null and false are skipped: el() would otherwise print them as text ("null")
 const fillBody = (body, ...nodes) => body.replaceChildren(...nodes.filter(Boolean));
@@ -186,15 +187,23 @@ function showAgentResult(r) {
       el("button", { className: "rev-button", textContent: tr("Review and install…"), onclick: () => { closeAgentOverlay(); nav.installPlugin(p.pathStr).then(openReview); } }))),
     !r.canUndo && !r.failed ? el("p", { className: "rev-note", textContent: tr("Nothing was changed.") }) : null], r.canUndo ? tr("Keep") : tr("Close"), r.canUndo ? tr("Undo") : null);
 }
-async function openSettings() {   // the gear: the approval lock is YOURS (kept sealed outside the folder the agent edits)
+async function openSettings() {   // the gear: preferences in groups; the approval lock is YOURS (kept sealed outside the folder the agent edits)
   const current = await nav.securityRead(); requireApprovalState = current.requireApproval; reviewType = "config";
+  const now = { theme: "dark", language: "auto", tab_layout: "arc", ...currentSettings, favorites_view: document.body.dataset.favoritesView === "list" ? "list" : "icons" };
+  const select = (id, key, options) => { const x = el("select", { id }, ...options.map(([value, label]) => el("option", { value, textContent: label }))); x.value = now[key]; return x; };
+  const row = (label, control, hint) => el("label", { className: "set-row" }, el("span", { className: "set-label" }, el("b", { textContent: label }), hint ? el("span", { className: "rev-note", textContent: hint }) : null), control);
   const box = el("input", { type: "checkbox", id: "cfg-ask" }); box.checked = requireApprovalState;
-  const favs = el("select", { id: "cfg-favs" }, el("option", { value: "icons", textContent: tr("Icons") }), el("option", { value: "list", textContent: tr("List") })); favs.value = document.body.dataset.favoritesView === "list" ? "list" : "icons";
+  const note = el("div", { className: "rev-note", textContent: requireApprovalState ? tr("On: you see and approve each plugin, boost and terminal before it takes effect.") : tr("Off (default): plugins you install, and boosts and terminals the agent proposes, take effect without an approval screen.") });
+  const warning = el("div", { className: "rev-block rev-alert", hidden: requireApprovalState }, el("b", { textContent: tr("If you leave it off") }), el("div", { className: "rev-note", textContent: tr("A plugin, boost or terminal written by the AI agent (or by someone else) starts taking effect without you reading it. Installing a plugin is still your action, and the agent never installs anything. This choice is kept outside the folder the agent edits: it cannot change it.") }));
+  box.addEventListener("change", () => { note.textContent = box.checked ? tr("On: you see and approve each plugin, boost and terminal before it takes effect.") : tr("Off (default): plugins you install, and boosts and terminals the agent proposes, take effect without an approval screen."); warning.hidden = box.checked; });   // the notes follow the switch
   openOverlay(tr("Settings"), [
-    el("label", { className: "rev-row", style: "display:flex;gap:10px;align-items:center;justify-content:space-between" }, el("b", { textContent: tr("Favorites in the sidebar") }), favs),
-    el("label", { className: "rev-row", style: "display:flex;gap:10px;align-items:flex-start;cursor:pointer" }, box, el("span", {}, el("b", { textContent: tr("Require my approval before turning on plugins, boosts and proposed terminals") }),
-      el("div", { className: "rev-note", textContent: requireApprovalState ? tr("On: you see and approve each plugin, boost and terminal before it takes effect.") : tr("Off (default): plugins you install, and boosts and terminals the agent proposes, take effect without an approval screen.") }))),
-    el("div", { className: "rev-block rev-alert" }, el("b", { textContent: tr("If you leave it off") }), el("div", { className: "rev-note", textContent: tr("A plugin, boost or terminal written by the AI agent (or by someone else) starts taking effect without you reading it. Installing a plugin is still your action, and the agent never installs anything. This choice is kept outside the folder the agent edits: it cannot change it.") }))], tr("Save"), tr("Cancel"));
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("Appearance") }),
+      row(tr("Theme"), select("cfg-theme", "theme", [["dark", tr("Dark")], ["light", tr("Light")], ["system", tr("Like the computer")]])),
+      row(tr("Language"), select("cfg-language", "language", [["auto", tr("Automatic")], ["en", "English"], ["pt-BR", "Português (Brasil)"]])),
+      row(tr("Where the tabs are"), select("cfg-layout", "tab_layout", [["arc", tr("Sidebar")], ["top", tr("Top bar")]])),
+      row(tr("Favorites in the sidebar"), select("cfg-favs", "favorites_view", [["icons", tr("Icons")], ["list", tr("List")]]))),
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("Security") }),
+      el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Require my approval before turning on plugins, boosts and proposed terminals") }), note), box), warning)], tr("Save"), tr("Cancel"));
 }
 function openNote(n) {   // reading; the text is always shown as text (never as HTML)
   reviewId = n.name; reviewType = "note-view";
@@ -222,8 +231,8 @@ function openTerminalApproval(res) {
 function closeReview(accept) {
   if (reviewType === "agent-working") { nav.agentCancel(); return; }   // the screen stays until the result arrives
   if (reviewType === "config") {
-    const value = $("#cfg-ask").checked, favsValue = $("#cfg-favs").value; closeAgentOverlay();
-    if (accept && favsValue !== (document.body.dataset.favoritesView || "icons")) nav.settingSet("favorites_view", favsValue).then(x => { if (!x.ok) showNotice(tr("Settings"), x.error); });
+    const value = $("#cfg-ask").checked, chosen = { theme: $("#cfg-theme").value, language: $("#cfg-language").value, tab_layout: $("#cfg-layout").value, favorites_view: $("#cfg-favs").value }; closeAgentOverlay();
+    if (accept) for (const [key, v] of Object.entries(chosen)) { const was = key === "favorites_view" ? (document.body.dataset.favoritesView || "icons") : (currentSettings[key] ?? { theme: "dark", language: "auto", tab_layout: "arc" }[key]); if (v !== was) nav.settingSet(key, v).then(x => { if (!x.ok) showNotice(tr("Settings"), x.error); }); }
     if (accept) nav.securitySave(value).then(x => { if (x.ok) requireApprovalState = x.requireApproval; showNotice(tr("Settings"), x.ok ? (x.requireApproval ? tr("now the browser asks for your approval") : tr("automatic approval on (default)")) : x.error); });
     return;
   }
@@ -314,7 +323,7 @@ let currentLanguage = "en", currentLogo = "";
 function applyConfig({ settings, css, errors, language, catalog, logo }) {
   if ((logo || "") !== currentLogo) { currentLogo = logo || ""; render(E); }   // the logo (a data: URL from the main process) changed
   if (language && language !== currentLanguage) { currentLanguage = language; setCatalog(catalog); render(E); if (!$("#palette").hidden) renderList(); }   // the language changed: static texts and everything drawn from state are redone
-  if (settings) { document.body.dataset.tabLayout = settings.tab_layout; document.body.dataset.favoritesView = settings.favorites_view === "list" ? "list" : "icons"; }
+  if (settings) { currentSettings = settings; document.body.dataset.tabLayout = settings.tab_layout; document.body.dataset.favoritesView = settings.favorites_view === "list" ? "list" : "icons"; }
   if (settings) $("#quick-links").replaceChildren(...(Array.isArray(settings.quick_links) ? settings.quick_links : []).map(l => el("button", { className: "quick-link", title: l.title, onclick: () => nav.open(l.url, "new") }, initial({ title: l.title, url: l.url }), el("span", { className: "quick-title", textContent: l.title }))));   // buttons the person (or the agent) listed in settings.json
   $("#user-style").textContent = css || "";
   const x = $("#error"); x.hidden = !(errors && errors.length); x.textContent = (errors || []).join("\n");

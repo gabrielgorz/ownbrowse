@@ -114,7 +114,13 @@ body.dragging #favorites:empty { display: grid; min-height: 46px; border: 1.5px 
 .rev-option { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .rev-note { font-size: 12px; color: var(--text-soft); }
 #review-body textarea { width: 100%; margin-top: 8px; font: inherit; color: var(--text); background: var(--glass); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; resize: vertical; user-select: text; }
-#review-body select { font: inherit; color: var(--text); background: var(--glass); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; }
+.set-group { margin: 0 0 18px; }
+.set-group h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-soft); font-weight: 600; }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.set-row:last-of-type { border-bottom: 0; }
+.set-label { display: grid; gap: 2px; min-width: 0; }
+.set-switch { cursor: pointer; align-items: flex-start; } .set-switch input { margin-top: 4px; width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+#review-body select { min-width: 170px; font: inherit; color: var(--text); background: var(--glass); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; }
 #review-buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
 #review-buttons button { height: 32px; padding: 0 16px; border-radius: 9px; background: var(--glass-strong); }
 #review-yes { background: var(--accent) !important; color: #fff; font-weight: 600; }

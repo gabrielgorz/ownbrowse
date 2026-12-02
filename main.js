@@ -897,6 +897,7 @@ async function autoteste() {
     ok("plugins: um comando com a permissao abas.controlar abre a aba", rAbrir.ok && await ate(() => abas.length === n0 + 1 && abas.at(-1).url.startsWith("https://news.ycombinator.com"), 8000));
     await js("nav.executarComando('atalhos-web', 'titulo-aba')");
     ok("plugins: a mensagem aparece COM o nome do plugin na frente", await ate(async () => { const t = await js("document.querySelector('#aviso-plugin').textContent"); return t.startsWith("[Atalhos Web]") && t.includes("news.ycombinator.com"); }, 8000));
+    ok("aviso: aparece DENTRO da barra lateral (nao atras da pagina) e nao intercepta cliques", await js("(() => { const a = document.querySelector('#aviso-plugin'), r = a.getBoundingClientRect(), l = document.querySelector('#lateral').getBoundingClientRect(); return !a.hidden && r.left >= l.left && r.right <= l.right && r.top < 120 && getComputedStyle(a).pointerEvents === 'none'; })()"));
     fechaAba(abas.at(-1).id); await espera(300);
 
     // ---- isolamento e permissao: um plugin que so tem "comandos" tenta tudo

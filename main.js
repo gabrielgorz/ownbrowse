@@ -570,6 +570,8 @@ ipcMain.handle("import-apply", (_e, id, choice) => {
   return { ok: true, result };
 });
 ipcMain.on("bookmark-toggle", () => toggleBookmark());
+let windowButtonsHidden = false;   // test hook: what we last asked of the macOS window buttons
+ipcMain.on("window-buttons", (_e, visible) => { windowButtonsHidden = !visible; if (MAC && win && !win.isDestroyed()) win.setWindowButtonVisibility(!!visible); });   // the interface hides them together with the sidebar
 ipcMain.on("palette", (_e, isOpen) => { palette = !!isOpen; sync(); });
 ipcMain.on("split", (_e, id) => split(id));
 ipcMain.on("exit-split", () => exitSplit());
@@ -731,6 +733,7 @@ async function selftest() {
     ok(tr("arc layout: page next to the sidebar"), activeTab().view.getBounds().x > 200, `x=${activeTab().view.getBounds().x}`);
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xHidden = activeTab().view.getBounds().x, revealShown = await js("!document.querySelector('#sidebar-reveal').hidden && getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
+    const buttonsHiddenCollapsed = windowButtonsHidden;
     const revealOnlyWhenCollapsed = await js("document.querySelector('#sidebar-reveal').hidden");   // (false while collapsed)
     await js("document.querySelector('#sidebar-edge').dispatchEvent(new MouseEvent('mouseenter'))"); await wait(200);
     const peeks = await js("getComputedStyle(document.querySelector('#sidebar')).display !== 'none'");
@@ -738,7 +741,7 @@ async function selftest() {
     const peekEnds = await js("getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xBack = activeTab().view.getBounds().x;
-    ok(tr("sidebar collapses (the page takes the space and a button to show it appears) and comes back"), xHidden < 30 && revealShown && xBack > 200 && peeks && peekEnds, `${xHidden} ${revealShown} ${xBack} peek=${peeks}/${peekEnds}`);
+    ok(tr("sidebar collapses (the page takes the space and a button to show it appears) and comes back"), xHidden < 30 && revealShown && xBack > 200 && peeks && peekEnds && buttonsHiddenCollapsed && !windowButtonsHidden, `${xHidden} ${revealShown} ${xBack} peek=${peeks}/${peekEnds} buttons=${buttonsHiddenCollapsed}/${windowButtonsHidden}`);
 
     app.focus({ steal: true }); win.focus(); await wait(300);   // the OS must consider the window active, or no webContents can hold the keyboard focus
     activeTab().view.webContents.focus(); await wait(300);   // the keyboard focus is in the page, as when someone is reading it

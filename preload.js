@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 const listen = (channel, fn) => ipcRenderer.on(channel, (_e, ...data) => fn(...data));
 contextBridge.exposeInMainWorld("nav", {
   ready: () => ipcRenderer.invoke("ready"),
+  windowButtons: visible => ipcRenderer.send("window-buttons", !!visible),
   area: r => ipcRenderer.send("area", { x: r.x, y: r.y, width: r.width, height: r.height }),
   newTab: u => ipcRenderer.send("new-tab", u), closeTabAction: id => ipcRenderer.send("close-tab", id), selectTab: id => ipcRenderer.send("select-tab", id),
   pin: id => ipcRenderer.send("pin", id), selectSpace: id => ipcRenderer.send("space-select", id), newSpace: name => ipcRenderer.send("space-create", name),

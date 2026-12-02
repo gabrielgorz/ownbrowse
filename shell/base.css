@@ -148,7 +148,8 @@ body.sidebar-peek #sidebar-reveal { display: none; }
 body:not(.sidebar-collapsed) #sidebar-edge, body.sidebar-peek #sidebar-edge { display: none; }
 #sidebar-reveal[hidden] { display: none; }
 #sidebar-reveal { position: fixed; top: 6px; left: 10px; z-index: 5; -webkit-app-region: no-drag; }
-body.mac #sidebar-reveal { left: 78px; }
+body.mac #sidebar-reveal { left: 10px; top: 8px; }   /* the window buttons are hidden while the sidebar is collapsed */
+body.sidebar-collapsed:not(.sidebar-peek)::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 38px; -webkit-app-region: drag; }   /* without the title bar, the strip on top still moves the window */
 body[data-tab-layout="top"] #sidebar-toggle, body[data-tab-layout="top"] #sidebar-reveal { display: none; }
 body[data-tab-layout="top"] #content { margin: 0 var(--page-margin) var(--page-margin); }
 body[data-tab-layout="top"] #error { margin: 0 var(--page-margin); }

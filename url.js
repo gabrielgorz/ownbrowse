@@ -55,6 +55,7 @@ const ACTIONS = Object.keys(ACTION_DESCRIPTIONS);
 // Fields of settings.json: also a single source (validator, guide and JSON Schema). The selftest checks that the validator accepts the default.
 const SETTINGS_FIELDS = {
   tab_layout: { kind: "string", values: ["arc", "top"], defaultValue: "arc", desc: '"arc" = sidebar with favorites and spaces; "top" = classic, address and tabs on top' },
+  favorites_view: { kind: "string", values: ["icons", "list"], defaultValue: "icons", desc: 'how the sidebar shows the favorites (pinned tabs): "icons" = a grid of icons; "list" = one line per favorite with its title' },
   theme: { kind: "string", values: ["dark", "light", "system"], defaultValue: "dark", desc: '"system" follows the computer\'s light/dark setting; also applies to sites (prefers-color-scheme)' },
   search: { kind: "string", defaultValue: "https://www.google.com/search?q=%s", desc: "http(s) search URL; %s becomes what was typed" },
   home: { kind: "string", defaultValue: "https://www.google.com", desc: "http(s) URL that a new tab opens" },
@@ -73,6 +74,7 @@ function validateSettings(a) {
   if (!isAllowed(a.home)) return tr("settings.home must be an http(s) URL");
   if (a.theme !== undefined && !SETTINGS_FIELDS.theme.values.includes(a.theme)) return tr('settings.theme must be "dark", "light" or "system"');
   if (a.title_bar !== undefined && !SETTINGS_FIELDS.title_bar.values.includes(a.title_bar)) return tr('settings.title_bar must be "native" or "custom"');
+  if (a.favorites_view !== undefined && !SETTINGS_FIELDS.favorites_view.values.includes(a.favorites_view)) return tr('settings.favorites_view must be "icons" or "list"');
   if (a.history !== undefined && typeof a.history !== "boolean") return tr("settings.history must be true or false");
   if (a.session_per_space !== undefined && typeof a.session_per_space !== "boolean") return tr("settings.session_per_space must be true or false");
   if (a.archive_after_hours !== undefined && !(typeof a.archive_after_hours === "number" && a.archive_after_hours >= 0 && a.archive_after_hours <= 8760)) return tr("settings.archive_after_hours must be a number of hours between 0 and 8760");

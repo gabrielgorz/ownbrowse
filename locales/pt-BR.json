@@ -834,5 +834,6 @@
  "Name of the new space": "Nome do novo espaço",
  "Switch to space «{0}»": "Ir para o espaço «{0}»",
  "space": "espaço",
- "Scroll to explore": "Role para explorar"
+ "Scroll to explore": "Role para explorar",
+ "settings.favorites_view must be \"icons\" or \"list\"": "settings.favorites_view precisa ser \"icons\" ou \"list\""
 }

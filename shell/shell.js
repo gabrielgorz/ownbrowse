@@ -56,7 +56,7 @@ function render(e) {
   // favorites = the space's pinned tabs
   const withDrag = (elem, a, pinned) => { draggable(elem, a, pinned); return elem; };
   $("#favorites").replaceChildren(...inSpace.filter(a => a.pinned).map(a => withDrag(el("button", { "data-id": a.id, className: "fav" + (a.id === e.active ? " active" : "") + (a.sleeping ? " sleeping" : ""), title: a.title || a.url,
-    onclick: () => nav.selectTab(a.id), oncontextmenu: ev => { ev.preventDefault(); nav.pin(a.id); } }, favicon(a), a.loading && el("span", { className: "spin" })), a, true)));
+    onclick: () => nav.selectTab(a.id), oncontextmenu: ev => { ev.preventDefault(); nav.pin(a.id); } }, favicon(a), el("span", { className: "fav-title", textContent: a.title || a.url }), a.loading && el("span", { className: "spin" })), a, true)));
   // the space's loose tabs
   const lines = inSpace.filter(a => !a.pinned).map(a => withDrag(el("div", { "data-id": a.id, className: "tab" + (a.id === e.active ? " active" : "") + (e.splitView && e.splitView.includes(a.id) && a.id !== e.active ? " side" : "") + (a.sleeping ? " sleeping" : ""), title: (a.sleeping ? tr("Sleeping (no memory used) · ") : "") + a.url, onclick: () => nav.selectTab(a.id) },
     a.loading ? el("span", { className: "spin" }) : favicon(a),
@@ -286,7 +286,7 @@ let currentLanguage = "en", currentLogo = "";
 function applyConfig({ settings, css, errors, language, catalog, logo }) {
   if ((logo || "") !== currentLogo) { currentLogo = logo || ""; render(E); }   // the logo (a data: URL from the main process) changed
   if (language && language !== currentLanguage) { currentLanguage = language; setCatalog(catalog); render(E); if (!$("#palette").hidden) renderList(); }   // the language changed: static texts and everything drawn from state are redone
-  if (settings) document.body.dataset.tabLayout = settings.tab_layout;
+  if (settings) { document.body.dataset.tabLayout = settings.tab_layout; document.body.dataset.favoritesView = settings.favorites_view === "list" ? "list" : "icons"; }
   $("#user-style").textContent = css || "";
   const x = $("#error"); x.hidden = !(errors && errors.length); x.textContent = (errors || []).join("\n");
   measureArea();   // changing the layout changes where the tab's page must be drawn

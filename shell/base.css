@@ -43,6 +43,13 @@ body.mac #sidebar-top { padding-top: 4px; }
 /* favorites: the space's pinned tabs, in an icon grid */
 #favorites { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 #favorites:empty { display: none; }
+.fav-title { display: none; }
+/* favorites_view "list": one line per favorite, with the title (the same look as the tabs) */
+body[data-favorites-view="list"] #favorites { grid-template-columns: 1fr; gap: 2px; }
+body[data-favorites-view="list"] .fav { aspect-ratio: auto; height: 34px; display: flex; align-items: center; justify-content: flex-start; gap: 9px; padding: 0 8px; border-radius: 9px; background: transparent; color: var(--text-soft); text-align: left; }
+body[data-favorites-view="list"] .fav:hover, body[data-favorites-view="list"] .fav.active { background: var(--glass); color: var(--text); }
+body[data-favorites-view="list"] .fav-title { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body[data-favorites-view="list"] .fav .spin { position: static; }
 .fav { aspect-ratio: 1; border-radius: 12px; background: var(--glass); display: grid; place-items: center; position: relative; }
 .fav:hover { background: var(--glass-strong); }
 .fav.active { background: var(--glass-strong); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35); }

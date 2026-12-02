@@ -546,3 +546,9 @@ test("state: the welcome page can be a favorite (the only internal address allow
   const st = cleanState({ spaces: [{ id: 1, name: "Main", color: "#7c7cf5", pinnedTabs: [{ url: "ownbrowse:welcome", title: "Welcome" }, { url: "ownbrowse:other" }, { url: "javascript:alert(1)" }, { url: "https://example.com/" }] }], activeSpace: 1 });
   assert.deepEqual(st.spaces[0].pinnedTabs.map(f => f.url), ["ownbrowse:welcome", "https://example.com/"]);
 });
+
+test("settings: favorites_view accepts icons and list, refuses anything else", () => {
+  const base = { tab_layout: "arc", search: "https://www.google.com/search?q=%s", home: "https://www.google.com" };
+  assert.equal(validateSettings({ ...base, favorites_view: "list" }), null); assert.equal(validateSettings({ ...base, favorites_view: "icons" }), null);
+  assert.match(validateSettings({ ...base, favorites_view: "grid" }), /favorites_view/);
+});

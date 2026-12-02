@@ -1,5 +1,6 @@
 // Asking the AI agent for a change via the "+": PURE rules (request, prompt, command, diff, user layer), tested with `npm test`.
 // The agent is an external program (today: Claude Code). Nothing here runs anything: it only builds what will be run and checks the result.
+const { tr } = require("./i18n.js");
 const path = require("node:path");
 
 // What the agent may touch, and what the before/after snapshot covers: the PERSON's layer. Never the lock, nor the generated files.
@@ -9,30 +10,17 @@ const MAX_REQUEST = 2000;
 
 // The text the person typed: 1 to 2000 characters, no control characters (except line breaks).
 function validateRequest(t) {
-  if (typeof t !== "string") return { error: "the request must be a text" };
+  if (typeof t !== "string") return { error: tr("the request must be a text") };
   const s = t.replace(/\r\n/g, "\n").trim();
-  if (!s) return { error: "type what you want to change" };
-  if (s.length > MAX_REQUEST) return { error: `the request is over ${MAX_REQUEST} characters` };
-  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(s)) return { error: "the request has invalid characters" };
+  if (!s) return { error: tr("type what you want to change") };
+  if (s.length > MAX_REQUEST) return { error: tr("the request is over {0} characters", MAX_REQUEST) };
+  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(s)) return { error: tr("the request has invalid characters") };
   return { request: s };
 }
 
 // What the agent receives. The request goes inside triple quotes and is the person's DATA; the rules come from us.
 function buildPrompt(request) {
-  return `You are tweaking the browser "Navegador" at the request of the person who uses it. This folder is their configuration.
-Read AGENTS.md (in this folder) BEFORE acting: it says everything that can be changed and how.
-
-The person's request:
-"""
-${request}
-"""
-
-Rules:
-- Edit ONLY files in this folder. Use the smallest level that solves it: first style.css, settings.json and keys.json; then a plugin; last of all the cloned interface.
-- New plugins: write them in my-plugins/<id>/ (never in plugins/). Do NOT try to install and **never say you installed**: say you created the plugin in my-plugins/<id>/ and that the person needs to install it (the browser shows the "Review and install…" button and, with the approval lock off, which is the default, installs directly). You do not know which mode is active, and the lock is not yours to change.
-- Never edit plugins.lock.json, AGENTS.md, CLAUDE.md, schema/ nor reference/.
-- If the request needs something the browser does not offer (see the limits in AGENTS.md), say so clearly instead of improvising.
-- Finish with 2 to 4 lines: what changed and where. Answer in the same language the request was written in.`;
+  return tr("You are tweaking the browser \"Navegador\" at the request of the person who uses it. This folder is their configuration.\nRead AGENTS.md (in this folder) BEFORE acting: it says everything that can be changed and how.\n\nThe person's request:\n\"\"\"\n{0}\n\"\"\"\n\nRules:\n- Edit ONLY files in this folder. Use the smallest level that solves it: first style.css, settings.json and keys.json; then a plugin; last of all the cloned interface.\n- New plugins: write them in my-plugins/<id>/ (never in plugins/). Do NOT try to install and **never say you installed**: say you created the plugin in my-plugins/<id>/ and that the person needs to install it (the browser shows the \"Review and install…\" button and, with the approval lock off, which is the default, installs directly). You do not know which mode is active, and the lock is not yours to change.\n- Never edit plugins.lock.json, AGENTS.md, CLAUDE.md, schema/ nor reference/.\n- If the request needs something the browser does not offer (see the limits in AGENTS.md), say so clearly instead of improvising.\n- Finish with 2 to 4 lines: what changed and where. Answer in the same language the request was written in.", request);
 }
 
 // The Claude Code command, WITHOUT a shell and with the minimum: only read and edit files (no Bash), automatic editing only inside this folder,
@@ -41,7 +29,7 @@ function argvClaude() {
   return ["-p", "--tools", "Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits", "--no-session-persistence", "--setting-sources", "project", "--disable-slash-commands"];
 }
 // What the person sees in the approval: exactly what will be run.
-const visibleCommand = pathStr => `${pathStr} ${argvClaude().join(" ")}`;
+const visibleCommand = pathStr => tr("{0} {1}", pathStr, argvClaude().join(" "));
 
 // Result of comparing the before and after snapshots: { rel: sha256 }.
 function diffSnapshots(before, after) {

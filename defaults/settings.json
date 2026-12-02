@@ -4,6 +4,7 @@
   "title_bar": "native",
   "search": "https://duckduckgo.com/?q=%s",
   "home": "https://duckduckgo.com",
+  "language": "auto",
   "sleep_after_min": 30,
   "archive_after_hours": 0,
   "history": true,

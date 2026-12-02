@@ -1,5 +1,6 @@
 // Plugins in the main process: quarantine, human review, install with lock, isolated execution.
 // The pure rules live in plugins.js (tested). What depends on Electron, git and the disk goes here.
+const { tr } = require("./i18n.js");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -27,7 +28,7 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
     lockInvalid = !S.verify(key(), lock, rawValue && rawValue.sealValue);
   };
   const saveLock = () => {
-    const k = key(); if (!S.keyOk(k)) throw new Error("without the seal key: I cannot write the approval");
+    const k = key(); if (!S.keyOk(k)) throw new Error(tr("without the seal key: I cannot write the approval"));
     fs.mkdirSync(CONFIG, { recursive: true }); fs.writeFileSync(LOCK_FILE + ".tmp", JSON.stringify({ ...lock, sealValue: S.seal(k, lock) }, null, 2)); fs.renameSync(LOCK_FILE + ".tmp", LOCK_FILE);   // writes and swaps: never half-way
     lockInvalid = false;
   };
@@ -39,11 +40,11 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         if (skipGit && e.name === ".git" && rel === "") continue;
         const abs = path.join(d, e.name), r = rel ? `${rel}/${e.name}` : e.name;
-        if (e.isSymbolicLink()) throw new Error(`the plugin has a symbolic link (${r}): refused`);
+        if (e.isSymbolicLink()) throw new Error(tr("the plugin has a symbolic link ({0}): refused", r));
         if (e.isDirectory()) { walk(abs, r); continue; }
-        if (!e.isFile()) throw new Error(`the plugin has a file that is not a regular one (${r}): refused`);
+        if (!e.isFile()) throw new Error(tr("the plugin has a file that is not a regular one ({0}): refused", r));
         const buf = fs.readFileSync(abs); bytes += buf.length;
-        if (files.size + 1 > P.FILE_LIMIT || bytes > P.BYTE_LIMIT) throw new Error("the plugin goes over the limit (200 files or 5 MB): refused");
+        if (files.size + 1 > P.FILE_LIMIT || bytes > P.BYTE_LIMIT) throw new Error(tr("the plugin goes over the limit (200 files or 5 MB): refused"));
         files.set(r, P.hashFile(buf)); content.set(r, buf);
       }
     };
@@ -53,7 +54,7 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
   const hashOf = files => P.hashContent([...files].map(([rel, sha256]) => ({ rel, sha256 })));
   const runGit = (args, options = {}) => new Promise((ok, failure) => execFile("git", args, { timeout: 60000, maxBuffer: 1 << 20, windowsHide: true, ...options,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: TEST_MODE ? "https:file" : "https", GIT_CONFIG_NOSYSTEM: "1", ...(options.env || {}) } },
-    (e, out, err) => e ? failure(new Error(e.code === "ENOENT" ? "git is not installed on this computer" : (err || e.message).toString().trim().split("\n").pop())) : ok(out.toString())));
+    (e, out, err) => e ? failure(new Error(e.code === "ENOENT" ? tr("git is not installed on this computer") : (err || e.message).toString().trim().split("\n").pop())) : ok(out.toString())));
 
   // ------------------------------------------------------------ load what is already installed (and check the hash of what was approved)
   function loadAll() {
@@ -65,12 +66,12 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
         const { files, content } = collect(dir);
         item.files = files; item.hash = hashOf(files);
         const r = P.validateManifest(JSON.parse(content.get("plugin.json")?.toString("utf8") || "null"));
-        if (r.error || r.manifest.id !== id) { item.status = "quebrado"; item.error = r.error || "the manifest id does not match the folder"; continue; }
+        if (r.error || r.manifest.id !== id) { item.status = "broken"; item.error = r.error || tr("the manifest id does not match the folder"); continue; }
         item.manifest = r.manifest;
-        if (lockInvalid) { item.status = "modified"; item.error = "plugins.lock.json was edited outside the browser (without the seal): review the plugin"; continue; }
+        if (lockInvalid) { item.status = "modified"; item.error = tr("plugins.lock.json was edited outside the browser (without the seal): review the plugin"); continue; }
         if (item.hash !== l.hash) { item.status = "modified"; continue; }   // changed after approval: stays OFF until the person reviews
         if (r.manifest.style && content.has(r.manifest.style)) item.css = content.get(r.manifest.style).toString("utf8").slice(0, 200000);
-      } catch (e) { item.status = fs.existsSync(dir || "") ? "quebrado" : "missing"; item.error = e.message; }
+      } catch (e) { item.status = fs.existsSync(dir || "") ? "broken" : "missing"; item.error = e.message; }
     }
   }
   const isApproved = (id, perm) => !!lock.plugins[id]?.approvedPermissions.includes(perm);
@@ -86,11 +87,11 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
   let nextPanel = 1;
   // Panel = an .html page FROM THE PLUGIN ITSELF, in an isolated tab: sandbox, NO network (only the plugin folder's files and data:), no preload (cannot see the browser), no permissions.
   function openPanel(id, pid) {
-    if (!createPanelTab) throw new Error("panels unavailable here");
-    if (!panelOk(id, pid)) throw new Error("plugin turned off, modified, or without the \"panels\" permission");
+    if (!createPanelTab) throw new Error(tr("panels unavailable here"));
+    if (!panelOk(id, pid)) throw new Error(tr("plugin turned off, modified, or without the \"panels\" permission"));
     const i = installed.get(id), p = i.manifest.panels.find(x => x.id === pid), filePath = P.resolveInside(i.dir, p.file);
-    if (!filePath || !fs.existsSync(filePath)) throw new Error("the panel file does not exist");
-    const base = require("node:url").pathToFileURL(i.dir).href.replace(/\/?$/, "/"), part = `plugin-panel-${id}-${nextPanel++}`, ses = session.fromPartition(part);   // no "persist:": nothing stays on disk
+    if (!filePath || !fs.existsSync(filePath)) throw new Error(tr("the panel file does not exist"));
+    const base = require("node:url").pathToFileURL(i.dir).href.replace(/\/?$/, "/"), part = tr("plugin-panel-{0}-{1}", id, nextPanel++), ses = session.fromPartition(part);   // no "persist:": nothing stays on disk
     ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url.startsWith(base) || /^(data|blob|devtools):/.test(d.url)) }));
     ses.setPermissionRequestHandler((_w, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false);
     const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: part } });
@@ -99,7 +100,7 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
     wc.loadFile(filePath);
     createPanelTab(view, { title: `${i.manifest.name}: ${p.title}`, plugin: id, panel: pid });   // the plugin's name ALWAYS comes first: a panel does not pass itself off as the browser
   }
-  const permissionsOf = list => list.map(name => ({ name, ...P.PERMISSIONS[name] }));
+  const permissionsOf = list => list.map(name => ({ name, ...P.PERMISSIONS[name], text: tr(P.PERMISSIONS[name].text) }));   // the permission texts are module constants (English); translated when shown
   const listAll = () => [...installed.values()].map(i => ({ id: i.id, name: i.manifest?.name || i.id, version: i.manifest?.version || lock.plugins[i.id]?.version || "", description: i.manifest?.description || "",
     author: i.manifest?.author || "", enabled: lock.plugins[i.id]?.enabled !== false, status: i.status, error: i.error || "", origin: lock.plugins[i.id]?.origin || "", commit: lock.plugins[i.id]?.commit || null,
     permissions: permissionsOf(lock.plugins[i.id]?.approvedPermissions || []), commands: (i.manifest?.commands || []).map(c => c.title), panels: (i.manifest?.panels || []).map(p => p.title), theme: !!i.manifest?.style, folder: i.dir || "" })).sort((a, b) => a.id < b.id ? -1 : 1);
@@ -107,7 +108,7 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
   // ------------------------------------------------------------ quarantine and review
   async function prepare(input, { updateId = null } = {}) {
     const origin = P.validOrigin(input, { allowFile: TEST_MODE });
-    if (!origin) throw new Error("invalid origin: use a folder on your computer (full path) or an https address of a git repository");
+    if (!origin) throw new Error(tr("invalid origin: use a folder on your computer (full path) or an https address of a git repository"));
     const staging = fs.mkdtempSync(path.join(os.tmpdir(), "navegador-quarantine-"));
     const clean = () => fs.rmSync(staging, { recursive: true, force: true });
     try {
@@ -117,16 +118,16 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
         const allowed = ["-c", "protocol.allow=never", "-c", "protocol.https.allow=always", ...(TEST_MODE ? ["-c", "protocol.file.allow=always"] : [])];
         await runGit([...allowed, "clone", "--depth", "1", "--no-tags", "--single-branch", "--template=", "--", origin.url, source]);   // "--": the URL never becomes an option
         commit = (await runGit(["-C", source, "rev-parse", "HEAD"])).trim();
-        if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error("I could not find out which commit was downloaded");
-      } else if (!fs.statSync(source, { throwIfNoEntry: false })?.isDirectory()) throw new Error("the folder does not exist");
+        if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(tr("I could not find out which commit was downloaded"));
+      } else if (!fs.statSync(source, { throwIfNoEntry: false })?.isDirectory()) throw new Error(tr("the folder does not exist"));
       const { files, content, bytes } = collect(source, { skipGit: true });
-      if (!content.has("plugin.json")) throw new Error("I did not find plugin.json at the root");
-      if (content.get("plugin.json").length > 20000) throw new Error("plugin.json too large");
-      let raw; try { raw = JSON.parse(content.get("plugin.json").toString("utf8")); } catch (e) { throw new Error("plugin.json is not a valid JSON: " + e.message); }
+      if (!content.has("plugin.json")) throw new Error(tr("I did not find plugin.json at the root"));
+      if (content.get("plugin.json").length > 20000) throw new Error(tr("plugin.json too large"));
+      let raw; try { raw = JSON.parse(content.get("plugin.json").toString("utf8")); } catch (e) { throw new Error(tr("plugin.json is not a valid JSON: ") + e.message); }
       const v = P.validateManifest(raw); if (v.error) throw new Error(v.error);
       const m = v.manifest;
-      for (const f of [m.style, m.code]) if (f && !content.has(f)) throw new Error(`the manifest mentions ${f}, which does not exist in the plugin`);
-      if (updateId && m.id !== updateId) throw new Error(`the downloaded plugin has the id "${m.id}", not "${updateId}"`);
+      for (const f of [m.style, m.code]) if (f && !content.has(f)) throw new Error(tr("the manifest mentions {0}, which does not exist in the plugin", f));
+      if (updateId && m.id !== updateId) throw new Error(tr("the downloaded plugin has the id \"{0}\", not \"{1}\"", m.id, updateId));
       const hash = hashOf(files), current = installed.get(m.id), approved = lock.plugins[m.id];
       let kind = "new", diff = null;
       if (current && approved) {
@@ -137,7 +138,7 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
       const id = nextReview++;
       pendingMap.set(id, { staging, clean, content, files, manifest: m, hash, commit, origin: input.trim(), timer: setTimeout(() => discard(id), 10 * 60000) });
       const js = [...content].filter(([r]) => r.endsWith(".js")).reduce((s, [, b]) => s + b.length, 0);
-      const cssRisk = m.style ? "the style goes on top of the interface" : null;
+      const cssRisk = m.style ? tr("the style goes on top of the interface") : null;
       return { id, kind, manifest: m, warnings: v.warnings, permissions: permissionsOf(m.permissions), level: P.highestLevel(m.permissions), commit, origin: input.trim(), files: { n: files.size, bytes, js },
         list: [...files.keys()].sort().slice(0, 40), diff, cssRisk };
     } catch (e) { clean(); throw e; }
@@ -145,13 +146,13 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
   function discard(id) { const p = pendingMap.get(id); if (!p) return; clearTimeout(p.timer); p.clean(); pendingMap.delete(id); }
 
   function install(id) {   // only after the person's "yes"
-    const p = pendingMap.get(id); if (!p) throw new Error("review expired: ask again");
+    const p = pendingMap.get(id); if (!p) throw new Error(tr("review expired: ask again"));
     const m = p.manifest, target = P.resolveInside(DIR, m.id);
-    if (!target) throw new Error("invalid id");
+    if (!target) throw new Error(tr("invalid id"));
     fs.mkdirSync(DIR, { recursive: true });
     if (fs.existsSync(target)) { fs.mkdirSync(REMOVED, { recursive: true }); fs.renameSync(target, path.join(REMOVED, `${m.id}-${Date.now()}`)); }   // the old version goes aside, it is never deleted
     fs.mkdirSync(target, { recursive: true });
-    for (const [rel, buf] of p.content) { const destination = P.resolveInside(target, rel); if (!destination) throw new Error("path outside the plugin: " + rel); fs.mkdirSync(path.dirname(destination), { recursive: true }); fs.writeFileSync(destination, buf); }
+    for (const [rel, buf] of p.content) { const destination = P.resolveInside(target, rel); if (!destination) throw new Error(tr("path outside the plugin: ") + rel); fs.mkdirSync(path.dirname(destination), { recursive: true }); fs.writeFileSync(destination, buf); }
     if (lockInvalid) for (const [other, l] of Object.entries(lock.plugins)) if (other !== m.id) lock.plugins[other] = { ...l, hash: "0".repeat(64), approvedPermissions: [], files: {} };   // zeroed hash + no permissions already turns them off; the "enabled" the person chose is not touched   // approving ONE plugin does not bless the others in a lock that was not trusted
     const before = lock.plugins[m.id];
     lock.plugins[m.id] = { origin: p.origin, commit: p.commit, version: m.version, approvedPermissions: [...m.permissions], hash: p.hash, enabled: before ? before.enabled !== false : true, installedAt: Date.now(), files: Object.fromEntries(p.files) };
@@ -161,15 +162,15 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
   }
   // The person reviewed what changed in a plugin they edited themselves (or that was tampered with): accepts the CURRENT content as the new approved one.
   async function reviewChanged(id) {
-    const i = installed.get(id); if (!i || !i.dir) throw new Error("unknown plugin");
+    const i = installed.get(id); if (!i || !i.dir) throw new Error(tr("unknown plugin"));
     return prepare(i.dir, { updateId: id });
   }
   const action = {
-    async uninstall(id) { if (!lock.plugins[id]) throw new Error("unknown plugin"); const dir = P.resolveInside(DIR, id);
+    async uninstall(id) { if (!lock.plugins[id]) throw new Error(tr("unknown plugin")); const dir = P.resolveInside(DIR, id);
       if (dir && fs.existsSync(dir)) { fs.mkdirSync(REMOVED, { recursive: true }); fs.renameSync(dir, path.join(REMOVED, `${id}-${Date.now()}`)); }   // goes to .removed: reversible
       delete lock.plugins[id]; saveLock(); toHost(id); loadAll(); onChanged(); },
-    async enable(id, v) { if (!lock.plugins[id]) throw new Error("unknown plugin"); lock.plugins[id].enabled = v; saveLock(); if (!v) toHost(id); loadAll(); onChanged(); },
-    async update(id) { const l = lock.plugins[id]; if (!l) throw new Error("unknown plugin"); return prepare(l.origin, { updateId: id }); },
+    async enable(id, v) { if (!lock.plugins[id]) throw new Error(tr("unknown plugin")); lock.plugins[id].enabled = v; saveLock(); if (!v) toHost(id); loadAll(); onChanged(); },
+    async update(id) { const l = lock.plugins[id]; if (!l) throw new Error(tr("unknown plugin")); return prepare(l.origin, { updateId: id }); },
     async reviewPlugin(id) { return reviewChanged(id); },
   };
 
@@ -189,12 +190,12 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
     hosts.set(id, h);
     await wc.loadURL("about:blank");
     const source = fs.readFileSync(P.resolveInside(i.dir, code), "utf8");
-    try { await wc.executeJavaScript(source); } catch (e) { toHost(id); throw new Error("the plugin's code failed to load: " + String(e.message).slice(0, 150)); }
+    try { await wc.executeJavaScript(source); } catch (e) { toHost(id); throw new Error(tr("the plugin's code failed to load: ") + String(e.message).slice(0, 150)); }
     return h;
   }
   async function execute(id, cmd) {
-    if (!isActiveOk(id) || !isApproved(id, "commands")) throw new Error("plugin turned off or modified");
-    if (!installed.get(id).manifest.commands?.some(c => c.id === cmd)) throw new Error("unknown command");
+    if (!isActiveOk(id) || !isApproved(id, "commands")) throw new Error(tr("plugin turned off or modified"));
+    if (!installed.get(id).manifest.commands?.some(c => c.id === cmd)) throw new Error(tr("unknown command"));
     const h = await ensureHost(id);
     h.view.webContents.send("plugin-run", cmd);
     clearTimeout(h.timer); h.timer = setTimeout(() => toHost(id), 60000);   // idle: the context is destroyed
@@ -203,15 +204,15 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
   const nameOf = id => installed.get(id)?.manifest?.name || id;
   // Every plugin call is checked HERE against what the person approved. Denying is also notified: a plugin trying more than it may is information for the person.
   ipcMain.handle("plugin-api", async (e, name, arg) => {
-    const id = hostOf(e.sender); if (!id) throw new Error("call from outside a plugin");
-    const requirePerm = perm => { if (!isActiveOk(id) || !isApproved(id, perm)) { notify(nameOf(id), `tried to use "${perm}", which you did not approve`); throw new Error(`permission "${perm}" not approved for this plugin`); } };
+    const id = hostOf(e.sender); if (!id) throw new Error(tr("call from outside a plugin"));
+    const requirePerm = perm => { if (!isActiveOk(id) || !isApproved(id, perm)) { notify(nameOf(id), tr("tried to use \"{0}\", which you did not approve", perm)); throw new Error(tr("permission \"{0}\" not approved for this plugin", perm)); } };
     if (name === "message") { requirePerm("commands"); notify(nameOf(id), String(arg ?? "").slice(0, 200)); return true; }
     if (name === "tabs.active") { requirePerm("tabs.read"); return actions.activeTab(); }
-    if (name === "tabs.open") { requirePerm("tabs.control"); const u = resolveUrl(String(arg ?? "")); if (!u) throw new Error("only http(s) addresses"); actions.open(u); return true; }
-    if (name === "tabs.navigate") { requirePerm("tabs.control"); const u = resolveUrl(String(arg ?? "")); if (!u) throw new Error("only http(s) addresses"); actions.navigate(u); return true; }
-    throw new Error("unknown call");
+    if (name === "tabs.open") { requirePerm("tabs.control"); const u = resolveUrl(String(arg ?? "")); if (!u) throw new Error(tr("only http(s) addresses")); actions.open(u); return true; }
+    if (name === "tabs.navigate") { requirePerm("tabs.control"); const u = resolveUrl(String(arg ?? "")); if (!u) throw new Error(tr("only http(s) addresses")); actions.navigate(u); return true; }
+    throw new Error(tr("unknown call"));
   });
-  ipcMain.on("plugin-error", (e, msg) => { const id = hostOf(e.sender); if (id) notify(nameOf(id), "error: " + String(msg).slice(0, 150)); });
+  ipcMain.on("plugin-error", (e, msg) => { const id = hostOf(e.sender); if (id) notify(nameOf(id), tr("error: ") + String(msg).slice(0, 150)); });
 
   // ------------------------------------------------------------ interface (IPC with the command bar and the review panel)
   const attempt = fn => async (...a) => { try { return { ok: true, ...(await fn(...a)) }; } catch (e) { return { ok: false, error: e.message }; } };
@@ -225,12 +226,12 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
   ipcMain.handle("plugin-panels", () => panels());
   ipcMain.handle("plugin-open-panel", attempt(async (_e, id, pid) => { openPanel(String(id), String(pid)); return {}; }));
   ipcMain.handle("plugin-action", attempt(async (_e, id, name, value) => {
-    if (typeof id !== "string" || !P.cleanLock({ plugins: { [id]: { hash: "0".repeat(64) } } }).plugins[id]) throw new Error("invalid id");
+    if (typeof id !== "string" || !P.cleanLock({ plugins: { [id]: { hash: "0".repeat(64) } } }).plugins[id]) throw new Error(tr("invalid id"));
     if (name === "uninstall") return void await action.uninstall(id);
     if (name === "enable" || name === "disable") return void await action.enable(id, name === "enable");
     if (name === "update") return reviewOrInstall(await action.update(id));
     if (name === "review") return reviewOrInstall(await action.reviewPlugin(id));
-    throw new Error("unknown action");
+    throw new Error(tr("unknown action"));
   }));
   ipcMain.handle("plugin-run-command", attempt(async (_e, id, cmd) => { await execute(String(id), String(cmd)); return {}; }));
 

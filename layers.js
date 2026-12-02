@@ -1,3 +1,4 @@
+const { tr } = require("./i18n.js");
 // Layers: what belongs to the program (changes on every update) and what belongs to the user (NEVER touched by an update). Pure rules, tested with `npm test`.
 // The user's: settings.json, keys.json, style.css, interface/ (interface clone), my-instructions.md, plugins/ (future). The program's: the app, defaults/ and the generated guide.
 const API_INTERFACE = 1;   // bump it when the window.nav contract (preload.js) or the structure a user's interface must follow changes
@@ -15,9 +16,9 @@ function missingShortcuts(defaultValue, user) {
 // Which interface to load: the user's (clone) only if it is complete and made for this API. Otherwise the default one, WITHOUT deleting or touching the clone.
 function chooseInterface({ hasDir, hasIndex, manifest, currentApi = API_INTERFACE }) {
   if (!hasDir) return { use: "default" };
-  if (!hasIndex) return { use: "default", notice: "interface/ exists but has no index.html: using the default interface (your folder was not touched)" };
-  if (!manifest || !Number.isInteger(manifest.api)) return { use: "default", notice: "interface/interface.json missing or without \"api\": using the default interface (your folder was not touched)" };
-  if (manifest.api !== currentApi) return { use: "default", notice: `your interface is for API ${manifest.api} and this version uses ${currentApi}: using the default interface. Your folder was kept; compare it with reference/interface/ and update it` };
+  if (!hasIndex) return { use: "default", notice: tr("interface/ exists but has no index.html: using the default interface (your folder was not touched)") };
+  if (!manifest || !Number.isInteger(manifest.api)) return { use: "default", notice: tr("interface/interface.json missing or without \"api\": using the default interface (your folder was not touched)") };
+  if (manifest.api !== currentApi) return { use: "default", notice: tr("your interface is for API {0} and this version uses {1}: using the default interface. Your folder was kept; compare it with reference/interface/ and update it", manifest.api, currentApi) };
   return { use: "user" };
 }
 

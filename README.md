@@ -77,7 +77,7 @@ By default the browser **does not ask for approval** for plugins you install, no
 - **Plugin panels:** a page of the plugin in an isolated tab, with no network (example in `examples/plugins/clock-panel/`).
 
 ## Language
-The code, identifiers, file formats and docs are in English, so anyone can contribute. The interface starts in English.
+The code, identifiers, file formats and docs are in English, so anyone can contribute. The interface is in English with a **pt-BR translation**: `"language": "auto"` in `settings.json` follows the system language (or pick `"en"` / `"pt-BR"`). To add a language, see `i18n.js` and `locales/`. The agent guide is always in English.
 
 ## Architecture and contributing
 Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): how it works today, the security model, the git plugins proposal, the roadmap and the open decisions.

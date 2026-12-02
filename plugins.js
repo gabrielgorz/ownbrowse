@@ -1,5 +1,6 @@
 // Plugins: PURE rules (manifest, permissions, paths, origin, hash, diff, lock), tested with `npm test`.
 // Everything that comes from a plugin is UNTRUSTED data: validated here before any file is copied or code is run.
+const { tr } = require("./i18n.js");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
@@ -35,52 +36,52 @@ function resolveInside(base, rel) {
 
 // Validates and CLEANS the manifest: returns { manifest, warnings } or { error }. Unknown fields are discarded.
 function validateManifest(m) {
-  if (!m || typeof m !== "object" || Array.isArray(m)) return { error: "plugin.json must be an object" };
-  if (m.api !== API_PLUGIN) return { error: `"api" must be ${API_PLUGIN} (this browser only understands that one)` };
-  if (typeof m.id !== "string" || !ID.test(m.id)) return { error: '"id" must have 2 to 40 lowercase letters, digits or hyphens' };
-  const name = text(m.name, 60); if (!name) return { error: '"name" is required (up to 60 characters)' };
-  if (typeof m.version !== "string" || !VERSION.test(m.version) || m.version.length > 40) return { error: '"version" must look like 1.0.0' };
+  if (!m || typeof m !== "object" || Array.isArray(m)) return { error: tr("plugin.json must be an object") };
+  if (m.api !== API_PLUGIN) return { error: tr("\"api\" must be {0} (this browser only understands that one)", API_PLUGIN) };
+  if (typeof m.id !== "string" || !ID.test(m.id)) return { error: tr('"id" must have 2 to 40 lowercase letters, digits or hyphens') };
+  const name = text(m.name, 60); if (!name) return { error: tr('"name" is required (up to 60 characters)') };
+  if (typeof m.version !== "string" || !VERSION.test(m.version) || m.version.length > 40) return { error: tr('"version" must look like 1.0.0') };
   const out = { api: API_PLUGIN, id: m.id, name, version: m.version };
   for (const [k, max] of [["descricao", 300], ["author", 80], ["license", 40]]) {
     if (m[k] === undefined) continue;
-    const v = text(m[k], max); if (!v) return { error: `"${k}" must be a text of up to ${max} characters` };
+    const v = text(m[k], max); if (!v) return { error: tr("\"{0}\" must be a text of up to {1} characters", k, max) };
     out[k] = v;
   }
-  if (!Array.isArray(m.permissions) || m.permissions.length > 10) return { error: '"permissions" must be a list (it may be empty)' };
-  for (const p of m.permissions) if (typeof p !== "string" || !(p in PERMISSIONS)) return { error: `unknown permission: ${JSON.stringify(p)} (use: ${Object.keys(PERMISSIONS).join(", ")})` };
+  if (!Array.isArray(m.permissions) || m.permissions.length > 10) return { error: tr('"permissions" must be a list (it may be empty)') };
+  for (const p of m.permissions) if (typeof p !== "string" || !(p in PERMISSIONS)) return { error: tr("unknown permission: {0} (use: {1})", JSON.stringify(p), Object.keys(PERMISSIONS).join(", ")) };
   out.permissions = [...new Set(m.permissions)];
-  if (m.style !== undefined) { const e = safeRelativePath(m.style, ".css"); if (!e) return { error: '"style" must be a simple path ending in .css, inside the plugin' }; out.style = e; }
-  if (m.code !== undefined) { const c = safeRelativePath(m.code, ".js"); if (!c) return { error: '"code" must be a simple path ending in .js, inside the plugin' }; out.code = c; }
+  if (m.style !== undefined) { const e = safeRelativePath(m.style, ".css"); if (!e) return { error: tr('"style" must be a simple path ending in .css, inside the plugin') }; out.style = e; }
+  if (m.code !== undefined) { const c = safeRelativePath(m.code, ".js"); if (!c) return { error: tr('"code" must be a simple path ending in .js, inside the plugin') }; out.code = c; }
   if (m.panels !== undefined) {
-    if (!Array.isArray(m.panels) || m.panels.length > 5) return { error: '"panels" must be a list of up to 5' };
+    if (!Array.isArray(m.panels) || m.panels.length > 5) return { error: tr('"panels" must be a list of up to 5') };
     const ids = new Set(); out.panels = [];
     for (const p of m.panels) {
       const t = p && text(p.title, 60), filePath = p && safeRelativePath(p.file, ".html");
-      if (!p || typeof p.id !== "string" || !ID_CMD.test(p.id) || !t || ids.has(p.id) || !filePath) return { error: 'each panel needs a unique "id", "title" and "file" (a simple .html, inside the plugin)' };
+      if (!p || typeof p.id !== "string" || !ID_CMD.test(p.id) || !t || ids.has(p.id) || !filePath) return { error: tr('each panel needs a unique "id", "title" and "file" (a simple .html, inside the plugin)') };
       ids.add(p.id); out.panels.push({ id: p.id, title: t, file: filePath });
     }
   }
   if (m.commands !== undefined) {
-    if (!Array.isArray(m.commands) || m.commands.length > 20) return { error: '"commands" must be a list of up to 20' };
+    if (!Array.isArray(m.commands) || m.commands.length > 20) return { error: tr('"commands" must be a list of up to 20') };
     const ids = new Set(); out.commands = [];
     for (const c of m.commands) {
       const t = c && text(c.title, 60);
-      if (!c || typeof c.id !== "string" || !ID_CMD.test(c.id) || !t || ids.has(c.id)) return { error: 'each command needs a unique "id" (lowercase letters, digits, hyphens) and "title"' };
+      if (!c || typeof c.id !== "string" || !ID_CMD.test(c.id) || !t || ids.has(c.id)) return { error: tr('each command needs a unique "id" (lowercase letters, digits, hyphens) and "title"') };
       ids.add(c.id); out.commands.push({ id: c.id, title: t });
     }
   }
   // coherence: what the plugin uses must be declared (otherwise the API would refuse later, in a confusing way)
-  if (out.style && !out.permissions.includes("interface.style")) return { error: 'using "style" requires the "interface.style" permission' };
-  if ((out.code || out.commands?.length) && !out.permissions.includes("commands")) return { error: 'using "code" or "commands" requires the "commands" permission' };
-  if (out.panels?.length && !out.permissions.includes("panels")) return { error: 'using "panels" requires the "panels" permission' };
-  if (out.commands?.length && !out.code) return { error: '"commands" requires "code" (the .js file that runs them)' };
-  if (out.code && !out.commands?.length) return { error: '"code" without "commands": the code only runs when a command is used' };
+  if (out.style && !out.permissions.includes("interface.style")) return { error: tr('using "style" requires the "interface.style" permission') };
+  if ((out.code || out.commands?.length) && !out.permissions.includes("commands")) return { error: tr('using "code" or "commands" requires the "commands" permission') };
+  if (out.panels?.length && !out.permissions.includes("panels")) return { error: tr('using "panels" requires the "panels" permission') };
+  if (out.commands?.length && !out.code) return { error: tr('"commands" requires "code" (the .js file that runs them)') };
+  if (out.code && !out.commands?.length) return { error: tr('"code" without "commands": the code only runs when a command is used') };
   const warnings = [];
-  if (!out.license) warnings.push('does not declare "license"');
-  if (!out.author) warnings.push('does not declare "author"');
+  if (!out.license) warnings.push(tr('does not declare "license"'));
+  if (!out.author) warnings.push(tr('does not declare "author"'));
   for (const p of out.permissions) {
     const uses = p === "interface.style" ? !!out.style : p === "commands" ? !!out.code : p === "panels" ? !!out.panels?.length : true;   // tabs.* can only be known from the code (we do not read the JS here)
-    if (!uses) warnings.push(`asks for "${p}" but does not declare what uses it`);
+    if (!uses) warnings.push(tr("asks for \"{0}\" but does not declare what uses it", p));
   }
   return { manifest: out, warnings };
 }

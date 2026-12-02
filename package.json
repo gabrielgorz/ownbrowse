@@ -39,6 +39,8 @@
       "terminal-preload.js",
       "terminalhost.js",
       "boosts.js",
+      "i18n.js",
+      "locales/**",
       "boostshost.js",
       "archive.js",
       "archivehost.js",

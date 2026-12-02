@@ -404,7 +404,7 @@ The installer only shrinks by switching engines (Tauri), which loses consistency
 | 4 | Plugin installation | the system's git · a download by the browser | **resolved in v0:** the system's git (or a local folder), with the locks of §6.5; without git, the error says so. Reassess a browser download if git is missing for non-technical people |
 | 5 | Plugin registry | none · a curated git list | a curated list, optional and off by default |
 | 6 | Code signing | launch unsigned · fund it | unsigned at first, warning about it |
-| 7 | Language of the guide and the docs | PT-BR · EN · both | **resolved:** code, docs and the agent guide in English; the interface in English with translations |
+| 7 | Language of the guide and the docs | PT-BR · EN · both | **resolved:** code, docs and the agent guide in English; the interface in English with a pt-BR translation (`settings.language`, `locales/pt-BR.json`) |
 
 ## 15. How to confirm what is said here
 

@@ -1,4 +1,5 @@
 // Notes: one .md per note in userData/notes/ (only the browser writes; private). Remove MOVES to notes/.removed/ (nothing is deleted for good).
+const { tr } = require("./i18n.js");
 const fs = require("node:fs");
 const path = require("node:path");
 const { ipcMain } = require("electron");
@@ -12,12 +13,12 @@ module.exports = function createNotes({ DATA_DIR }) {
     return names.map(name => { try { const p = path.join(DIR, name), st = fs.lstatSync(p); if (!st.isFile() || st.size > N.MAX_TEXT * 4) return null; const text = N.cleanText(fs.readFileSync(p, "utf8")); return { name, title: N.titleOf(text), text }; } catch { return null; } }).filter(Boolean);
   }
   function create(text, page) {
-    const body = N.buildNote(text, page); if (!body) throw new Error("the note is empty");
+    const body = N.buildNote(text, page); if (!body) throw new Error(tr("the note is empty"));
     fs.mkdirSync(DIR, { recursive: true });
     const name = N.fileName(body, Date.now(), exists); fs.writeFileSync(path.join(DIR, name), body + "\n", { flag: "wx" }); return name;
   }
   function remove(name) {
-    if (!N.isValidName(name) || !exists(name)) throw new Error("that note no longer exists");
+    if (!N.isValidName(name) || !exists(name)) throw new Error(tr("that note no longer exists"));
     fs.mkdirSync(REM, { recursive: true }); let destination = path.join(REM, name); if (fs.existsSync(destination)) destination = path.join(REM, `${Date.now()}-${name}`);
     fs.renameSync(path.join(DIR, name), destination);
   }

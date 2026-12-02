@@ -479,3 +479,20 @@ test("plugins: panels (the plugin's own .html pages) require the permission and 
   assert.ok(P.validateManifest({ ...base, panels: "x" }).error);
   assert.ok(P.validateManifest({ ...base, panels: undefined }).manifest.warnings === undefined && P.validateManifest({ ...base, panels: undefined }).warnings.some(a => /asks for "panels"/.test(a)));
 });
+
+const I18N = require("../i18n.js");
+test("i18n: a text is its own key; placeholders are filled in order; unknown keys fall back to English", () => {
+  I18N.setLanguage("en"); assert.equal(I18N.tr("Close"), "Close"); assert.equal(I18N.tr("{0} tabs in {1}", 3, "Work"), "3 tabs in Work");
+  I18N.setLanguage("pt-BR"); assert.equal(I18N.tr("Cancel"), "Cancelar"); assert.equal(I18N.tr("Nobody translated this"), "Nobody translated this");
+  assert.equal(I18N.tr("Search or type an address"), "Pesquise ou digite um endereço"); assert.equal(I18N.tr("Space {0}", 2), "Espaço 2");
+  assert.equal(I18N.withLanguage("en", () => I18N.tr("Cancel")), "Cancel"); assert.equal(I18N.tr("Cancel"), "Cancelar");   // withLanguage goes back
+  I18N.setLanguage("klingon"); assert.equal(I18N.language, "en");
+});
+test("i18n: auto follows the system language, anything without a translation is English", () => {
+  assert.equal(I18N.resolveLanguage("auto", "pt-BR"), "pt-BR"); assert.equal(I18N.resolveLanguage("auto", "pt_PT"), "pt-BR"); assert.equal(I18N.resolveLanguage("auto", "en-US"), "en");
+  assert.equal(I18N.resolveLanguage("auto", "de"), "en"); assert.equal(I18N.resolveLanguage("en", "pt-BR"), "en"); assert.equal(I18N.resolveLanguage("pt-BR", "en-US"), "pt-BR"); assert.equal(I18N.resolveLanguage(undefined, undefined), "en");
+});
+test("i18n: the pt-BR catalog only has real texts: no empty value and every {n} placeholder of the key is in the translation", () => {
+  const cat = I18N.catalogOf("pt-BR"); assert.ok(Object.keys(cat).length > 500);
+  for (const [k, v] of Object.entries(cat)) { assert.ok(typeof v === "string" && v.trim(), k); const ph = s => (s.match(/\{\d+\}/g) || []).sort().join(); assert.equal(ph(v), ph(k), `${k} -> ${v}`); }
+});

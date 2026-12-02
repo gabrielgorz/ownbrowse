@@ -1,6 +1,7 @@
 // Embedded terminal: approved profiles, pty, and the tab. The pure rules (validate, compare, build the command) live in terminals.js (tested).
 // SECURITY: what shows up in terminals.json is only a PROPOSAL (the AI agent writes there). Nothing runs without the person approving the exact command,
 // and the approval is SEALED with a key kept outside the configuration folder. Sites and plugins have no way to open a terminal: only the interface, by the person's action.
+const { tr } = require("./i18n.js");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -35,8 +36,8 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
   function proposals() {
     let json; try { json = JSON.parse(fs.readFileSync(PROPOSALS_FILE, "utf8")); } catch (e) { json = e.code === "ENOENT" ? undefined : "invalid"; }
     const parsed = TM.cleanProposals(json);
-    const builtin = TM.builtins({ shell: systemShell(), hasClaude: !TEST_MODE && !!resolveProgram("claude") }).map(p => ({ ...p, origin: "builtin", key: `builtin:${p.name}` }));
-    return { items: [...builtin, ...parsed.valid.map(p => ({ ...p, origin: "terminals.json", key: `file:${p.name}` }))], refused: parsed.refused };
+    const builtin = TM.builtins({ shell: systemShell(), hasClaude: !TEST_MODE && !!resolveProgram("claude") }).map(p => ({ ...p, origin: "builtin", key: tr("builtin:{0}", p.name) }));
+    return { items: [...builtin, ...parsed.valid.map(p => ({ ...p, origin: "terminals.json", key: tr("file:{0}", p.name) }))], refused: parsed.refused };
   }
   const body = profiles => ({ version: 1, profiles });
   function readApproved() {
@@ -47,7 +48,7 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
     } catch { return []; }
   }
   function saveApproved(profiles) {
-    const k = key(); if (!S.keyOk(k)) throw new Error("no seal key");
+    const k = key(); if (!S.keyOk(k)) throw new Error(tr("no seal key"));
     fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(APPROVED_FILE + ".tmp", JSON.stringify({ ...body(profiles), sealValue: S.seal(k, body(profiles)) }, null, 2)); fs.renameSync(APPROVED_FILE + ".tmp", APPROVED_FILE);
   }
   function list() {   // what the interface shows: each terminal, and whether it is approved
@@ -57,17 +58,17 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
 
   // ------------------------------------------------------------ approve the EXACT command
   function prepare(itemKey) {
-    const p = proposals().items.find(x => x.key === itemKey); if (!p) throw new Error("unknown terminal");
+    const p = proposals().items.find(x => x.key === itemKey); if (!p) throw new Error(tr("unknown terminal"));
     const program = p.isShell ? p.command : resolveProgram(p.command);
-    if (!program) throw new Error(`I did not find the program «${p.command}» on this computer${TEST_MODE ? " (in test only a full path counts)" : ""}`);
+    if (!program) throw new Error(tr("I did not find the program «{0}» on this computer", p.command) + (TEST_MODE ? tr(" (in test only a full path counts)") : ""));
     const id = nextPending++; pendingMap.set(id, { p, program });
     const cwd = TM.expandCwd(p.cwd, os.homedir());
     return { id, name: p.name, program, args: p.args, cwd, origin: p.origin, command: [program, ...p.args].join(" "), viaLoginShell: process.platform !== "win32" && !p.isShell };
   }
   function approve(id) {
-    const pending = pendingMap.get(id); pendingMap.delete(id); if (!pending) throw new Error("the approval expired: ask again");
+    const pending = pendingMap.get(id); pendingMap.delete(id); if (!pending) throw new Error(tr("the approval expired: ask again"));
     const { p, program } = pending, now = p.isShell ? p.command : resolveProgram(p.command);
-    if (now !== program) throw new Error("the program moved since you read it: ask again");
+    if (now !== program) throw new Error(tr("the program moved since you read it: ask again"));
     const real = { command: program, args: p.args, cwd: p.cwd };
     const profile = { id: TM.idOf(real), name: p.name, ...real, proposed: { command: p.command, args: p.args, cwd: p.cwd }, isShell: !!p.isShell, approvedAt: Date.now() };
     saveApproved([...readApproved().filter(a => a.name.toLowerCase() !== p.name.toLowerCase()), profile]);   // approving the same name again replaces the old one
@@ -77,9 +78,9 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
 
   // ------------------------------------------------------------ open: only an APPROVED profile (by id), never a command coming from the interface
   function open(profileId) {
-    const profile = readApproved().find(a => a.id === profileId); if (!profile) throw new Error("terminal not approved: approve the command first");
-    if (sessions.size >= TM.MAX_OPEN) throw new Error(`there are already ${TM.MAX_OPEN} terminals open: close one`);
-    if (!isExecutable(profile.command)) throw new Error("the approved program no longer exists: approve again");
+    const profile = readApproved().find(a => a.id === profileId); if (!profile) throw new Error(tr("terminal not approved: approve the command first"));
+    if (sessions.size >= TM.MAX_OPEN) throw new Error(tr("there are already {0} terminals open: close one", TM.MAX_OPEN));
+    if (!isExecutable(profile.command)) throw new Error(tr("the approved program no longer exists: approve again"));
     const pty = PTY.load(), home = os.homedir();
     let cwd = TM.expandCwd(profile.cwd, home); try { if (!fs.statSync(cwd).isDirectory()) cwd = home; } catch { cwd = home; }
     const ini = TM.howToStart({ platform: process.platform, shell: systemShell(), program: profile.command, args: profile.args, isShell: profile.isShell });
@@ -101,7 +102,7 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
   }
   // Automatic mode (default): choosing a terminal from the list opens without the review screen. It is still a click by the person; the record of what ran is sealed as always.
   function openDirect(itemKey) {
-    if (!automatic()) throw new Error("with the lock on, review and approve the command first");
+    if (!automatic()) throw new Error(tr("with the lock on, review and approve the command first"));
     const rev = prepare(itemKey); return open(approve(rev.id));
   }
   const sessionOf = e => sessions.get(e.sender.id);

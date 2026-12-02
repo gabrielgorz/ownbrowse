@@ -56,6 +56,7 @@ const SETTINGS_FIELDS = {
   theme: { kind: "string", values: ["dark", "light", "system"], defaultValue: "dark", desc: '"system" follows the computer\'s light/dark setting; also applies to sites (prefers-color-scheme)' },
   search: { kind: "string", defaultValue: "https://duckduckgo.com/?q=%s", desc: "http(s) search URL; %s becomes what was typed" },
   home: { kind: "string", defaultValue: "https://duckduckgo.com", desc: "http(s) URL that a new tab opens" },
+  language: { kind: "string", values: ["auto", "en", "pt-BR"], defaultValue: "auto", desc: 'language of the interface: "auto" follows the system language (English when there is no translation), or pick "en" / "pt-BR"' },
   sleep_after_min: { kind: "number", min: 0, max: 10080, defaultValue: 30, desc: "minutes idle until a tab sleeps and frees memory; 0 turns it off" },
   archive_after_hours: { kind: "number", min: 0, max: 8760, defaultValue: 0, desc: "hours idle until a loose (unpinned) tab goes to the archive, from where it can be reopened; 0 turns it off (default). Nothing is deleted" },
   history: { kind: "boolean", defaultValue: true, desc: "keep the page history on this computer (it never leaves here); false stops recording (what already exists stays until you clear it)" },
@@ -63,24 +64,25 @@ const SETTINGS_FIELDS = {
   session_per_space: { kind: "boolean", defaultValue: true, desc: "each space has its own cookies and logins (like separate profiles); false = all spaces share the same session" },
 };
 function validateSettings(a) {
-  if (!a || typeof a !== "object") return "settings.json must be an object";
-  if (!SETTINGS_FIELDS.tab_layout.values.includes(a.tab_layout)) return 'settings.tab_layout must be "arc" or "top"';
-  if (typeof a.search !== "string" || !a.search.includes("%s") || !isAllowed(a.search.replace("%s", "x"))) return "settings.search must be an http(s) URL with %s";
-  if (!isAllowed(a.home)) return "settings.home must be an http(s) URL";
-  if (a.theme !== undefined && !SETTINGS_FIELDS.theme.values.includes(a.theme)) return 'settings.theme must be "dark", "light" or "system"';
-  if (a.title_bar !== undefined && !SETTINGS_FIELDS.title_bar.values.includes(a.title_bar)) return 'settings.title_bar must be "native" or "custom"';
-  if (a.history !== undefined && typeof a.history !== "boolean") return "settings.history must be true or false";
-  if (a.session_per_space !== undefined && typeof a.session_per_space !== "boolean") return "settings.session_per_space must be true or false";
-  if (a.archive_after_hours !== undefined && !(typeof a.archive_after_hours === "number" && a.archive_after_hours >= 0 && a.archive_after_hours <= 8760)) return "settings.archive_after_hours must be a number of hours between 0 and 8760";
-  if (a.sleep_after_min !== undefined && !(typeof a.sleep_after_min === "number" && a.sleep_after_min >= 0 && a.sleep_after_min <= 10080)) return "settings.sleep_after_min must be a number of minutes between 0 (off) and 10080";
+  if (!a || typeof a !== "object") return tr("settings.json must be an object");
+  if (!SETTINGS_FIELDS.tab_layout.values.includes(a.tab_layout)) return tr('settings.tab_layout must be "arc" or "top"');
+  if (typeof a.search !== "string" || !a.search.includes("%s") || !isAllowed(a.search.replace("%s", "x"))) return tr("settings.search must be an http(s) URL with %s");
+  if (!isAllowed(a.home)) return tr("settings.home must be an http(s) URL");
+  if (a.theme !== undefined && !SETTINGS_FIELDS.theme.values.includes(a.theme)) return tr('settings.theme must be "dark", "light" or "system"');
+  if (a.title_bar !== undefined && !SETTINGS_FIELDS.title_bar.values.includes(a.title_bar)) return tr('settings.title_bar must be "native" or "custom"');
+  if (a.history !== undefined && typeof a.history !== "boolean") return tr("settings.history must be true or false");
+  if (a.session_per_space !== undefined && typeof a.session_per_space !== "boolean") return tr("settings.session_per_space must be true or false");
+  if (a.archive_after_hours !== undefined && !(typeof a.archive_after_hours === "number" && a.archive_after_hours >= 0 && a.archive_after_hours <= 8760)) return tr("settings.archive_after_hours must be a number of hours between 0 and 8760");
+  if (a.language !== undefined && !SETTINGS_FIELDS.language.values.includes(a.language)) return tr('settings.language must be "auto", "en" or "pt-BR"');
+  if (a.sleep_after_min !== undefined && !(typeof a.sleep_after_min === "number" && a.sleep_after_min >= 0 && a.sleep_after_min <= 10080)) return tr("settings.sleep_after_min must be a number of minutes between 0 (off) and 10080");
   return null;
 }
 function validateKeys(t) {
-  if (!t || typeof t !== "object" || Array.isArray(t)) return "keys.json must be an object { key: action }";
+  if (!t || typeof t !== "object" || Array.isArray(t)) return tr("keys.json must be an object { key: action }");
   for (const [k, v] of Object.entries(t)) {
-    if (k.toLowerCase().replace(/\s/g, "") === EMERGENCY_KEY.toLowerCase()) return `${k} is the emergency key and cannot be remapped`;
-    if (!ACTIONS.includes(v)) return `unknown action in "${k}": ${v} (use: ${ACTIONS.join(", ")})`;
-    if (!/^(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super)(\+(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super))*\+[\w`\[\]\;',./=-]+$/i.test(k)) return `invalid key: ${k}`;
+    if (k.toLowerCase().replace(/\s/g, "") === EMERGENCY_KEY.toLowerCase()) return tr("{0} is the emergency key and cannot be remapped", k);
+    if (!ACTIONS.includes(v)) return tr("unknown action in \"{0}\": {1} (use: {2})", k, v, ACTIONS.join(", "));
+    if (!/^(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super)(\+(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super))*\+[\w`\[\]\;',./=-]+$/i.test(k)) return tr("invalid key: {0}", k);
   }
   return null;
 }
@@ -101,14 +103,15 @@ function cleanState(d) {
 }
 
 // Checks the three files of a config folder WITHOUT opening a window (the app uses the same for `--check`). Returns the list of errors.
+const { tr } = require("./i18n.js");
 const fs = require("node:fs"), path = require("node:path");
 function checkConfig(dir) {
   const errors = [];
-  const read = (n, f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")); } catch (e) { errors.push(`${n}: ${e.code === "ENOENT" ? "file does not exist" : e.message}`); return undefined; } };
+  const read = (n, f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")); } catch (e) { errors.push(`${n}: ${e.code === "ENOENT" ? tr("file does not exist") : e.message}`); return undefined; } };
   const a = read("settings.json"), t = read("keys.json");
   if (a !== undefined) { const e = validateSettings(a); if (e) errors.push(`settings.json: ${e}`); }
   if (t !== undefined) { const e = validateKeys(t); if (e) errors.push(`keys.json: ${e}`); }
-  if (!fs.existsSync(path.join(dir, "style.css"))) errors.push("style.css: file does not exist");
+  if (!fs.existsSync(path.join(dir, "style.css"))) errors.push(tr("style.css: file does not exist"));
   return errors;
 }
 module.exports = { resolve, isAllowed, validateSettings, validateKeys, cleanState, futureState, STATE_VERSION, checkConfig, ACTIONS, ACTION_DESCRIPTIONS, SETTINGS_FIELDS, EMERGENCY_KEY };

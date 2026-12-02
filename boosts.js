@@ -1,6 +1,7 @@
 // Boosts: CSS per site, PURE rules (validate proposals, match the site, find the approved one), tested with `npm test`.
 // boosts.json lives in the folder the AI agent writes to: it is a PROPOSAL, untrusted data. It only becomes style on a page after the person approves
 // the exact CSS for the exact sites (approval sealed outside that folder, in boostshost.js). CSS only: no JavaScript runs on the page.
+const { tr } = require("./i18n.js");
 const crypto = require("node:crypto");
 const { canonical } = require("./seals.js");
 
@@ -24,33 +25,33 @@ const withoutComments = css => css.replace(/\/\*[\s\S]*?\*\//g, " ");          /
 const HAS_ESCAPE = /\\/;
 
 function validateProposal(p) {
-  if (!p || typeof p !== "object" || Array.isArray(p)) return { error: "each boost must be an object" };
+  if (!p || typeof p !== "object" || Array.isArray(p)) return { error: tr("each boost must be an object") };
   const name = typeof p.name === "string" ? p.name.trim() : "";
-  if (!name || name.length > 40 || CONTROL_CHARS.test(name) || /[\r\n]/.test(name)) return { error: '"name" must have 1 to 40 characters, on one line' };
+  if (!name || name.length > 40 || CONTROL_CHARS.test(name) || /[\r\n]/.test(name)) return { error: tr('"name" must have 1 to 40 characters, on one line') };
   const sites = p.sites;
-  if (!Array.isArray(sites) || !sites.length || sites.length > MAX_SITES) return { error: `"sites" of «${name}» must be a list of 1 to ${MAX_SITES} sites` };
+  if (!Array.isArray(sites) || !sites.length || sites.length > MAX_SITES) return { error: tr("\"sites\" of «{0}» must be a list of 1 to {1} sites", name, MAX_SITES) };
   const cleaned = [];
   for (const s of sites) {
     const h = typeof s === "string" ? s.trim().toLowerCase() : "";
-    if (!HOST.test(h)) return { error: `invalid site in «${name}»: use example.com or *.example.com (no https://, port or path)` };
+    if (!HOST.test(h)) return { error: tr("invalid site in «{0}»: use example.com or *.example.com (no https://, port or path)", name) };
     if (!cleaned.includes(h)) cleaned.push(h);
   }
   const css = p.css;
-  if (typeof css !== "string" || !css.trim() || css.length > MAX_CSS || CONTROL_CHARS.test(css)) return { error: `"css" of «${name}» must be a text of up to ${MAX_CSS} characters` };
-  if (HAS_ESCAPE.test(css)) return { error: `"css" of «${name}» has a backslash (\\): it is not accepted, because it hides forbidden words` };
+  if (typeof css !== "string" || !css.trim() || css.length > MAX_CSS || CONTROL_CHARS.test(css)) return { error: tr("\"css\" of «{0}» must be a text of up to {1} characters", name, MAX_CSS) };
+  if (HAS_ESCAPE.test(css)) return { error: tr("\"css\" of «{0}» has a backslash (\\): it is not accepted, because it hides forbidden words", name) };
   const visible = withoutComments(css);
-  for (const [re, ruleName] of FORBIDDEN_IN_CSS) if (re.test(visible) || re.test(css)) return { error: `"css" of «${name}» uses ${ruleName}: only visual, local CSS is accepted` };
+  for (const [re, ruleName] of FORBIDDEN_IN_CSS) if (re.test(visible) || re.test(css)) return { error: tr("\"css\" of «{0}» uses {1}: only visual, local CSS is accepted", name, ruleName) };
   return { boost: { name, sites: cleaned, css } };
 }
 function cleanProposals(json) {
   const list = Array.isArray(json) ? json : (json && Array.isArray(json.boosts) ? json.boosts : null);
-  if (!list) return { valid: [], refused: json === undefined || json === null ? [] : [{ reason: "boosts.json must be a list of boosts" }] };
+  if (!list) return { valid: [], refused: json === undefined || json === null ? [] : [{ reason: tr("boosts.json must be a list of boosts") }] };
   const valid = [], refused = [], names = new Set();
   for (const p of list.slice(0, MAX_BOOSTS * 2)) {
     const r = validateProposal(p);
     if (r.error) { refused.push({ name: typeof p?.name === "string" ? p.name.slice(0, 40) : undefined, reason: r.error }); continue; }
-    if (names.has(r.boost.name.toLowerCase())) { refused.push({ name: r.boost.name, reason: "repeated name" }); continue; }
-    if (valid.length >= MAX_BOOSTS) { refused.push({ name: r.boost.name, reason: `more than ${MAX_BOOSTS} boosts` }); continue; }
+    if (names.has(r.boost.name.toLowerCase())) { refused.push({ name: r.boost.name, reason: tr("repeated name") }); continue; }
+    if (valid.length >= MAX_BOOSTS) { refused.push({ name: r.boost.name, reason: tr("more than {0} boosts", MAX_BOOSTS) }); continue; }
     names.add(r.boost.name.toLowerCase()); valid.push(r.boost);
   }
   return { valid, refused };

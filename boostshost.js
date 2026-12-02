@@ -1,5 +1,6 @@
 // Boosts (CSS per site): proposals in boosts.json (the agent writes there, NOT trusted), approval sealed outside the config folder, and the injection into the page.
 // CSS only: no JavaScript. The pure rules (validate, match the site, compare with the approved) live in boosts.js (tested).
+const { tr } = require("./i18n.js");
 const fs = require("node:fs");
 const path = require("node:path");
 const { ipcMain } = require("electron");
@@ -24,7 +25,7 @@ module.exports = function createBoosts({ CONFIG, DATA_DIR, key, pages, onChange,
     } catch { return []; }
   }
   function save(boosts) {
-    const k = key(); if (!S.keyOk(k)) throw new Error("no seal key");
+    const k = key(); if (!S.keyOk(k)) throw new Error(tr("no seal key"));
     fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(APPROVED_FILE + ".tmp", JSON.stringify({ ...body(boosts), sealValue: S.seal(k, body(boosts)) }, null, 2)); fs.renameSync(APPROVED_FILE + ".tmp", APPROVED_FILE);
     reapplyAll(); onChange?.();
   }
@@ -43,12 +44,12 @@ module.exports = function createBoosts({ CONFIG, DATA_DIR, key, pages, onChange,
     return { automatic: false, items, refused };
   }
   function prepare(name) {
-    const p = proposals().valid.find(x => x.name === name); if (!p) throw new Error("unknown boost");
+    const p = proposals().valid.find(x => x.name === name); if (!p) throw new Error(tr("unknown boost"));
     const id = nextPending++; pendingMap.set(id, p);
     return { id, name: p.name, sites: p.sites, css: p.css, lines: p.css.split("\n").length };
   }
   function approve(id) {
-    const p = pendingMap.get(id); pendingMap.delete(id); if (!p) throw new Error("the approval expired: ask again");
+    const p = pendingMap.get(id); pendingMap.delete(id); if (!p) throw new Error(tr("the approval expired: ask again"));
     const newThing = { id: BO.idOf(p), name: p.name, sites: p.sites, css: p.css, approvedAt: Date.now() };
     save([...readApproved().filter(a => a.name.toLowerCase() !== p.name.toLowerCase()), newThing]);   // approving the same name again replaces the old one
     return newThing.id;
@@ -69,7 +70,7 @@ module.exports = function createBoosts({ CONFIG, DATA_DIR, key, pages, onChange,
   ipcMain.handle("boosts-list", () => list());
   ipcMain.handle("boosts-prepare", attempt(async (_e, name) => ({ review: prepare(String(name)) })));
   ipcMain.handle("boosts-approve", attempt(async (_e, id) => { approve(Number(id)); return {}; }));
-  ipcMain.handle("boosts-toggle", attempt(async (_e, name, isOn) => { if (!automatic()) throw new Error("with the lock on, use review and turn on"); turnOn(String(name), isOn === true); return {}; }));
+  ipcMain.handle("boosts-toggle", attempt(async (_e, name, isOn) => { if (!automatic()) throw new Error(tr("with the lock on, use review and turn on")); turnOn(String(name), isOn === true); return {}; }));
   ipcMain.handle("boosts-revoke", attempt(async (_e, id) => { revoke(String(id)); return {}; }));
   return { list, prepare, approve, revoke, apply, check, turnOn, effective, readApproved, APPROVED_FILE, PROPOSALS_FILE };
 };

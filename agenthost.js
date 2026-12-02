@@ -1,5 +1,6 @@
 // Asking the AI agent for a change: approve the command, take the snapshot, run, compare and undo.
 // The pure rules (prompt, command, diff) live in agent.js (tested). What depends on disk and processes goes here.
+const { tr } = require("./i18n.js");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -28,7 +29,7 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
   }
   // What will be run: the program and its arguments. The fake agent (test only) runs as a Node script inside Electron itself.
   const howToRun = approvedEntries => approvedEntries.agent === "fake" ? { cmd: process.execPath, args: [approvedEntries.pathStr], env: { ELECTRON_RUN_AS_NODE: "1" } } : { cmd: approvedEntries.pathStr, args: A.argvClaude(), env: {} };
-  const visible = approvedEntries => approvedEntries.agent === "fake" ? `${process.execPath} ${approvedEntries.pathStr}   (test agent)` : A.visibleCommand(approvedEntries.pathStr);
+  const visible = approvedEntries => approvedEntries.agent === "fake" ? tr("{0} {1}   (test agent)", process.execPath, approvedEntries.pathStr) : A.visibleCommand(approvedEntries.pathStr);
 
   // ------------------------------------------------------------ approval (sealed: the agent cannot forge it)
   const approvalBody = a => ({ version: 1, agent: a.agent, pathStr: a.pathStr, argv: a.agent === "fake" ? [] : A.argvClaude() });
@@ -43,19 +44,19 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
     } catch { return null; }
   }
   function state() {
-    const approvedEntries = readApproval(); if (approvedEntries) return { approved: true, agent: approvedEntries.agent === "claude" ? "Claude Code" : "test agent", command: visible(approvedEntries) };
-    const found = findClaude(); return { approved: false, available: !!found, agent: found ? (found.agent === "claude" ? "Claude Code" : "test agent") : null };
+    const approvedEntries = readApproval(); if (approvedEntries) return { approved: true, agent: approvedEntries.agent === "claude" ? "Claude Code" : tr("test agent"), command: visible(approvedEntries) };
+    const found = findClaude(); return { approved: false, available: !!found, agent: found ? (found.agent === "claude" ? "Claude Code" : tr("test agent")) : null };
   }
   function prepare() {
-    const found = findClaude(); if (!found) throw new Error("I could not find Claude Code on this computer (the `claude` command). Install it and sign in; then try again");
-    if (/\.(cmd|bat)$/i.test(found.pathStr)) throw new Error("this program needs a shell to run; use claude.exe");
+    const found = findClaude(); if (!found) throw new Error(tr("I could not find Claude Code on this computer (the `claude` command). Install it and sign in; then try again"));
+    if (/\.(cmd|bat)$/i.test(found.pathStr)) throw new Error(tr("this program needs a shell to run; use claude.exe"));
     const id = nextPending++; pendingMap.set(id, found);
-    return { id, agent: found.agent === "claude" ? "Claude Code" : "test agent", command: visible(found), folder: CONFIG };
+    return { id, agent: found.agent === "claude" ? "Claude Code" : tr("test agent"), command: visible(found), folder: CONFIG };
   }
   function approve(id) {
-    const p = pendingMap.get(id); pendingMap.delete(id); if (!p) throw new Error("the approval expired: ask again");
-    const now = findClaude(); if (!now || now.pathStr !== p.pathStr) throw new Error("the program moved since you read it: ask again");   // no race between reading and approving
-    const body = approvalBody(p), k = key(); if (!S.keyOk(k)) throw new Error("no seal key");
+    const p = pendingMap.get(id); pendingMap.delete(id); if (!p) throw new Error(tr("the approval expired: ask again"));
+    const now = findClaude(); if (!now || now.pathStr !== p.pathStr) throw new Error(tr("the program moved since you read it: ask again"));   // no race between reading and approving
+    const body = approvalBody(p), k = key(); if (!S.keyOk(k)) throw new Error(tr("no seal key"));
     fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(AGENT_APPROVAL_FILE, JSON.stringify({ ...body, approvedAt: Date.now(), sealValue: S.seal(k, body) }, null, 2));
   }
 
@@ -67,7 +68,7 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
       if (st.isSymbolicLink()) return;                                                   // symbolic link: neither follows nor keeps
       if (st.isDirectory()) { for (const e of fs.readdirSync(abs)) if (!A.IGNORED.includes(e)) walk(path.join(abs, e)); return; }
       if (!st.isFile()) return;
-      if (++n > MAX_FILES || (bytes += st.size) > MAX_BYTES) throw new Error("your customization folder is too big for the undo (more than 5000 files or 50 MB)");
+      if (++n > MAX_FILES || (bytes += st.size) > MAX_BYTES) throw new Error(tr("your customization folder is too big for the undo (more than 5000 files or 50 MB)"));
       const rel = A.safeRel(CONFIG, abs); if (rel) list[rel] = crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex");
     };
     for (const name of A.USER_LAYER) walk(path.join(CONFIG, name));
@@ -82,7 +83,7 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
 
   // ------------------------------------------------------------ ask
   async function askFor(text) {
-    if (running) throw new Error("a request is already running: wait or cancel");
+    if (running) throw new Error(tr("a request is already running: wait or cancel"));
     const v = A.validateRequest(text); if (v.error) throw new Error(v.error);
     const approvedEntries = readApproval(); if (!approvedEntries) return { needsApproval: true };
     fs.mkdirSync(CONFIG, { recursive: true });
@@ -96,7 +97,7 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
         const accumulate = (target, d) => (target + d.toString("utf8")).slice(-MAX_OUTPUT);
         proc.stdout.on("data", d => { out = accumulate(out, d); }); proc.stderr.on("data", d => { err = accumulate(err, d); });
         const clock = setTimeout(() => { runState.overflowed = true; kill(proc); }, MAX_TIME_MS);
-        proc.on("error", e => { clearTimeout(clock); failure(new Error(`I could not start the agent: ${e.message}`)); });
+        proc.on("error", e => { clearTimeout(clock); failure(new Error(tr("I could not start the agent: {0}", e.message))); });
         proc.on("close", code => { clearTimeout(clock); ok({ out, err, code }); });
         proc.stdin.on("error", () => { /* the agent closed the input before reading everything */ });
         proc.stdin.end(A.buildPrompt(v.request));                                       // the request goes through standard input, never as an argument
@@ -106,7 +107,7 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
       const onChanged = A.onChanged(diff), failed = output.code !== 0 || runState.overflowed || runState.cancelled;
       const result = { id, request: v.request, when: Date.now(), code: output.code, cancelled: runState.cancelled, overflowed: runState.overflowed, diff, undone: false };
       fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(result, null, 2)); prune();
-      const reason = runState.cancelled ? "cancelled" : runState.overflowed ? "went over 5 minutes and was stopped" : output.code !== 0 ? (output.err.trim().split("\n").pop() || `the agent finished with an error (${output.code})`) : null;
+      const reason = runState.cancelled ? "cancelled" : runState.overflowed ? tr("went over 5 minutes and was stopped") : output.code !== 0 ? (output.err.trim().split("\n").pop() || tr("the agent finished with an error ({0})", output.code)) : null;
       return { id, ok: !failed || onChanged, failed, reason, output: output.out.trim().slice(0, 4000), diff, plugins: A.newPlugins(diff).map(pid => ({ id: pid, pathStr: path.join(CONFIG, "my-plugins", pid) })), canUndo: onChanged };
     } finally { running = null; }
   }
@@ -115,11 +116,11 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
 
   // ------------------------------------------------------------ undo: puts the user layer back to what it was BEFORE, deleting nothing (what is left over goes to a folder next to it)
   function undo(id) {
-    if (typeof id !== "string" || !/^\d{10,16}$/.test(id)) throw new Error("unknown change");
-    if (running) throw new Error("wait for the request to finish");
+    if (typeof id !== "string" || !/^\d{10,16}$/.test(id)) throw new Error(tr("unknown change"));
+    if (running) throw new Error(tr("wait for the request to finish"));
     const dir = path.join(CHANGES_DIR, id), dirBefore = path.join(dir, "before");
-    if (!fs.existsSync(dirBefore)) throw new Error("I do not have the snapshot of that change (it may be old and was discarded)");
-    const meta = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8")); if (meta.undone) throw new Error("that change was already undone");
+    if (!fs.existsSync(dirBefore)) throw new Error(tr("I do not have the snapshot of that change (it may be old and was discarded)"));
+    const meta = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8")); if (meta.undone) throw new Error(tr("that change was already undone"));
     const before = {}; const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); e.isDirectory() ? walk(p) : (before[A.safeRel(dirBefore, p)] = true); } }; walk(dirBefore);
     const now = takeSnapshot(), aside = path.join(dir, "removed-on-undo");
     for (const rel of Object.keys(now)) if (!(rel in before)) {   // what the agent created is set aside

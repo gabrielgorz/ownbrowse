@@ -1,5 +1,6 @@
 // Import: find other browsers' profiles, read WITHOUT touching the origin, and keep the result until the person decides.
 // The format and cleaning rules live in importer.js (tested). What depends on the disk and on SQLite goes here.
+const { tr } = require("./i18n.js");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -40,7 +41,7 @@ module.exports = function createImporter({ TEST_MODE }) {
     for (const [family, root] of Object.entries(r.chromium)) for (const name of subfolders(root)) {
       if (name !== "Default" && !/^Profile \d+$/.test(name)) continue;
       const dir = path.join(root, name);
-      if (exists(path.join(dir, "Bookmarks")) || exists(path.join(dir, "History"))) list.push({ name: `${family} (${name})`, kind: "chromium", dir });
+      if (exists(path.join(dir, tr("Bookmarks"))) || exists(path.join(dir, "History"))) list.push({ name: `${family} (${name})`, kind: "chromium", dir });
     }
     for (const name of subfolders(r.firefox)) { const dir = path.join(r.firefox, name); if (exists(path.join(dir, "places.sqlite"))) list.push({ name: `Firefox (${name.replace(/^[a-z0-9]+\./i, "")})`, kind: "firefox", dir }); }
     if (r.arc && exists(r.arc)) list.push({ name: "Arc (StorableSidebar.json)", kind: "file", file: r.arc });
@@ -49,12 +50,12 @@ module.exports = function createImporter({ TEST_MODE }) {
   // Copies the database (and the -wal, if any) into OUR temporary folder and reads the copy. The original file is never opened by SQLite
   // (opening the original can create -wal/-shm next to it, and would lock the source browser).
   function query(originalFile, queries) {
-    const st = fs.statSync(originalFile); if (st.size > MAX_DB) throw new Error("the database is too big (more than 1 GB)");
+    const st = fs.statSync(originalFile); if (st.size > MAX_DB) throw new Error(tr("the database is too big (more than 1 GB)"));
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "navegador-import-"));
     try {
       const copy = path.join(tmp, "copy.db");
       try { fs.copyFileSync(originalFile, copy); if (exists(originalFile + "-wal")) fs.copyFileSync(originalFile + "-wal", copy + "-wal"); }
-      catch (e) { throw new Error(e.code === "EBUSY" || e.code === "EPERM" || e.code === "EACCES" ? "the file is in use: close the other browser and try again" : `could not copy: ${e.message}`); }
+      catch (e) { throw new Error(e.code === "EBUSY" || e.code === "EPERM" || e.code === "EACCES" ? tr("the file is in use: close the other browser and try again") : tr("could not copy: {0}", e.message)); }
       const { DatabaseSync } = require("node:sqlite");
       const db = new DatabaseSync(copy);
       try {
@@ -62,21 +63,21 @@ module.exports = function createImporter({ TEST_MODE }) {
         // Chrome dates (microseconds since 1601, ~1.3e16) exceed 2^53: node:sqlite REFUSES to return those integers as Number. Reads as BigInt and converts (loses only 1-2 microseconds).
         return queries.map(sql => { const st = db.prepare(sql); st.setReadBigInts(true); return st.all().map(l => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, typeof v === "bigint" ? Number(v) : v]))); });
       }
-      catch (e) { throw new Error(`I did not understand the database (${e.message.split("\n")[0]})`); }
+      catch (e) { throw new Error(tr("I did not understand the database ({0})", e.message.split("\n")[0])); }
       finally { try { db.close(); } catch { /* ja fechado */ } }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }   // the copy always goes away
   }
-  const readJson = filePath => { const st = fs.statSync(filePath); if (st.size > MAX_JSON) throw new Error("file too large"); return JSON.parse(fs.readFileSync(filePath, "utf8")); };
+  const readJson = filePath => { const st = fs.statSync(filePath); if (st.size > MAX_JSON) throw new Error(tr("file too large")); return JSON.parse(fs.readFileSync(filePath, "utf8")); };
 
   function readSource(f) {
     const warnings = []; let bookmarks = [], history = [];
     const attempt = (labelText, fn) => { try { fn(); } catch (e) { warnings.push(`${labelText}: ${e.message}`); } };
     if (f.kind === "chromium") {
-      if (exists(path.join(f.dir, "Bookmarks"))) attempt("bookmarks", () => { bookmarks = I.chromiumBookmarks(readJson(path.join(f.dir, "Bookmarks"))); });
+      if (exists(path.join(f.dir, tr("Bookmarks")))) attempt("bookmarks", () => { bookmarks = I.chromiumBookmarks(readJson(path.join(f.dir, tr("Bookmarks")))); });
       if (exists(path.join(f.dir, "History"))) attempt("history", () => { const [rows] = query(path.join(f.dir, "History"), ["select url, title, last_visit_time from urls where hidden = 0 order by last_visit_time desc limit 10000"]); history = I.chromiumHistory(rows); });
     } else if (f.kind === "firefox") {
       const filePath = path.join(f.dir, "places.sqlite");
-      attempt("bookmarks and history", () => {
+      attempt(tr("bookmarks and history"), () => {
         const [b, h] = query(filePath, ["select b.id, b.type, b.parent, b.title, b.dateAdded, b.guid, p.url from moz_bookmarks b left join moz_places p on b.fk = p.id limit 200000",
           "select url, title, last_visit_date from moz_places where hidden = 0 and last_visit_date is not null order by last_visit_date desc limit 10000"]);
         bookmarks = I.firefoxBookmarks(b); history = I.firefoxHistory(h);
@@ -84,13 +85,13 @@ module.exports = function createImporter({ TEST_MODE }) {
     } else if (f.kind === "file") {
       attempt("file", () => {
         const filePath = f.file, ext = path.extname(filePath).toLowerCase();
-        if (!path.isAbsolute(filePath) || ![".md", ".markdown", ".json"].includes(ext)) throw new Error("use the full path of a .md (Arc Data Export) or a .json (StorableSidebar)");
-        const st = fs.statSync(filePath); if (!st.isFile() || st.size > MAX_ARC_FILE) throw new Error("invalid or too large file");
+        if (!path.isAbsolute(filePath) || ![".md", ".markdown", ".json"].includes(ext)) throw new Error(tr("use the full path of a .md (Arc Data Export) or a .json (StorableSidebar)"));
+        const st = fs.statSync(filePath); if (!st.isFile() || st.size > MAX_ARC_FILE) throw new Error(tr("invalid or too large file"));
         const text = fs.readFileSync(filePath, "utf8");
-        if (ext === ".json") { let j; try { j = JSON.parse(text); } catch { throw new Error("not a valid JSON"); } bookmarks = I.arcJson(j); } else bookmarks = I.arcMarkdown(text);
-        warnings.push("Arc: the format is undocumented and was not checked against a real file; every link found is imported (including unpinned tabs), as bookmarks, without the spaces");
+        if (ext === ".json") { let j; try { j = JSON.parse(text); } catch { throw new Error(tr("not a valid JSON")); } bookmarks = I.arcJson(j); } else bookmarks = I.arcMarkdown(text);
+        warnings.push(tr("Arc: the format is undocumented and was not checked against a real file; every link found is imported (including unpinned tabs), as bookmarks, without the spaces"));
       });
-    } else throw new Error("unknown source type");
+    } else throw new Error(tr("unknown source type"));
     if (!bookmarks.length && !history.length && warnings.length) throw new Error(warnings.join("; "));
     return { bookmarks, history, warnings };
   }
@@ -99,7 +100,7 @@ module.exports = function createImporter({ TEST_MODE }) {
   function readIt({ id, file }) {
     let source;
     if (typeof file === "string" && file) source = { name: `Arc (${path.basename(file)})`, kind: "file", file: file.trim() };
-    else { source = knownSources.get(String(id)); if (!source) throw new Error("unknown source: list the sources again"); }
+    else { source = knownSources.get(String(id)); if (!source) throw new Error(tr("unknown source: list the sources again")); }
     const r = readSource(source), rev = nextId++;
     pendingMap.set(rev, { ...r, name: source.name });
     return { id: rev, source: { name: source.name, kind: source.kind }, bookmarks: { n: r.bookmarks.length, sample: I.sample(r.bookmarks) }, history: { n: r.history.length, sample: I.sample(r.history) }, warnings: r.warnings };

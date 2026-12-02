@@ -1,3 +1,4 @@
+const { tr } = require("./i18n.js");
 // Site permissions (camera, location...): pure rules, tested with `npm test`. The request comes from a page (untrusted data).
 const VERSION = 1;
 // What CAN be asked of the person, and how it shows up in the request text. Everything that is not here (nor in ALLOWED) is denied without asking.
@@ -11,12 +12,12 @@ const originOf = url => { try { const u = new URL(url); return u.protocol === "h
 
 function requestText(origin, permission, kinds) {
   let o = origin; try { o = new URL(origin).host; } catch { /* shows how it came */ }
-  let o_ = ASKS[permission] || "use a feature of the computer";
+  let o_ = ASKS[permission] || tr("use a feature of the computer");
   if (permission === "media" && Array.isArray(kinds)) {
     const v = kinds.includes("video"), a = kinds.includes("audio");
-    o_ = v && a ? "use the camera and the microphone" : v ? "use the camera" : a ? "use the microphone" : o_;
+    o_ = v && a ? tr("use the camera and the microphone") : v ? tr("use the camera") : a ? tr("use the microphone") : o_;
   }
-  return `${o} wants to ${o_}`;
+  return tr("{0} wants to {1}", o, o_);
 }
 
 // "allow" | "deny" | undefined (never decided)

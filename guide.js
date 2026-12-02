@@ -19,7 +19,7 @@ function readCss(css) {
 function settingsSchema(fields) {
   const props = {};
   for (const [k, c] of Object.entries(fields)) {
-    props[k] = { type: c.kind, description: c.desc, default: c.defaultValue, ...(c.values ? { enum: c.values } : {}), ...(c.min !== undefined ? { minimum: c.min, maximum: c.max } : {}) };
+    props[k] = { type: c.kind, description: c.desc, default: c.defaultValue, ...(c.values ? { enum: c.values } : {}), ...(c.kind === "array" ? { maxItems: 8, items: { type: "object", required: ["title", "url"], properties: { title: { type: "string", maxLength: 40 }, url: { type: "string", description: "http(s) address" } } } } : {}), ...(c.min !== undefined ? { minimum: c.min, maximum: c.max } : {}) };
   }
   return { $schema: "http://json-schema.org/draft-07/schema#", title: "settings.json for the browser", type: "object", properties: props, required: ["tab_layout", "search", "home"], additionalProperties: true };
 }
@@ -101,7 +101,7 @@ All of this was **tested** (the "customize" selftest). For whatever the person a
 
 ## Changing the whole interface (cloning)
 
-The look (\`style.css\`) and the settings cover most requests. To change the **structure** (where things sit, new panels, other behavior of the sidebar),
+The look (\`style.css\`) and the settings cover most requests. **A button for a site** ("add a YouTube button to the sidebar") is a setting, not a clone: add it to \`quick_links\` in \`settings.json\`. To change the **structure** (where things sit, new panels, other behavior of the sidebar),
 **clone the interface and edit the clone**:
 
 \`\`\`

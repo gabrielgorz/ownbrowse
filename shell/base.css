@@ -81,6 +81,10 @@ body.dragging #favorites:empty { display: grid; min-height: 46px; border: 1.5px 
 @keyframes gira { to { transform: rotate(360deg); } }
 /* footer: space picker */
 .app-logo { width: 22px; height: 22px; margin-right: 8px; object-fit: contain; flex: none; user-select: none; }
+#quick-links { display: flex; flex-wrap: wrap; gap: 6px; } #quick-links:empty { display: none; }
+.quick-link { display: flex; align-items: center; gap: 8px; max-width: 100%; height: 30px; padding: 0 10px 0 6px; border-radius: 9px; background: var(--glass); color: var(--text-soft); }
+.quick-link:hover { background: var(--glass-strong); color: var(--text); }
+.quick-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sidebar-tools { display: flex; align-items: center; justify-content: space-around; padding-top: 6px; border-top: 1px solid var(--border); }   /* terminal, settings, edit: at the bottom so the top row stays short and the sidebar can be narrow */
 #footer { display: flex; align-items: center; gap: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
 .space-dot { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; opacity: .6; position: relative; }
@@ -149,7 +153,7 @@ body[data-tab-layout="top"] #app { flex-direction: column; }
 body.mac[data-tab-layout="top"] #sidebar { padding-left: 78px; -webkit-app-region: drag; }   /* the window buttons sit over the start of the tab strip */
 body.mac[data-tab-layout="top"] #sidebar button, body.mac[data-tab-layout="top"] #sidebar .tab { -webkit-app-region: no-drag; }
 body[data-tab-layout="top"] #sidebar { width: auto; flex-direction: row; align-items: center; padding: 6px 8px 0; gap: 4px; }
-body[data-tab-layout="top"] #sidebar-tools, body[data-tab-layout="top"] #sidebar-top, body[data-tab-layout="top"] #pill, body[data-tab-layout="top"] #star, body[data-tab-layout="top"] #favorites, body[data-tab-layout="top"] #footer { display: none; }
+body[data-tab-layout="top"] #quick-links, body[data-tab-layout="top"] #sidebar-tools, body[data-tab-layout="top"] #sidebar-top, body[data-tab-layout="top"] #pill, body[data-tab-layout="top"] #star, body[data-tab-layout="top"] #favorites, body[data-tab-layout="top"] #footer { display: none; }
 body[data-tab-layout="top"] #tabs { flex-direction: row; border: 0; padding: 0; overflow-x: auto; overflow-y: hidden; align-items: center; }
 body[data-tab-layout="top"] .tab { width: 190px; flex: none; }
 body[data-tab-layout="top"] #bar { display: flex; gap: 6px; align-items: center; height: var(--bar-height); padding: 6px 8px; flex: none; }

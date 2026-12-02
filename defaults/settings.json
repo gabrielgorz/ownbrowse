@@ -5,6 +5,7 @@
   "search": "https://www.google.com/search?q=%s",
   "home": "https://www.google.com",
   "favorites_view": "icons",
+  "quick_links": [],
   "language": "auto",
   "show_logo": true,
   "sleep_after_min": 30,

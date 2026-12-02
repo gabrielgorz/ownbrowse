@@ -56,6 +56,7 @@ const ACTIONS = Object.keys(ACTION_DESCRIPTIONS);
 const SETTINGS_FIELDS = {
   tab_layout: { kind: "string", values: ["arc", "top"], defaultValue: "arc", desc: '"arc" = sidebar with favorites and spaces; "top" = classic, address and tabs on top' },
   favorites_view: { kind: "string", values: ["icons", "list"], defaultValue: "icons", desc: 'how the sidebar shows the favorites (pinned tabs): "icons" = a grid of icons; "list" = one line per favorite with its title' },
+  quick_links: { kind: "array", defaultValue: [], desc: 'buttons in the sidebar that open a site in a new tab: a list of { "title": "YouTube", "url": "https://www.youtube.com" } (up to 8; http/https only). Use this for "add a button for site X": no interface clone needed' },
   theme: { kind: "string", values: ["dark", "light", "system"], defaultValue: "dark", desc: '"system" follows the computer\'s light/dark setting; also applies to sites (prefers-color-scheme)' },
   search: { kind: "string", defaultValue: "https://www.google.com/search?q=%s", desc: "http(s) search URL; %s becomes what was typed" },
   home: { kind: "string", defaultValue: "https://www.google.com", desc: "http(s) URL that a new tab opens" },
@@ -79,6 +80,7 @@ function validateSettings(a) {
   if (a.session_per_space !== undefined && typeof a.session_per_space !== "boolean") return tr("settings.session_per_space must be true or false");
   if (a.archive_after_hours !== undefined && !(typeof a.archive_after_hours === "number" && a.archive_after_hours >= 0 && a.archive_after_hours <= 8760)) return tr("settings.archive_after_hours must be a number of hours between 0 and 8760");
   if (a.show_logo !== undefined && typeof a.show_logo !== "boolean") return tr("settings.show_logo must be true or false");
+  if (a.quick_links !== undefined && !(Array.isArray(a.quick_links) && a.quick_links.length <= 8 && a.quick_links.every(l => l && typeof l === "object" && typeof l.title === "string" && l.title.trim() && l.title.length <= 40 && typeof l.url === "string" && isAllowed(l.url)))) return tr('settings.quick_links must be a list of up to 8 items like { "title": "YouTube", "url": "https://www.youtube.com" } (http/https only)');
   if (a.language !== undefined && !SETTINGS_FIELDS.language.values.includes(a.language)) return tr('settings.language must be "auto", "en" or "pt-BR"');
   if (a.sleep_after_min !== undefined && !(typeof a.sleep_after_min === "number" && a.sleep_after_min >= 0 && a.sleep_after_min <= 10080)) return tr("settings.sleep_after_min must be a number of minutes between 0 (off) and 10080");
   return null;

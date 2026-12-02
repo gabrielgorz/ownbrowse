@@ -853,5 +853,6 @@
  "Sidebar": "Barra lateral",
  "Top bar": "Barra no topo",
  "Only web pages can be bookmarked": "Só páginas da web podem ser marcadas",
- "note": "nota"
+ "note": "nota",
+ "settings.quick_links must be a list of up to 8 items like { \"title\": \"YouTube\", \"url\": \"https://www.youtube.com\" } (http/https only)": "settings.quick_links precisa ser uma lista de até 8 itens como { \"title\": \"YouTube\", \"url\": \"https://www.youtube.com\" } (só http/https)"
 }

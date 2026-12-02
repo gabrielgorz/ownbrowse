@@ -52,7 +52,7 @@ function render(e) {
     $(id).replaceChildren(icon(isTerm ? "terminal" : currentTab?.url.startsWith("https:") ? "padlock" : "search"), el("span", { className: "pill-text" + (isTerm || (currentTab && currentTab.url !== "about:blank") ? "" : " empty"), textContent: t }));
     $(id).title = currentTab?.url || "";
   }
-  for (const id of ["#star", "#star2"]) { $(id).replaceChildren(icon("star")); $(id).classList.toggle("bookmarked", !!currentTab?.isBookmarked); $(id).title = currentTab?.isBookmarked ? tr("Remove from bookmarks") : tr("Bookmark this page"); }
+  for (const id of ["#star", "#star2"]) { $(id).replaceChildren(icon("star")); $(id).classList.toggle("bookmarked", !!currentTab?.isBookmarked); const isSite = !currentTab || (currentTab.kind || "page") === "page"; $(id).disabled = !isSite; $(id).title = !isSite ? tr("Only web pages can be bookmarked") : currentTab?.isBookmarked ? tr("Remove from bookmarks") : tr("Bookmark this page"); }
   // favorites = the space's pinned tabs
   const withDrag = (elem, a, pinned) => { draggable(elem, a, pinned); return elem; };
   $("#favorites").replaceChildren(...inSpace.filter(a => a.pinned).map(a => withDrag(el("button", { "data-id": a.id, className: "fav" + (a.id === e.active ? " active" : "") + (a.sleeping ? " sleeping" : ""), title: a.title || a.url,
@@ -417,7 +417,7 @@ function computeItems() {
     { label: tr("Install plugin…"), f: () => openPalette("plugin-install") },
     { label: tr("Manage plugins…"), f: () => openPalette("plugins") },
     { label: tr("New tab"), f: () => nav.newTab() },
-    { label: currentTab?.isBookmarked ? tr("Remove this page from bookmarks") : tr("Bookmark this page"), f: () => nav.bookmarkPage() },
+    ...((currentTab?.kind || "page") === "page" ? [{ label: currentTab?.isBookmarked ? tr("Remove this page from bookmarks") : tr("Bookmark this page"), f: () => nav.bookmarkPage() }] : []),
     { label: tr("Clear the history"), f: () => nav.clearHistory() },
     ...(sitePerm.n ? [{ label: tr("Revoke the permissions of {0}", sitePerm.host), f: () => nav.revokePermissions() }] : []),
     { label: tr("Split the screen…"), f: () => openPalette("split") },

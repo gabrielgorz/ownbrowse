@@ -32,6 +32,7 @@ body.mac #sidebar-top button { -webkit-app-region: no-drag; }
 body.mac #sidebar-top { padding-top: 4px; }
 .icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--text-soft); }
 .icon.bookmarked { color: #f5c542; }
+.icon:disabled { opacity: .35; cursor: default; }
 .icon.bookmarked svg { fill: currentColor; }
 #pill-row { display: flex; align-items: center; gap: 4px; }
 #pill-row #pill { flex: 1; width: auto; min-width: 0; }
@@ -145,8 +146,10 @@ body.dragging #favorites:empty { display: grid; min-height: 46px; border: 1.5px 
 #error { margin: var(--page-margin) var(--page-margin) 0 0; padding: 8px 12px; border-radius: var(--radius); background: #5b1d1d; color: #ffd6d6; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; flex: none; }
 /* classic layout: address bar on top and tabs in a row */
 body[data-tab-layout="top"] #app { flex-direction: column; }
+body.mac[data-tab-layout="top"] #sidebar { padding-left: 78px; -webkit-app-region: drag; }   /* the window buttons sit over the start of the tab strip */
+body.mac[data-tab-layout="top"] #sidebar button, body.mac[data-tab-layout="top"] #sidebar .tab { -webkit-app-region: no-drag; }
 body[data-tab-layout="top"] #sidebar { width: auto; flex-direction: row; align-items: center; padding: 6px 8px 0; gap: 4px; }
-body[data-tab-layout="top"] #sidebar-tools, body[data-tab-layout="top"] #sidebar-top, body[data-tab-layout="top"] #pill, body[data-tab-layout="top"] #favorites, body[data-tab-layout="top"] #footer { display: none; }
+body[data-tab-layout="top"] #sidebar-tools, body[data-tab-layout="top"] #sidebar-top, body[data-tab-layout="top"] #pill, body[data-tab-layout="top"] #star, body[data-tab-layout="top"] #favorites, body[data-tab-layout="top"] #footer { display: none; }
 body[data-tab-layout="top"] #tabs { flex-direction: row; border: 0; padding: 0; overflow-x: auto; overflow-y: hidden; align-items: center; }
 body[data-tab-layout="top"] .tab { width: 190px; flex: none; }
 body[data-tab-layout="top"] #bar { display: flex; gap: 6px; align-items: center; height: var(--bar-height); padding: 6px 8px; flex: none; }

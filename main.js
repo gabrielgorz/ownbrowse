@@ -304,7 +304,7 @@ let bookmarks = [], bookmarked = new Set();
 const BOOKMARKS_FILE = () => path.join(app.getPath("userData"), "bookmarks.json");
 function loadBookmarks() { try { bookmarks = cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"))); } catch { bookmarks = []; } bookmarked = new Set(bookmarks.map(m => m.url)); }
 function toggleBookmark() {   // always the page of the active tab: the interface does not choose which
-  const a = activeTab(); if (!a) return;
+  const a = activeTab(); if (!a || (a.kind || "page") !== "page") return;   // welcome, terminals and panels are not web pages
   const r = toggle(bookmarks, { url: a.url, title: a.title }, Date.now());
   bookmarks = r.list; saveBookmarks();
   state();

@@ -319,7 +319,7 @@ function save() {
   clearTimeout(saving);
   saving = setTimeout(() => {
     const payload = { version: STATE_VERSION, activeSpace: space, spaces: spaces.map(e => ({ id: e.id, name: e.name, color: e.color,
-      pinnedTabs: tabs.filter(a => a.pinned && a.space === e.id).map(a => ({ url: a.url, title: a.title, favicon: a.favicon || "" })) })) };
+      pinnedTabs: tabs.filter(a => a.pinned && a.space === e.id && (a.kind || "page") === "page").map(a => ({ url: a.url, title: a.title, favicon: a.favicon || "" })) })) };
     try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.writeFileSync(STATE_FILE(), JSON.stringify(payload, null, 2)); } catch (e) { console.error(tr("could not save the state:"), e.message); }
   }, 400);
 }
@@ -446,13 +446,13 @@ function openPanelTab(view, { title, plugin, panel }) {
 const welcomeUrl = () => "data:text/html;charset=utf-8," + encodeURIComponent(WELCOME.welcomeHtml({ tr, keys: cfg.keys, mac: MAC, version: app.getVersion(), configDir: CONFIG, dataDir: app.getPath("userData"), logo: readLogo(), language: i18n.language }));
 const welcomeTab = () => tabs.find(a => a.kind === "home");
 function refreshWelcome() { const a = welcomeTab(); if (a?.view && !a.view.webContents.isDestroyed()) a.view.webContents.loadURL(welcomeUrl()); }
-function openWelcome() {
+function openWelcome(pinned = false) {   // pinned: the first launch puts it in the favorites (not kept across restarts: it is not a site)
   const have = welcomeTab(); if (have) { refreshWelcome(); activateTab(have.id); return have.id; }
   const part = "welcome", ses = session.fromPartition(part);   // no "persist:": nothing stays on disk
   ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|devtools):/.test(d.url) })); ses.setPermissionRequestHandler((_w, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false);
   const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: part, preload: path.join(__dirname, "welcome-preload.js") } });
   const wc = view.webContents; wc.on("will-navigate", e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: "deny" }));
-  const a = { id: nextId++, view, title: tr("Welcome"), url: "ownbrowse:welcome", favicon: "", faviconData: "", loading: false, lastUsed: Date.now(), sleeping: false, pinned: false, space, kind: "home" };
+  const a = { id: nextId++, view, title: tr("Welcome"), url: "ownbrowse:welcome", favicon: "", faviconData: "", loading: false, lastUsed: Date.now(), sleeping: false, pinned, space, kind: "home" };
   wc.on("focus", () => { if (splitView?.ids.includes(a.id) && active !== a.id) { active = a.id; a.lastUsed = Date.now(); state(); } });
   tabs.push(a); wc.loadURL(welcomeUrl()); activateTab(a.id); return a.id;
 }
@@ -486,7 +486,7 @@ function closeTab(id) {
     neighbor ? activateTab(neighbor.id) : newTab();
   } else state();
 }
-function pinTab(id) { const a = tabs.find(x => x.id === id); if (!a || !isAllowed(a.url) || a.url === "about:blank") return; a.pinned = !a.pinned; save(); state(); }
+function pinTab(id) { const a = tabs.find(x => x.id === id); if (!a || (a.kind !== "home" && (!isAllowed(a.url) || a.url === "about:blank"))) return; a.pinned = !a.pinned; save(); state(); }
 // Drag: `targetId` = the tab before which to drop (null = at the end of the group); `pin` true/false = dropped among the favorites / in the list.
 function moveTab(id, targetId, pin) {
   const a = tabs.find(x => x.id === id), target = targetId == null ? null : tabs.find(x => x.id === targetId);
@@ -710,7 +710,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
     const inSpace = tabs.filter(a => a.space === space);
     inSpace.length ? activateTab(inSpace[0].id) : newTab();
     const seen = path.join(app.getPath("userData"), "welcome-seen");   // the very first launch opens the welcome page once
-    if (!TEST_MODE && !fs.existsSync(seen)) { try { fs.mkdirSync(path.dirname(seen), { recursive: true }); fs.writeFileSync(seen, "1"); openWelcome(); } catch { /* it is only a welcome */ } }
+    if (!TEST_MODE && !fs.existsSync(seen)) { try { fs.mkdirSync(path.dirname(seen), { recursive: true }); fs.writeFileSync(seen, "1"); openWelcome(true); } catch { /* it is only a welcome */ } }
     watch();
     setInterval(sleepIdleTabs, 5000); setInterval(archiveIdleTabs, 60000);
     if (TEST_MODE) selftest();

@@ -1,4 +1,4 @@
-# Navegador architecture
+# Ownbrowse architecture
 
 > This document has two layers, always marked:
 > **[TODAY]** exists in the code and is covered by tests. **[PROPOSAL]** is a design we want to discuss with the community; none of it is implemented.
@@ -64,7 +64,7 @@ Each tab is a `WebContentsView`. Its page is drawn by the main process **on top 
 
 | What | Where | Who writes | Note |
 |---|---|---|---|
-| `settings.json`, `keys.json`, `style.css` | `~/.config/navegador` (`NAVEGADOR_HOME` changes it) | user or agent | apply live (<1 s); invalid = keeps the last good version and shows the error |
+| `settings.json`, `keys.json`, `style.css` | `~/.config/ownbrowse` (`OWNBROWSE_HOME` changes it) | user or agent | apply live (<1 s); invalid = keeps the last good version and shows the error |
 | `AGENTS.md`, `CLAUDE.md`, `schema/`, `reference/` | same folder | **the browser**, at every start | generated from the code, never out of date |
 | `my-plugins/` | same config folder | the person (or the agent, at their request) | plugins written and **not yet installed**; never executed |
 | `agent.json`, `seal-key`, `changes/` | the app's data folder (**outside** the folder the agent writes to) | the browser | the sealed approval of the agent's command, the seal key (0600) and the before/after snapshots of each request (keeps the last 20) |
@@ -115,7 +115,7 @@ The remembered decision is kept per origin in `permissions.json`, and "Revoke th
 
 - Every field and every action has a **single source** in `url.js` (`SETTINGS_FIELDS`, `ACTION_DESCRIPTIONS`). The validator, the guide and the JSON Schemas read from there. Tests fail if they diverge.
 - The guide (`AGENTS.md`) is regenerated at every start: actions, fields, CSS variables with default values, selectors, recipes, security rules and the emergency exit.
-- `navegador --check` validates without opening a window (code 0/1) and `error.txt` shows why an edit was refused.
+- `ownbrowse --check` validates without opening a window (code 0/1) and `error.txt` shows why an edit was refused.
 - The CSS **variables** are the stable interface. The **selectors may change** between versions, and the guide warns about it.
 
 Rule for contributing: when adding an action or field, register it in `url.js`, implement it in `main.js` and run `npm test` + `npm run selftest`.
@@ -138,7 +138,7 @@ Guarantees, each covered by a test:
 - **`my-instructions.md`:** preferences that always apply; the guide says to read it, and nothing overwrites it.
 - **Emergency with no loss:** `Control+Alt+Shift+Escape` moves the config and the clone to `*.reset-<time>`; nothing is deleted.
 
-**Cloneable interface.** Colors and layout cover most requests. To change the **structure**: `navegador --clone-interface` copies the interface into `interface/` with an
+**Cloneable interface.** Colors and layout cover most requests. To change the **structure**: `ownbrowse --clone-interface` copies the interface into `interface/` with an
 `interface.json` (`api` and `clonedFrom`). From then on the clone belongs to the person, reloads by itself when edited, and is **never updated**. The interface only talks to the program through `window.nav`
 (list generated in `reference/nav-api.md`) and stays sandboxed.
 
@@ -247,7 +247,7 @@ that is not `data:`, `blob:` or `devtools:`** (no network at all), denies any pa
    The `.git` is **never** copied and the **exact commit** is recorded.
 3. **Quarantine** in a temporary folder: refuses a symbolic link, a file that is not regular, more than 200 files or 5 MB. Nothing is executed. The quarantine goes away on deciding (or after 10 min).
 4. **Review by the person:** command bar > "Install plugin…" > paste > a panel with author, license, origin, commit, files, **each permission with its level** and, in an update, the **diff** (new, changed, removed files and
-   **new permissions** highlighted). `navegador --review-plugin <origin>` shows the same as text and **never installs** (an agent can use it to show the plugin it wrote).
+   **new permissions** highlighted). `ownbrowse --review-plugin <origin>` shows the same as text and **never installs** (an agent can use it to show the plugin it wrote).
 5. **Approval:** copies to `plugins/<id>` and writes into `plugins.lock.json` the content hash, the hash of **each file**, the commit and the approved permissions (written through a temporary file and rename).
 6. **Tampering:** the hash is checked at every start and at every change in `plugins/`. A file different from the approved one **turns the plugin off** (status "modified": no theme, no commands) until the person reviews the diff and approves again.
 7. **Updating** is never automatic: it downloads again from the recorded origin, shows the diff and **asks for approval**. Refusing changes nothing. The old version goes to `plugins/.removed/`.
@@ -291,10 +291,10 @@ absurd dates become "unknown"; the review screen shows only **title and domain**
 **Merging without losing anything:** what you already have **stays as it is and in the same order**; only an address that does not exist yet gets in. Importing twice does not duplicate (the test checks). The history keeps the **5000 most recent pages**, so imported pages older than that are cut, and the notice counts only what is left.
 
 **How the person asks:** "Import from another browser…" lists the profiles that exist (only the existence of folders, nothing is read), reading a source shows the review (bookmarks, history, sample, warnings) with boxes to choose what to import, and only "Import" writes.
-`navegador --import [chrome|firefox|edge|brave|<Arc file>]` **only shows what it would find, never imports**.
+`ownbrowse --import [chrome|firefox|edge|brave|<Arc file>]` **only shows what it would find, never imports**.
 
 **Honest limits:**
-- **It was never run against a real profile.** The Chrome and Firefox formats are the ones I know and were reproduced in fixtures; if the real version of either is different, reading fails with a notice and **corrupts nothing**. Whoever can, run `navegador --import chrome` (it only counts) and report.
+- **It was never run against a real profile.** The Chrome and Firefox formats are the ones I know and were reproduced in fixtures; if the real version of either is different, reading fails with a notice and **corrupts nothing**. Whoever can, run `ownbrowse --import chrome` (it only counts) and report.
 - The most instructive bug came from a realistic fixture: Chrome stores dates as `13351910400000000` (1.3 × 10¹⁶), **larger than the largest exact JavaScript integer**, and `node:sqlite` refuses to return it as a number. Without the fix (reading as `BigInt`), **every history import from a real Chrome would fail**.
 - **Arc:** the official page could not be read (403) and third-party tools disagree about the internal format, which is undocumented and changes between versions. That is why reading is tolerant and brings **all** links, including unpinned tabs. Arc stops working on 2026-12-22 (according to the sources consulted).
 - Bookmarks have no nested folders: the source folder becomes a text ("Bookmarks bar / Work"), used in search. Arc's pinned tabs and spaces are not recreated.
@@ -400,7 +400,7 @@ The installer only shrinks by switching engines (Tauri), which loses consistency
 |---|---|---|---|
 | 1 | Technical base | Electron · Chromium fork · Firefox fork · Tauri | Electron for now; reassess in phase 2 |
 | 2 | License | MIT/Apache · GPL | decide before accepting outside contributions |
-| 3 | Name | the current one is provisional | choose before any public release |
+| 3 | Name | **resolved: Ownbrowse** ("browse what is yours") | a web search found no product, company or mark with that name; it was NOT checked in a trademark registry (USPTO/INPI): do that before a public release. "Owlbrowse" was dropped: two products called "Owl Browser" already exist |
 | 4 | Plugin installation | the system's git · a download by the browser | **resolved in v0:** the system's git (or a local folder), with the locks of §6.5; without git, the error says so. Reassess a browser download if git is missing for non-technical people |
 | 5 | Plugin registry | none · a curated git list | a curated list, optional and off by default |
 | 6 | Code signing | launch unsigned · fund it | unsigned at first, warning about it |

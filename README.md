@@ -1,4 +1,4 @@
-# Navegador (prototype)
+# Ownbrowse (prototype)
 
 A browser on **Electron** (Chromium) for macOS, Windows and Linux, whose interface is made of files that an AI agent edits: style, layout and keys.
 
@@ -9,7 +9,7 @@ npm test           # URL logic and config validation
 npm run measure    # measures disk and memory (1 tab, 6 tabs, 6 with 5 sleeping) and checks that a sleeping tab wakes up; `-- --limit-mb 600` blocks regressions in CI
 npm run package    # app without an installer, in dist/ (only the pt-BR and en-US languages)
 npm run installer  # builds the installer for the system you are on (dmg on Mac; exe on Windows; AppImage/deb on Linux)
-npm run clone-interface # copies the interface to ~/.config/navegador/interface (yours, never updated)
+npm run clone-interface # copies the interface to ~/.config/ownbrowse/interface (yours, never updated)
 npm run review-plugin -- <folder or git https> # shows the review of a plugin, without installing
 npm run import -- [chrome|firefox|edge|brave|file] # shows what it would import, importing nothing
 npm run selftest   # opens, navigates, swaps style/layout, breaks the config on purpose, takes a screenshot and checks
@@ -40,13 +40,13 @@ No Mac-specific code. **It has not run on Windows yet**: it was developed and te
 `electron-builder` (`npx electron-builder --win`).
 
 ## Configuration and the agent
-The user's configuration lives in `~/.config/navegador` (`settings.json`, `keys.json`, `style.css`), seeded from `defaults/`. At every start the browser writes there
+The user's configuration lives in `~/.config/ownbrowse` (`settings.json`, `keys.json`, `style.css`), seeded from `defaults/`. At every start the browser writes there
 the **agent guide** (`AGENTS.md`, `CLAUDE.md`, `schema/`, `reference/`), generated from what the code accepts, so it is never out of date. `npm run check` checks the
 config without opening a window; `Control+Alt+Shift+Escape` restores the default.
 
 ## Everything is yours, and no update undoes it
-The browser is made for the person (or their AI) to change whatever they want: `style.css`, `settings.json` and `keys.json` in `~/.config/navegador`, and, to change the **structure**,
-`navegador --clone-interface` (`npm run clone-interface`), which copies the interface into `interface/`. What you create or clone is **never deleted, overwritten or updated**: new
+The browser is made for the person (or their AI) to change whatever they want: `style.css`, `settings.json` and `keys.json` in `~/.config/ownbrowse`, and, to change the **structure**,
+`ownbrowse --clone-interface` (`npm run clone-interface`), which copies the interface into `interface/`. What you create or clone is **never deleted, overwritten or updated**: new
 settings fields take the default without touching your file, new shortcuts are only listed, and if a version changes the interface API the browser uses the default one, warns, and **keeps your clone intact**.
 Preferences for the AI go in `my-instructions.md`. Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 5.1.
 
@@ -58,11 +58,11 @@ The first time you **approve the exact command**. Before each request the browse
 ## Plugins (v0: themes and commands)
 A plugin is a folder (or an `https` git repository) with a `plugin.json`. Install it from the command bar: **"Install plugin…"**, paste the address or the path, and read the review (permissions with level, exact commit, files).
 **Nothing is installed without your "Install"** (the agent never installs). With the approval lock on in the gear, updating shows what changed and asks for approval again, and **editing a plugin after it was approved turns it off** until you review; in the default (automatic) mode this takes effect directly. Removing moves it to `plugins/.removed/`.
-A command's code runs isolated: **no network, no files, no Node**. `navegador --review-plugin <origin>` shows the review without installing. Templates in `examples/plugins/`. Limits and risks in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 6: in particular, **a theme (`interface.style`) can disguise interface notices**, which is why the permission is "high".
+A command's code runs isolated: **no network, no files, no Node**. `ownbrowse --review-plugin <origin>` shows the review without installing. Templates in `examples/plugins/`. Limits and risks in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 6: in particular, **a theme (`interface.style`) can disguise interface notices**, which is why the permission is "high".
 
 ## Importing from another browser
 Command bar → **"Import from another browser…"**: Chrome, Edge, Brave, Firefox and (tolerant) Arc. The browser reads **a copy** (the original is never opened or changed), shows how many bookmarks and history pages it found, and **only imports what you check**.
-What you already have is **never deleted or reordered**, and importing twice does not duplicate. Passwords are not imported. `navegador --import [chrome|firefox|edge|brave|<Arc file>]` only shows what it would find. **It has not been tested on a real profile yet** (only on synthetic ones): if you run it, tell us what happened. Details and limits in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 7.
+What you already have is **never deleted or reordered**, and importing twice does not duplicate. Passwords are not imported. `ownbrowse --import [chrome|firefox|edge|brave|<Arc file>]` only shows what it would find. **It has not been tested on a real profile yet** (only on synthetic ones): if you run it, tell us what happened. Details and limits in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 7.
 
 ## Terminal
 Command bar → **"New terminal…"**: a real terminal in a tab (the system shell, Claude Code if installed, and those the agent proposes in `terminals.json`). Sites and plugins do not open terminals. Tested only on macOS for now (Windows and Linux depend on CI). Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 8.

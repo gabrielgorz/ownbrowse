@@ -18,7 +18,7 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
   // ------------------------------------------------------------ find the agent
   function isExecutable(filePath) { try { const st = fs.statSync(filePath); return st.isFile() && (process.platform === "win32" || (st.mode & 0o111) !== 0); } catch { return false; } }
   function findClaude() {
-    if (TEST_MODE) return process.env.NAVEGADOR_FAKE_AGENT ? { agent: "fake", pathStr: process.env.NAVEGADOR_FAKE_AGENT } : null;   // in test only the fake agent
+    if (TEST_MODE) return process.env.OWNBROWSE_FAKE_AGENT ? { agent: "fake", pathStr: process.env.OWNBROWSE_FAKE_AGENT } : null;   // in test only the fake agent
     const names = process.platform === "win32" ? ["claude.exe"] : ["claude"];   // .cmd/.bat would need a shell: refused on purpose
     for (const dir of (process.env.PATH || "").split(path.delimiter)) for (const n of names) { const c = path.join(dir, n); if (dir && isExecutable(c)) return { agent: "claude", pathStr: c }; }
     if (process.platform !== "win32") {   // an app opened from Finder does not inherit the terminal's PATH (nvm, global npm): ask the login shell

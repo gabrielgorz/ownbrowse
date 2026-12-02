@@ -11,7 +11,7 @@ Rules:
 1. Declare **only** the permissions it needs. The person reads each one before installing.
 2. The code runs **with no network, no files and no Node**. Only `plugin.onCommand`, `plugin.message`, `plugin.tabs.active/open/navigate` exist.
 3. It cannot be installed without the person's review (with the approval lock on), and **changing a file after approval turns the plugin off** until they review again.
-4. To see what the person will see, without installing anything: `navegador --review-plugin <folder or git https>`.
+4. To see what the person will see, without installing anything: `ownbrowse --review-plugin <folder or git https>`.
 5. To share it: a public git repository. The person installs by pasting the `https` address in the command bar ("Install plugin…").
 
 The full guide (manifest format, permissions table, API) is in `AGENTS.md`, in the configuration folder.

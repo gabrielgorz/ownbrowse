@@ -1,5 +1,5 @@
 {
-  "name": "navegador",
+  "name": "ownbrowse",
   "version": "0.1.0",
   "description": "An Electron browser whose interface (layout, style, keys) is made of files that an AI agent edits",
   "main": "main.js",
@@ -24,8 +24,8 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "dev.navegador.app",
-    "productName": "Navegador",
+    "appId": "dev.ownbrowse.app",
+    "productName": "Ownbrowse",
     "electronLanguages": [
       "pt-BR",
       "en-US"
@@ -99,7 +99,7 @@
         "deb"
       ],
       "category": "Network",
-      "maintainer": "Navegador <contato@exemplo.invalid>",
+      "maintainer": "Ownbrowse <contato@exemplo.invalid>",
       "files": [
         "!**/node_modules/node-pty/prebuilds/{darwin,win32}-*/**"
       ]
@@ -110,7 +110,7 @@
     ]
   },
   "author": {
-    "name": "Navegador",
+    "name": "Ownbrowse",
     "email": "contato@exemplo.invalid"
   },
   "dependencies": {

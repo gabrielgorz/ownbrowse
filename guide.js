@@ -38,9 +38,9 @@ function generateGuide({ home, actions, fields, css, version, missingShortcuts =
   const fieldLines = Object.entries(fields).map(([k, c]) => `| \`${k}\` | ${c.kind}${c.values ? ` (${c.values.map(v => `\`${v}\``).join(" or ")})` : ""}${c.min !== undefined ? ` ${c.min}–${c.max}` : ""} | \`${JSON.stringify(c.defaultValue)}\` | ${c.desc} |`).join("\n");
   const actionLines = Object.entries(actions).map(([k, d]) => `| \`${k}\` | ${d} |`).join("\n");
   const varLines = variables.map(v => `| \`${v.name}\` | \`${v.defaultValue}\` |`).join("\n");
-  return `# Navegador: agent guide
+  return `# Ownbrowse: agent guide
 
-<!-- Written by Navegador at every start (version ${version}). Edits here are overwritten. -->
+<!-- Written by Ownbrowse at every start (version ${version}). Edits here are overwritten. -->
 
 This folder is **the browser's whole interface, as files**: the browser redraws itself from them while it runs. When the person asks for something
 ("make it darker", "tabs on top", "a shortcut to pin", "another default search"), you do it by editing these files. Nothing in the default interface is special.
@@ -57,7 +57,7 @@ You cannot (and do not try): change the browser's code from here, loosen the iso
 
 - Edits take effect **in about 1 second**, with no restart. If a file is invalid, the browser **keeps the last good version** and shows the
   reason in a red strip (and in \`error.txt\`). **After editing, check that \`error.txt\` does not exist.**
-- To check without opening a window: \`navegador --check\` (in the repository: \`npm run check\`). It exits with code 0 if everything is right and lists the errors.
+- To check without opening a window: \`ownbrowse --check\` (in the repository: \`npm run check\`). It exits with code 0 if everything is right and lists the errors.
 - **Emergency exit:** \`${EMERGENCY_KEY}\` keeps these files as \`*.reset-<time>\` and goes back to the default. No configuration can remap it.
 - Make a backup (\`cp settings.json settings.json.bak\`) before a big change, and **change one thing at a time**.
 
@@ -105,7 +105,7 @@ The look (\`style.css\`) and the settings cover most requests. To change the **s
 **clone the interface and edit the clone**:
 
 \`\`\`
-navegador --clone-interface        # in the repository: npm run clone-interface
+ownbrowse --clone-interface        # in the repository: npm run clone-interface
 \`\`\`
 
 This copies the interface into \`interface/\` (with \`interface.json\`). **From then on it belongs to the person and is never updated.** The browser reloads it by itself when edited. Rules:
@@ -135,7 +135,7 @@ Installed now:
 ${installRequest}
 
 **To write a plugin at the person's request:** write it in \`my-plugins/<id>/\` (not in \`plugins/\`, which is only for installed ones) and copy a template from \`reference/examples/plugins/\` (\`theme-graphite\` is CSS only; \`web-shortcuts\` has commands; \`clock-panel\` has a panel), adjust it, and check what they will see with
-\`navegador --review-plugin <folder>\` (read-only: it installs nothing). Then ask them to install it from the command bar. Manifest schema: \`schema/plugin.schema.json\`.
+\`ownbrowse --review-plugin <folder>\` (read-only: it installs nothing). Then ask them to install it from the command bar. Manifest schema: \`schema/plugin.schema.json\`.
 
 | Permission | Level | What it gives |
 |---|---|---|
@@ -156,7 +156,7 @@ Plugin rules:
 The person can bring bookmarks and history from Chrome, Edge, Brave, Firefox or Arc through the command bar ("Import from another browser…"). You **do not import for them**: importing only happens when they click "Import" after seeing what was found.
 
 - **Ask before looking at another browser's profile.** History and bookmarks are personal data. Only run the command below if the person asks or agrees, and show them **only the counts**, never the list of addresses.
-- \`navegador --import\` lists the sources that exist (only the existence of folders; nothing is read). \`navegador --import chrome\` (or \`firefox\`, \`edge\`, \`brave\`, or the full path of an Arc file) **reads a copy and shows the counts, importing nothing**.
+- \`ownbrowse --import\` lists the sources that exist (only the existence of folders; nothing is read). \`ownbrowse --import chrome\` (or \`firefox\`, \`edge\`, \`brave\`, or the full path of an Arc file) **reads a copy and shows the counts, importing nothing**.
 - It imports bookmarks (the source folder becomes a text used in search) and the most recent history (up to 5000). **Passwords, extensions, cookies and open tabs are not imported.** What the person already has is never deleted.
 - **Arc:** the format is undocumented and was not verified; reading is tolerant and brings every link, as bookmarks. The official file is \`Arc Data Export.md\` (Arc > Settings > Advanced > Export data).
 - If reading fails ("close the other browser", "I did not understand the database"), tell them the error; do not try to open or copy the other browser's files on your own.

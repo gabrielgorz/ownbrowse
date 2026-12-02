@@ -28,11 +28,11 @@ const { VERSION: PERMISSIONS_VERSION, ASKS, ALLOWED, originOf, requestText, deci
 
 const TEST_MODE = process.argv.includes("--test"), MEASURE = process.argv.includes("--measure"), CHECK = process.argv.includes("--check"), CLONE_MODE = process.argv.includes("--clone-interface");
 // The USER's config folder (the agent edits here). Test and measurement use a temporary folder: they never touch yours.
-const CONFIG = process.env.NAVEGADOR_HOME || ((TEST_MODE || MEASURE) ? fs.mkdtempSync(path.join(os.tmpdir(), "navegador-cfg-")) : path.join(os.homedir(), ".config", "navegador"));
+const CONFIG = process.env.OWNBROWSE_HOME || ((TEST_MODE || MEASURE) ? fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-cfg-")) : path.join(os.homedir(), ".config", "ownbrowse"));
 // Test and measurement never touch your real state (spaces and pinned tabs).
-if (process.env.NAVEGADOR_DATA) app.setPath("userData", process.env.NAVEGADOR_DATA);
-else if (TEST_MODE || MEASURE) app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "navegador-")));
-if (TEST_MODE || MEASURE) app.setPath("downloads", fs.mkdtempSync(path.join(os.tmpdir(), "navegador-dl-")));
+if (process.env.OWNBROWSE_DATA) app.setPath("userData", process.env.OWNBROWSE_DATA);
+else if (TEST_MODE || MEASURE) app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-")));
+if (TEST_MODE || MEASURE) app.setPath("downloads", fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-dl-")));
 
 // Only in test/measurement: Chromium stops updating the layout of a window COVERED by another, and the selftest measures positions. With two instances (or the user using the machine) that made it fail.
 // In real use the behavior stays the normal one (a covered window saves work).
@@ -304,7 +304,7 @@ function buildMenu() {
   const items = Object.entries(cfg.keys || {}).map(([keyName, action]) => ({ label: action, ...(inTerminal ? {} : { accelerator: keyName }), click: HANDLERS[action] }));
   const edit = MAC ? [{ role: "appMenu" }] : [];
   const emergency = { label: tr("Restore default settings"), accelerator: EMERGENCY_KEY, click: restoreConfig };   // pinned: keys.json does not touch it
-  Menu.setApplicationMenu(Menu.buildFromTemplate([...edit, { label: "Navegador", submenu: [...items, { type: "separator" }, emergency] }, { role: "editMenu" }]));
+  Menu.setApplicationMenu(Menu.buildFromTemplate([...edit, { label: "Ownbrowse", submenu: [...items, { type: "separator" }, emergency] }, { role: "editMenu" }]));
 }
 
 // ---------------------------------------------------------------- tabs
@@ -558,13 +558,13 @@ function reviewText(r) {
     ...(r.warnings.length ? [tr("Warnings: ") + r.warnings.join("; ")] : []), tr("Nothing was installed. The person installs, from the command bar (\"Install plugin…\"), after reviewing.")].filter(Boolean).join("\n");
 }
 const importIndex = process.argv.indexOf("--import"), reviewIndex = process.argv.indexOf("--review-plugin");
-if (process.argv.includes("--probe-pty")) {   // `navegador --probe-pty`: proves the terminal works ON THIS system (runs in the packaged app and in CI)
+if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves the terminal works ON THIS system (runs in the packaged app and in CI)
   app.whenReady().then(async () => {
     const r = await require("./ptyboot.js").probe();
     console.log(`Terminal (node-pty) on ${process.platform}-${process.arch}, Electron ${process.versions.electron}:\n${r.lines.join("\n")}\n${r.ok ? "OK" : tr("FAILED")}`);
     app.exit(r.ok ? 0 : 1);
   });
-} else if (importIndex >= 0) {   // `navegador --import [chrome|firefox|edge|brave|<Arc file>]`: only SHOWS what it would find; never imports
+} else if (importIndex >= 0) {   // `ownbrowse --import [chrome|firefox|edge|brave|<Arc file>]`: only SHOWS what it would find; never imports
   app.whenReady().then(() => {
     try {
       const imp = createImporter({ TEST_MODE }), arg = process.argv[importIndex + 1], list = (!arg || arg.startsWith("--") || !path.isAbsolute(arg)) ? imp.sources() : [];   // with a file, it does not even list the sources
@@ -577,7 +577,7 @@ if (process.argv.includes("--probe-pty")) {   // `navegador --probe-pty`: proves
       app.exit(0);
     } catch (e) { console.log(tr("Failed: ") + e.message); app.exit(1); }
   });
-} else if (reviewIndex >= 0) {   // `navegador --review-plugin <folder or git https>`: only shows, never installs
+} else if (reviewIndex >= 0) {   // `ownbrowse --review-plugin <folder or git https>`: only shows, never installs
   app.whenReady().then(async () => {
     try {
       const pl = createPlugins({ CONFIG, TEST_MODE, resolveUrl: () => null, actions: {}, notify() {}, onChanged() {}, key: () => sealKey(false) });   // read only: never creates the key
@@ -586,12 +586,12 @@ if (process.argv.includes("--probe-pty")) {   // `navegador --probe-pty`: proves
       console.log(reviewText(r)); pl.discard(r.id); app.exit(0);
     } catch (e) { console.log(tr("Refused: ") + e.message); app.exit(1); }
   });
-} else if (CLONE_MODE) {   // `navegador --clone-interface`: no window
+} else if (CLONE_MODE) {   // `ownbrowse --clone-interface`: no window
   app.whenReady().then(() => {
     try { seed(); cloneInterface(); console.log(tr("Interface cloned into {0}. It is now yours and is never updated; edit freely (the browser reloads by itself).", INTERFACE_DIR())); app.exit(0); }
     catch (e) { console.log(e.message); app.exit(1); }
   });
-} else if (CHECK) {   // `navegador --check`: checks the config without opening a window (code 0 = ok)
+} else if (CHECK) {   // `ownbrowse --check`: checks the config without opening a window (code 0 = ok)
   app.whenReady().then(() => {
     if (!fs.existsSync(CONFIG)) { console.log(tr("There is no configuration in {0} yet: it is created with the default on first start.", CONFIG)); return app.exit(0); }   // checking never writes anything
     const errors = checkConfig(CONFIG);
@@ -615,7 +615,7 @@ if (process.argv.includes("--probe-pty")) {   // `navegador --probe-pty`: proves
   notes = createNotes({ DATA_DIR: app.getPath("userData") });
   archiveHost = createArchive({ DATA_DIR: app.getPath("userData"), openIt: u => newTab(u) });
   terminals = createTerminals({ CONFIG, automatic, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), createTab: (view, meta) => openTerminalTab(view, meta) });
-  win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
+  win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Ownbrowse", backgroundColor: "#14141a",
     // macOS: no title bar, with the three buttons over the sidebar. Windows/Linux: native bar (the custom one has not been tested there yet).
     ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } }
       : customTitleBar() ? { titleBarStyle: "hidden", titleBarOverlay: { color: "#14141a", symbolColor: "#f2f2f6", height: 36 } } : {}),   // Windows/Linux: only if the person turned it on (not tested there)
@@ -815,7 +815,7 @@ async function selftest() {
     ok(tr("every item in ACTION_DESCRIPTIONS has an implementation"), JSON.stringify(Object.keys(HANDLERS).sort()) === JSON.stringify([...ACTION_LIST].sort()));
     fs.writeFileSync(css, tr("/* my style */\n")); seed();
     ok(tr("seeding never overwrites what the user edited"), readCfg("style.css") === "/* my style */\n");
-    const runIt = () => require("node:child_process").spawnSync(process.execPath, [__dirname, "--check"], { env: { ...process.env, NAVEGADOR_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    const runIt = () => require("node:child_process").spawnSync(process.execPath, [__dirname, "--check"], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
     const right = runIt(); fs.writeFileSync(settingsPath, '{ "tab_layout": "arc", "search": "javascript:%s", "home": "https://a.com" }'); const wrong = runIt();
     ok(tr("--check: 0 with a right config, 1 and the cause with a wrong config"), right.status === 0 && wrong.status === 1 && /search/.test(wrong.stdout), `${right.status}/${wrong.status}`);
     fs.writeFileSync(settingsPath, "{ quebrado"); await until(() => fs.existsSync(path.join(CONFIG, "error.txt")));
@@ -891,8 +891,8 @@ async function selftest() {
 
     // ================= PLUGINS (phase 3): install with review, permission, isolation, tampering, update, removal
     const cp = require("node:child_process"), exe = path.join(__dirname, "examples", "plugins");
-    const quarantines = () => fs.readdirSync(os.tmpdir()).filter(n => n.startsWith("navegador-quarantine-")).length, q0 = quarantines();
-    const mkTmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "navegador-tplug-"));
+    const quarantines = () => fs.readdirSync(os.tmpdir()).filter(n => n.startsWith("ownbrowse-quarantine-")).length, q0 = quarantines();
+    const mkTmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-tplug-"));
     const copyFolder = (from, to) => { fs.mkdirSync(to, { recursive: true }); for (const e of fs.readdirSync(from, { withFileTypes: true })) e.isDirectory() ? copyFolder(path.join(from, e.name), path.join(to, e.name)) : fs.copyFileSync(path.join(from, e.name), path.join(to, e.name)); };
     const cssVar = name => js(`getComputedStyle(document.documentElement).getPropertyValue('${name}').trim()`);
     const rejects = async fn => { try { await fn(); return null; } catch (e) { return e.message; } };
@@ -1025,16 +1025,16 @@ async function selftest() {
     ok(tr("the guide lists the installed plugins and the rule about not editing the lock"), readCfg("AGENTS.md").includes("`web-shortcuts`") && readCfg("AGENTS.md").includes(tr("Never edit `plugins.lock.json`")) && JSON.parse(readCfg("schema/plugin.schema.json")).properties.permissions.items.enum.includes("tabs.read") && fs.existsSync(path.join(CONFIG, "reference", "examples", "plugins", "theme-graphite", "plugin.json")));
 
     // ---- review from the command line: read-only
-    const rev = cp.spawnSync(process.execPath, [__dirname, "--review-plugin", path.join(exe, "theme-graphite")], { env: { ...process.env, NAVEGADOR_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
-    const badReview = cp.spawnSync(process.execPath, [__dirname, "--review-plugin", "ssh://x/y"], { env: { ...process.env, NAVEGADOR_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    const rev = cp.spawnSync(process.execPath, [__dirname, "--review-plugin", path.join(exe, "theme-graphite")], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    const badReview = cp.spawnSync(process.execPath, [__dirname, "--review-plugin", "ssh://x/y"], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
     ok(tr("--review-plugin: shows permissions and level, does not install, and refuses an unsafe origin with code 1"), rev.status === 0 && /Graphite Theme/.test(rev.stdout) && /\[HIGH\]/.test(rev.stdout) && /Nothing was installed/.test(rev.stdout) && !plugins.lock.plugins["theme-graphite"] && badReview.status === 1, `${rev.status}/${badReview.status}`);
 
     // ================= IMPORT FROM OTHER BROWSERS (phase 4): SYNTHETIC profiles that imitate the real format. It never reads your real profile.
     const { DatabaseSync } = require("node:sqlite"), crypto = require("node:crypto");
-    const importQuarantines = () => fs.readdirSync(os.tmpdir()).filter(n => n.startsWith("navegador-import-")).length, qi0 = importQuarantines();
+    const importQuarantines = () => fs.readdirSync(os.tmpdir()).filter(n => n.startsWith("ownbrowse-import-")).length, qi0 = importQuarantines();
     const snapshot = dir => { const l = []; const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else l.push(`${path.relative(dir, p)}:${crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")}:${fs.statSync(p).mtimeMs}`); } }; walk(dir); return l.sort().join("|"); };
     const day = n => (Date.UTC(2024, 0, n) + 11644473600000) * 1000;   // microseconds since 1601 (Chrome format)
-    const importRoot = fs.mkdtempSync(path.join(os.tmpdir(), "navegador-timp-"));
+    const importRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-timp-"));
 
     // ---- fake Chrome: Bookmarks (JSON) + History (SQLite, with a row that only exists in the -wal)
     const chromeDir = path.join(importRoot, "Chrome", "Default"); fs.mkdirSync(chromeDir, { recursive: true });
@@ -1066,7 +1066,7 @@ async function selftest() {
     const badDir = path.join(importRoot, "Brave", "Default"); fs.mkdirSync(badDir, { recursive: true }); fs.writeFileSync(path.join(badDir, "History"), tr("this is not an sqlite database ").repeat(100));
     const mixedDir = path.join(importRoot, "Edge", "Default"); fs.mkdirSync(mixedDir, { recursive: true }); fs.copyFileSync(path.join(chromeDir, tr("Bookmarks")), path.join(mixedDir, tr("Bookmarks"))); fs.writeFileSync(path.join(mixedDir, "History"), tr("junk ").repeat(500));
     ok(tr("import (hermetic): in test mode there is NO discovery of real profiles (only the injected fake ones)"), importer.sources().length === 0);
-    process.env.NAVEGADOR_PROFILES = JSON.stringify([{ name: "Chrome (Default)", kind: "chromium", dir: chromeDir }, { name: "Firefox (default-release)", kind: "firefox", dir: ffDir }, { name: "Brave (Default)", kind: "chromium", dir: badDir }, { name: "Edge (Default)", kind: "chromium", dir: mixedDir }]);
+    process.env.OWNBROWSE_PROFILES = JSON.stringify([{ name: "Chrome (Default)", kind: "chromium", dir: chromeDir }, { name: "Firefox (default-release)", kind: "firefox", dir: ffDir }, { name: "Brave (Default)", kind: "chromium", dir: badDir }, { name: "Edge (Default)", kind: "chromium", dir: mixedDir }]);
     const idOf = async name => (await js("nav.importDiscover()")).find(f => f.name.startsWith(name))?.id;
     ok(tr("import: lists ONLY the fake profiles, without reading anything"), (await js("nav.importDiscover()")).map(f => f.name).join("|") === "Chrome (Default)|Firefox (default-release)|Brave (Default)|Edge (Default)" && !fs.readdirSync(importRoot).some(n => n.endsWith("-wal")));
 
@@ -1114,16 +1114,16 @@ async function selftest() {
     const mFile = await rejects(async () => importer.readIt({ file: "/etc/hosts" })), mRelBad = await rejects(async () => importer.readIt({ file: "relative.md" })), mIdBad = await rejects(async () => importer.readIt({ id: "f999" }));
     ok(tr("import: refuses a file of another type, a relative path and a source that was not discovered"), /\.md|\.json/.test(mFile || "") && /\.md|\.json/.test(mRelBad || "") && /unknown/.test(mIdBad || ""));
     const bookmarksBeforeCli = fs.readFileSync(BOOKMARKS_FILE(), "utf8"), historyBeforeCli = fs.readFileSync(HISTORY_FILE(), "utf8");
-    const cli = cp.spawnSync(process.execPath, [__dirname, "--import", mdFile], { env: { ...process.env, NAVEGADOR_HOME: CONFIG, NAVEGADOR_DATA: app.getPath("userData") }, encoding: "utf8", timeout: 30000 });
-    const badCli = cp.spawnSync(process.execPath, [__dirname, "--import", "/does/not/exist.md"], { env: { ...process.env, NAVEGADOR_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    const cli = cp.spawnSync(process.execPath, [__dirname, "--import", mdFile], { env: { ...process.env, OWNBROWSE_HOME: CONFIG, OWNBROWSE_DATA: app.getPath("userData") }, encoding: "utf8", timeout: 30000 });
+    const badCli = cp.spawnSync(process.execPath, [__dirname, "--import", "/does/not/exist.md"], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
     ok(tr("--import: shows what it would find, imports NOTHING (bookmarks and history untouched) and exits with 1 if it fails"), cli.status === 0 && /Bookmarks: 3/.test(cli.stdout) && /NOTHING was imported/.test(cli.stdout) && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === bookmarksBeforeCli && fs.readFileSync(HISTORY_FILE(), "utf8") === historyBeforeCli && badCli.status === 1, `${cli.status}/${badCli.status}`);
-    delete process.env.NAVEGADOR_PROFILES; fs.rmSync(importRoot, { recursive: true, force: true });
+    delete process.env.OWNBROWSE_PROFILES; fs.rmSync(importRoot, { recursive: true, force: true });
 
     // ================= ASK THE AGENT via the "+" (FAKE agent: a script that edits files; the real Claude Code never runs in test)
     const appPayload = app.getPath("userData"), changeDir = path.join(appPayload, "changes"), approvalFile = path.join(appPayload, "agent.json");
-    const fakeScript = path.join(os.tmpdir(), tr("navegador-fake-agent-{0}.js", process.pid));
+    const fakeScript = path.join(os.tmpdir(), tr("ownbrowse-fake-agent-{0}.js", process.pid));
     fs.writeFileSync(fakeScript, tr("const fs = require(\"fs\"); let t = \"\"; process.stdin.on(\"data\", d => t += d); process.stdin.on(\"end\", () => {\n      fs.writeFileSync(\"echo-prompt.txt\", t);\n      if (t.includes(\"DARK\")) fs.appendFileSync(\"style.css\", \"\\n:root { --agent-marker: yes; }\\n\");\n      if (t.includes(\"PLUGIN\")) { fs.mkdirSync(\"my-plugins/agent-theme\", { recursive: true });\n        fs.writeFileSync(\"my-plugins/agent-theme/plugin.json\", JSON.stringify({ api: 0, id: \"agent-theme\", name: \"Agent Theme\", version: \"1.0.0\", license: \"MIT\", author: \"agent\", permissions: [\"interface.style\"], style: \"style.css\" }));\n        fs.writeFileSync(\"my-plugins/agent-theme/style.css\", \":root { --agent-color: #fff; }\"); }\n      if (t.includes(\"FORGE\")) { fs.writeFileSync(\"plugins.lock.json\", \"{}\"); fs.writeFileSync(\"AGENTS.md\", \"tampered\"); }\n      if (t.includes(\"FAIL\")) { console.error(\"boom: could not do that\"); process.exit(3); }\n      if (t.includes(\"SLEEP\")) { setTimeout(() => {}, 60000); return; }\n      console.log(\"Done: applied the request.\");\n    });"));
-    process.env.NAVEGADOR_FAKE_AGENT = fakeScript;
+    process.env.OWNBROWSE_FAKE_AGENT = fakeScript;
     const stateCss = () => fs.readFileSync(css, "utf8"), cssBeforeAgent = stateCss();
     const st0 = await js("nav.agentState()");
     ok(tr("agent: no approval yet, and the test agent is available (the real Claude Code is never looked for in test)"), st0.approved === false && st0.available === true && !fs.existsSync(changeDir));
@@ -1190,7 +1190,7 @@ async function selftest() {
     ok(tr("agent (screen): a request that fails without changing anything shows the REASON on the result screen (and no 'undefined')"), await until(async () => (await js("document.querySelector('#review-title').textContent")).includes(tr("could not")), 10000) && (await js("document.querySelector('#review-body').textContent")).includes("boom") && !(await js("document.querySelector('#review').textContent")).includes("undefined") && !(await noticeText()).includes("undefined"));
     await js("document.querySelector('#review-yes').click()");
     ok(tr("agent (screen): closing the failure result leaves nothing behind"), await until(async () => await js("document.querySelector('#review').hidden"), 5000) && !(await noticeText()).includes("undefined"));
-    fs.rmSync(fakeScript, { force: true }); fs.rmSync(path.join(CONFIG, "echo-prompt.txt"), { force: true }); delete process.env.NAVEGADOR_FAKE_AGENT;
+    fs.rmSync(fakeScript, { force: true }); fs.rmSync(path.join(CONFIG, "echo-prompt.txt"), { force: true }); delete process.env.OWNBROWSE_FAKE_AGENT;
 
     // ================= PLUGIN PANELS (phase 6): the plugin's own .html page, in an isolated tab, with no network and no browser bridge
     const panelSourcePn = mkTmp(); copyFolder(path.join(exe, "clock-panel"), panelSourcePn);

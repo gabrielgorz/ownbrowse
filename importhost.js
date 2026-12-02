@@ -31,7 +31,7 @@ module.exports = function createImporter({ TEST_MODE }) {
     const list = [];
     // IN TEST we NEVER look at the real places: the test only sees the fake profiles it injects itself. (A test once read the real Chrome
     // because of a similar name; this guarantees it does not happen again.)
-    if (TEST_MODE) { try { for (const f of JSON.parse(process.env.NAVEGADOR_PROFILES || "[]")) list.push({ name: String(f.name), kind: f.kind, dir: f.dir, file: f.file }); } catch { /* no test profiles */ } }
+    if (TEST_MODE) { try { for (const f of JSON.parse(process.env.OWNBROWSE_PROFILES || "[]")) list.push({ name: String(f.name), kind: f.kind, dir: f.dir, file: f.file }); } catch { /* no test profiles */ } }
     else discoverReal(list);
     knownSources = new Map(list.map((f, i) => [`f${i}`, f]));
     return [...knownSources].map(([id, f]) => ({ id, name: f.name, kind: f.kind }));
@@ -51,7 +51,7 @@ module.exports = function createImporter({ TEST_MODE }) {
   // (opening the original can create -wal/-shm next to it, and would lock the source browser).
   function query(originalFile, queries) {
     const st = fs.statSync(originalFile); if (st.size > MAX_DB) throw new Error(tr("the database is too big (more than 1 GB)"));
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "navegador-import-"));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-import-"));
     try {
       const copy = path.join(tmp, "copy.db");
       try { fs.copyFileSync(originalFile, copy); if (exists(originalFile + "-wal")) fs.copyFileSync(originalFile + "-wal", copy + "-wal"); }

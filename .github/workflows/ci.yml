@@ -39,4 +39,4 @@ jobs:
       - name: Default config is valid (checks the defaults/ files against the validator)
         run: npm run check
         env:
-          NAVEGADOR_HOME: ${{ github.workspace }}/defaults
+          OWNBROWSE_HOME: ${{ github.workspace }}/defaults

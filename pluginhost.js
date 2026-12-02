@@ -109,7 +109,7 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
   async function prepare(input, { updateId = null } = {}) {
     const origin = P.validOrigin(input, { allowFile: TEST_MODE });
     if (!origin) throw new Error(tr("invalid origin: use a folder on your computer (full path) or an https address of a git repository"));
-    const staging = fs.mkdtempSync(path.join(os.tmpdir(), "navegador-quarantine-"));
+    const staging = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-quarantine-"));
     const clean = () => fs.rmSync(staging, { recursive: true, force: true });
     try {
       let source = origin.pathStr, commit = null;

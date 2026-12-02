@@ -30,7 +30,7 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
     }
     return null;
   }
-  const systemShell = () => TEST_MODE ? (process.env.NAVEGADOR_TEST_SHELL || "/bin/sh") : TM.systemShell({ platform: process.platform, env: process.env, exists: isExecutable });
+  const systemShell = () => TEST_MODE ? (process.env.OWNBROWSE_TEST_SHELL || "/bin/sh") : TM.systemShell({ platform: process.platform, env: process.env, exists: isExecutable });
 
   // ------------------------------------------------------------ proposals (terminals.json) and approved ones (sealed, outside the config folder)
   function proposals() {
@@ -84,8 +84,8 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
     const pty = PTY.load(), home = os.homedir();
     let cwd = TM.expandCwd(profile.cwd, home); try { if (!fs.statSync(cwd).isDirectory()) cwd = home; } catch { cwd = home; }
     const ini = TM.howToStart({ platform: process.platform, shell: systemShell(), program: profile.command, args: profile.args, isShell: profile.isShell });
-    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ELECTRON_|NAVEGADOR_)/.test(k)));   // nothing from the app's environment leaks to the program
-    const proc = pty.spawn(ini.file, ini.args, { name: "xterm-256color", cols: 100, rows: 30, cwd, env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "Navegador" } });
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ELECTRON_|OWNBROWSE_)/.test(k)));   // nothing from the app's environment leaks to the program
+    const proc = pty.spawn(ini.file, ini.args, { name: "xterm-256color", cols: 100, rows: 30, cwd, env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "Ownbrowse" } });
     // The terminal page: isolated, no network, with its own preload. It is not a site page and never navigates.
     const part = `terminal-${nextTerm++}`, ses = session.fromPartition(part);
     ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|devtools):/.test(d.url) })); ses.setPermissionRequestHandler((_w, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false);

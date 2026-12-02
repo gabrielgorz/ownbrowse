@@ -48,7 +48,7 @@ const fs = require("node:fs"), path = require("node:path");
 const css = fs.readFileSync(path.join(__dirname, "../shell/base.css"), "utf8");
 
 test("guide: cites every action, every field and every CSS variable (nothing is left out)", () => {
-  const g = generateGuide({ home: "/x/navegador", actions: ACTION_DESCRIPTIONS, fields: SETTINGS_FIELDS, css, version: "t" });
+  const g = generateGuide({ home: "/x/ownbrowse", actions: ACTION_DESCRIPTIONS, fields: SETTINGS_FIELDS, css, version: "t" });
   for (const a of ACTIONS) assert.ok(g.includes(`\`${a}\``), "action " + a);
   for (const c of Object.keys(SETTINGS_FIELDS)) assert.ok(g.includes(`\`${c}\``), "field " + c);
   const { variables, selectors } = readCss(css);

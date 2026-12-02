@@ -552,3 +552,11 @@ test("settings: favorites_view accepts icons and list, refuses anything else", (
   assert.equal(validateSettings({ ...base, favorites_view: "list" }), null); assert.equal(validateSettings({ ...base, favorites_view: "icons" }), null);
   assert.match(validateSettings({ ...base, favorites_view: "grid" }), /favorites_view/);
 });
+
+test("welcome: the settings it offers are exactly the values the validator accepts, the current one is pressed, and only whitelisted keys are in the page", () => {
+  const U = require("../url.js"), W = require("../welcome.js");
+  for (const [key, values] of Object.entries(W.SETTINGS)) assert.deepEqual(values, U.SETTINGS_FIELDS[key].values, key);
+  const html = W.welcomeHtml({ tr: s => s, keys: {}, mac: true, version: "1", configDir: "/c", dataDir: "/d", settings: { theme: "light", favorites_view: "list" } });
+  assert.ok(/data-setting="theme" data-value="light" aria-pressed="true"/.test(html) && /data-setting="theme" data-value="dark" aria-pressed="false"/.test(html) && /data-setting="favorites_view" data-value="list" aria-pressed="true"/.test(html));
+  const keys = [...html.matchAll(/data-setting="([^"]+)"/g)].map(m => m[1]); assert.ok(keys.length && keys.every(k => Object.hasOwn(W.SETTINGS, k)));
+});

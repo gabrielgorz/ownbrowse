@@ -446,7 +446,7 @@ function openPanelTab(view, { title, plugin, panel }) {
   tabs.push(a); activateTab(a.id); return a.id;
 }
 // The welcome page ("how to use"): a built-in tab, isolated like a panel (no network, no file access). Its buttons can only ask for the actions in WELCOME.ACTIONS.
-const welcomeUrl = () => "data:text/html;charset=utf-8," + encodeURIComponent(WELCOME.welcomeHtml({ tr, keys: cfg.keys, mac: MAC, version: app.getVersion(), configDir: CONFIG, dataDir: app.getPath("userData"), logo: readLogo(), language: i18n.language }));
+const welcomeUrl = () => "data:text/html;charset=utf-8," + encodeURIComponent(WELCOME.welcomeHtml({ tr, keys: cfg.keys, mac: MAC, version: app.getVersion(), configDir: CONFIG, dataDir: app.getPath("userData"), logo: readLogo(), language: i18n.language, settings: cfg.settings }));
 const welcomeTab = () => tabs.find(a => a.kind === "home");
 function refreshWelcome() { const a = welcomeTab(); if (a?.view && !a.view.webContents.isDestroyed()) a.view.webContents.loadURL(welcomeUrl()); }
 function openWelcome(pinned = false, activate = true) {   // pinned: the first launch puts it in the favorites (not kept across restarts: it is not a site)
@@ -539,16 +539,17 @@ ipcMain.on("ui-set", (_e, patch) => {
   try { const tmp = UI_FILE() + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(u)); fs.renameSync(tmp, UI_FILE()); } catch { /* losing a width is harmless */ }
 });
 // The gear edits a few plain preferences of settings.json (whitelisted, validated, other keys untouched). The security choice is NOT here: it lives sealed outside the folder.
-const GEAR_SETTINGS = { favorites_view: ["icons", "list"] };
-ipcMain.handle("setting-set", (_e, key, value) => {
-  if (!Object.hasOwn(GEAR_SETTINGS, key) || !GEAR_SETTINGS[key].includes(value)) return { ok: false, error: tr("that setting cannot be changed here") };
+function writeSetting(key, value) {
+  if (!Object.hasOwn(WELCOME.SETTINGS, key) || !WELCOME.SETTINGS[key].includes(value)) return { ok: false, error: tr("that setting cannot be changed here") };
   const file = path.join(CONFIG, "settings.json");
   try {
     const current = JSON.parse(fs.readFileSync(file, "utf8")); if (!current || typeof current !== "object" || Array.isArray(current)) throw new Error("not an object");
     const next = { ...current, [key]: value }, why = validateSettings(next); if (why) return { ok: false, error: why };
     const tmp = file + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n"); fs.renameSync(tmp, file); return { ok: true };
   } catch { return { ok: false, error: tr("settings.json could not be read: fix it first (it is not changed)") }; }
-});
+}
+ipcMain.handle("setting-set", (_e, key, value) => writeSetting(key, value));
+ipcMain.handle("welcome-setting", (e, key, value) => { const t = welcomeTab(); if (!t || t.view?.webContents.id !== e.sender.id) return { ok: false, error: "" }; return writeSetting(key, value); });   // only the welcome tab itself
 ipcMain.handle("ready", () => { loadConfig(); state(); return { ui: readUi(), settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; position(); });
 ipcMain.on("new-tab", (_e, input) => newTab(typeof input === "string" ? input : undefined));

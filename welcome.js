@@ -1,6 +1,8 @@
 // The welcome page ("how to use Ownbrowse"): pure function that builds one self-contained HTML string (no network, no external files).
 // It is shown in an isolated tab; its buttons can only ask for a fixed list of actions (ACTIONS), never anything else.
 const ACTIONS = ["palette-new-tab", "ask-agent", "notes", "new-terminal", "boosts", "manage-plugins", "import-data", "settings", "archived-tabs"];
+// The preferences the welcome page (and the gear) may change, and their allowed values: one list for the page, the gear and the main process.
+const SETTINGS = { theme: ["dark", "light", "system"], language: ["auto", "en", "pt-BR"], favorites_view: ["icons", "list"], tab_layout: ["arc", "top"] };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // "CommandOrControl+Shift+D" -> "⌘⇧D" on macOS, "Ctrl+Shift+D" elsewhere.
 function showKey(accel, mac) {
@@ -12,11 +14,19 @@ function showKey(accel, mac) {
 // keys: { accelerator: action } (the person's keys.json). Returns the first accelerator of an action, or "".
 const keyOf = (keys, action) => Object.entries(keys || {}).find(([, a]) => a === action)?.[0] || "";
 
-function welcomeHtml({ tr, keys, mac, version, configDir, dataDir, logo = "", language = "en" }) {
+function welcomeHtml({ tr, keys, mac, version, configDir, dataDir, logo = "", language = "en", settings = {} }) {
   const k = a => showKey(keyOf(keys, a), mac);
   const kbd = a => (k(a) ? `<kbd>${esc(k(a))}</kbd>` : "");
   const btn = (action, label) => `<button type="button" data-action="${esc(action)}">${esc(label)}</button>`;
   const row = (action, label) => `<li><span>${esc(label)}</span>${kbd(action)}</li>`;
+  const now = { theme: "dark", language: "auto", favorites_view: "icons", tab_layout: "arc", ...settings };
+  const group = (key, title, options) => `<div class="opts"><b>${esc(title)}</b><div class="optrow">${options.map(([value, label]) => `<button type="button" class="opt" data-setting="${esc(key)}" data-value="${esc(value)}" aria-pressed="${now[key] === value}">${esc(label)}</button>`).join("")}</div></div>`;
+  const settingsBody = `<p>${esc(tr("Pick how the browser looks and behaves. It applies right away, and you can change it any time."))}</p>
+${group("theme", tr("Theme"), [["dark", tr("Dark")], ["light", tr("Light")], ["system", tr("Like the computer")]])}
+${group("language", tr("Language"), [["auto", tr("Automatic")], ["en", "English"], ["pt-BR", "Português (Brasil)"]])}
+${group("favorites_view", tr("Favorites in the sidebar"), [["icons", tr("Icons")], ["list", tr("List")]])}
+${group("tab_layout", tr("Where the tabs are"), [["arc", tr("Sidebar")], ["top", tr("Top bar")]])}
+<p class="saved" id="saved" aria-live="polite"></p>`;
   let chapter = 0;   // each card is a "chapter" of the scrolling story: a big sticky title on the left, the content revealing on the right
   const card = (title, body, extra = "") => { chapter++; return `<section class="chapter" id="c${chapter}" data-title="${esc(title)}"><div class="side"><span class="num">0${chapter}</span><h2>${esc(title)}</h2>${extra}</div><div class="body rv">${body}</div></section>`; };
   return `<!doctype html>
@@ -59,6 +69,11 @@ code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--bg
 .mock-bar { display: flex; gap: 6px; padding: 10px 12px; } .mock-bar i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.55); }
 .mock-win { display: grid; grid-template-columns: 30% 1fr; gap: 10px; padding: 0 12px 12px; height: 120px; }
 .mock-side, .mock-page { display: grid; align-content: start; gap: 8px; } .mock b { display: block; height: 14px; border-radius: 7px; background: rgba(255,255,255,.28); } .mock-page { background: rgba(255,255,255,.16); border-radius: 10px; padding: 10px; } .mock-page b:first-child { width: 70%; }
+.opts { margin-bottom: 16px; } .opts b { display: block; margin-bottom: 8px; }
+.optrow { display: flex; flex-wrap: wrap; gap: 8px; }
+button.opt { background: transparent; color: var(--fg); border: 1px solid var(--line); margin: 0; font-weight: 500; }
+button.opt[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 650; }
+.saved { min-height: 1.4em; margin: 6px 0 0; font-size: 13px; }
 .closing { text-align: center; padding: 16vh 24px 12vh; color: var(--muted); font-size: 14px; display: grid; gap: 14px; justify-items: center; }
 .closing .big { font-size: clamp(28px, 5vw, 48px); letter-spacing: -.03em; color: var(--fg); font-weight: 650; }
 #dots { position: fixed; right: 18px; top: 50%; transform: translateY(-50%); display: grid; gap: 12px; z-index: 5; }
@@ -87,6 +102,7 @@ ${row("close-tab", tr("Close the tab"))}
 ${card(tr("Make it yours"), `<p>${esc(tr("Open the command bar, type what you want different and choose \"Ask the agent\". Your AI agent changes your files, shows what changed and lets you undo it."))}</p>
 ${btn("ask-agent", tr("Ask the agent"))}${btn("settings", tr("Settings"))}
 <ul style="margin-top:12px"><li><span><code>style.css</code> ${esc(tr("colors, spacing, animations"))}</span></li><li><span><code>settings.json</code> ${esc(tr("layout, search, language, theme"))}</span></li><li><span><code>keys.json</code> ${esc(tr("your shortcuts"))}</span></li><li><span><code>logo.svg</code> <code>icon.png</code> ${esc(tr("your own logo and app icon"))}</span></li></ul>`, `<div class="mock" aria-hidden="true"><div class="mock-bar"><i></i><i></i><i></i></div><div class="mock-win"><div class="mock-side"><b></b><b></b><b></b><b></b></div><div class="mock-page"><b></b><b></b><b></b></div></div></div>`)}
+${card(tr("Choose your settings"), settingsBody)}
 ${card(tr("More tools"), `<ul>
 <li><span>${esc(tr("Notes: private, only on this computer"))}</span>${btn("notes", tr("Notes"))}</li>
 <li><span>${esc(tr("A real terminal in a tab, with your AI CLI"))}</span>${btn("new-terminal", tr("Terminal"))}</li>
@@ -107,7 +123,15 @@ ${card(tr("Where your files are"), `<p>${esc(tr("Your configuration (edit freely
 </main>
 <script>
 document.documentElement.classList.add("js");
-document.addEventListener("click", function (e) { var b = e.target.closest("[data-action]"); if (b && window.welcome) window.welcome.run(b.getAttribute("data-action")); });
+document.addEventListener("click", function (e) {
+  var b = e.target.closest("[data-action]"); if (b && window.welcome) { window.welcome.run(b.getAttribute("data-action")); return; }
+  var o = e.target.closest("[data-setting]"); if (!o || !window.welcome) return;
+  window.welcome.set(o.getAttribute("data-setting"), o.getAttribute("data-value")).then(function (r) {
+    var s = document.getElementById("saved");
+    if (r && r.ok) { [].forEach.call(o.parentNode.children, function (x) { x.setAttribute("aria-pressed", String(x === o)); }); s.textContent = "✓"; setTimeout(function () { s.textContent = ""; }, 1500); }
+    else s.textContent = (r && r.error) || "×";
+  });
+});
 (function () {
   var root = document.documentElement, still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   document.querySelectorAll(".rv li").forEach(function (li, n) { li.style.setProperty("--i", n % 8); });
@@ -124,4 +148,4 @@ document.addEventListener("click", function (e) { var b = e.target.closest("[dat
 </script>
 </body></html>`;
 }
-module.exports = { ACTIONS, welcomeHtml, showKey, keyOf, esc };
+module.exports = { ACTIONS, SETTINGS, welcomeHtml, showKey, keyOf, esc };

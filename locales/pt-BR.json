@@ -840,5 +840,16 @@
  "Icons": "Ícones",
  "List": "Lista",
  "that setting cannot be changed here": "essa configuração não pode ser mudada aqui",
- "settings.json could not be read: fix it first (it is not changed)": "não deu para ler o settings.json: conserte-o primeiro (ele não foi alterado)"
+ "settings.json could not be read: fix it first (it is not changed)": "não deu para ler o settings.json: conserte-o primeiro (ele não foi alterado)",
+ "Choose your settings": "Escolha suas configurações",
+ "Pick how the browser looks and behaves. It applies right away, and you can change it any time.": "Escolha como o navegador parece e se comporta. Vale na hora, e você pode mudar quando quiser.",
+ "Theme": "Tema",
+ "Dark": "Escuro",
+ "Light": "Claro",
+ "Like the computer": "Como o computador",
+ "Language": "Idioma",
+ "Automatic": "Automático",
+ "Where the tabs are": "Onde ficam as abas",
+ "Sidebar": "Barra lateral",
+ "Top bar": "Barra no topo"
 }

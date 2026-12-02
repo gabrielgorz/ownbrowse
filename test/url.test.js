@@ -447,3 +447,24 @@ test("arquivo: acrescentar poe a mais nova na frente, sem repetir endereco e com
   assert.deepEqual(r.map(x => [x.url, x.titulo]), [["https://a.com/", "nova"], ["https://c.com/", "https://c.com/"], ["https://b.com/", "b"]]);
   assert.equal(AQ.adiciona(Array.from({ length: 500 }, (_, i) => ({ url: `https://s${i}.com/`, titulo: "t", em: i })), [{ url: "https://novo.com/", titulo: "n", em: 1 }]).length, 500);
 });
+
+const NT = require("../notas.js");
+test("notas: so nomes que o proprio navegador gera (nada de caminho, .. ou extensao diferente)", () => {
+  for (const n of ["20261202-101530.md", "20261202-101530-ideia-boa.md", "20261202-101530-a-2.md"]) assert.ok(NT.nomeValido(n), n);
+  for (const n of ["../x.md", "../../etc/passwd", "20261202-101530.md/../../x", "a/20261202-101530.md", "20261202-101530.txt", "20261202-101530.md\u0000", "x.md", "", ".removidas", "20261202-101530-A.md", "20261202-101530--a.md", "20261202-101530-a-.md", 5, null, "20261202-101530-" + "a".repeat(200) + ".md"]) assert.ok(!NT.nomeValido(n), String(n));
+});
+test("notas: nome a partir do texto (sem acento, sem simbolo, sem repetir)", () => {
+  const t = new Date(2026, 11, 2, 9, 5, 7).getTime();
+  assert.equal(NT.nomeDoArquivo("Ideia: açúcar & café!", t), "20261202-090507-ideia-acucar-cafe.md"); assert.equal(NT.nomeDoArquivo("???", t), "20261202-090507.md");
+  assert.equal(NT.nomeDoArquivo("x", t, n => n === "20261202-090507-x.md"), "20261202-090507-x-2.md"); assert.ok(NT.nomeValido(NT.nomeDoArquivo("../../etc/passwd; rm -rf ~", t)));
+  assert.ok(NT.nomeDoArquivo("a".repeat(500), t).length < 80 && NT.nomeValido(NT.nomeDoArquivo("a".repeat(500), t)));
+});
+test("notas: texto limpo e limitado; titulo; pagina so http(s)", () => {
+  assert.equal(NT.limpaTexto("a\u0007b\r\nc\u0000"), "ab\nc"); assert.equal(NT.limpaTexto(5), ""); assert.equal(NT.limpaTexto("x".repeat(NT.MAX_TEXTO + 50)).length, NT.MAX_TEXTO);
+  assert.equal(NT.tituloDe("\n\n## Meu titulo\ncorpo"), "Meu titulo"); assert.equal(NT.tituloDe(""), "(sem texto)"); assert.equal(NT.tituloDe("t".repeat(300)).length, 80);
+  assert.equal(NT.montaNota("   ", null), ""); assert.equal(NT.montaNota("oi", null), "oi");
+  assert.equal(NT.montaNota("oi", { url: "https://a.com/x", titulo: "A\nB" }), "oi\n\n---\nPágina: A B\nhttps://a.com/x");
+  for (const url of ["javascript:alert(1)", "file:///etc/passwd", "about:blank", 5, undefined]) assert.equal(NT.montaNota("oi", { url, titulo: "t" }), "oi", String(url));
+  const ns = [{ titulo: "Compras", texto: "leite e pao" }, { titulo: "Ideia", texto: "um navegador" }];
+  assert.deepEqual(NT.busca(ns, "PAO").map(n => n.titulo), ["Compras"]); assert.equal(NT.busca(ns, "").length, 2); assert.equal(NT.busca(ns, "zzz").length, 0);
+});

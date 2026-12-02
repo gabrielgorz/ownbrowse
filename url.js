@@ -35,6 +35,7 @@ const ACOES_DESC = {
   "instalar-plugin": "abre a barra de comandos para instalar um plugin (pasta local ou https de git); a instalação sempre passa pela sua revisão",
   "importar-dados": "abre a importação de favoritos e histórico de outro navegador (Chrome, Edge, Brave, Firefox, Arc); lê uma CÓPIA, mostra o que achou e só importa depois do seu OK",
   "pedir-ao-agente": "abre a barra de comandos para descrever uma mudança no navegador; o seu agente de IA a faz (com foto antes e botão de desfazer)",
+  "notas": "abre as notas: digite um texto e Enter para salvar uma nota (privada, só neste computador); a lista abaixo abre e remove as que já existem",
   "abas-arquivadas": "abre o arquivo: abas soltas que ficaram paradas (ajustes.arquivar_apos_horas) e saíram da barra lateral; escolha uma para reabrir",
   "boosts": "abre os Boosts: estilos (CSS) por site que o agente propõe em boosts.json; só valem depois de você revisar e aprovar",
   "novo-terminal": "abre a lista de terminais (o shell do sistema, o Claude Code e os propostos em terminais.json); um terminal só abre depois de você aprovar o comando exato",

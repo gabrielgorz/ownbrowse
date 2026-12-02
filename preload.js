@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld("nav", {
   agenteEstado: () => ipcRenderer.invoke("agente-estado"), agentePreparar: () => ipcRenderer.invoke("agente-preparar"), agenteAprovar: id => ipcRenderer.invoke("agente-aprovar", id),
   agentePedir: texto => ipcRenderer.invoke("agente-pedir", texto), agenteCancelar: () => ipcRenderer.invoke("agente-cancelar"), agenteDesfazer: id => ipcRenderer.invoke("agente-desfazer", id),
   boostsLista: () => ipcRenderer.invoke("boosts-lista"), boostsPreparar: nome => ipcRenderer.invoke("boosts-preparar", nome), boostsAprovar: id => ipcRenderer.invoke("boosts-aprovar", id), boostsRevogar: id => ipcRenderer.invoke("boosts-revogar", id),
+  notasLista: () => ipcRenderer.invoke("notas-lista"), notasCriar: (texto, pagina) => ipcRenderer.invoke("notas-criar", texto, pagina), notasRemover: nome => ipcRenderer.invoke("notas-remover", nome),
   arquivoLista: () => ipcRenderer.invoke("arquivo-lista"), arquivoReabrir: (url, em) => ipcRenderer.invoke("arquivo-reabrir", url, em), arquivoLimpar: () => ipcRenderer.invoke("arquivo-limpar"),
   terminalLista: () => ipcRenderer.invoke("terminal-lista"), terminalPreparar: chave => ipcRenderer.invoke("terminal-preparar", chave), terminalAprovar: id => ipcRenderer.invoke("terminal-aprovar", id),
   terminalAbrir: perfilId => ipcRenderer.invoke("terminal-abrir", perfilId), terminalRevogar: perfilId => ipcRenderer.invoke("terminal-revogar", perfilId),

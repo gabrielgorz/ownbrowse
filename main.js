@@ -12,6 +12,7 @@ const criaAgente = require("./agentehost.js");
 const criaTerminais = require("./terminalhost.js");
 const criaBoosts = require("./boostshost.js");
 const criaArquivo = require("./arquivohost.js");
+const criaNotas = require("./notashost.js");
 const AQ = require("./arquivo.js");
 const { novaChave, chaveOk } = require("./selos.js");
 const { mimeValido, paraDataUrl, chave, dataUrlOk, LIMITE: LIMITE_FAV } = require("./favicon.js");
@@ -45,7 +46,7 @@ function chaveDeSelo(criar = true) {
   if (!criar) return null;
   const nova = novaChave(); fs.mkdirSync(path.dirname(ARQ_CHAVE()), { recursive: true }); fs.writeFileSync(ARQ_CHAVE(), nova, { mode: 0o600 }); return nova;
 }
-let plugins = null, importador = null, agente = null, terminais = null, boosts = null, arquivo = null;   // criados quando a janela abre
+let plugins = null, importador = null, agente = null, terminais = null, boosts = null, arquivo = null, notas = null;   // criados quando a janela abre
 let espacos = [], espaco = null, paleta = false;   // paleta = barra de comandos aberta (a pagina some, porque a view nativa cobriria a interface)
 
 // ---------------------------------------------------------------- pasta de config: semeada com o padrao, e guia do agente reescrito a cada inicio
@@ -288,7 +289,7 @@ const HANDLERS = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
   "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
   "dividir-tela": () => abrePaleta("dividir"), "sair-divisao": () => saiDivisao(),
-  "marcar-pagina": () => alternaMarcador(), "novo-terminal": () => abrePaleta("terminais"), "boosts": () => abrePaleta("boosts"), "abas-arquivadas": () => abrePaleta("arquivo"), "pedir-ao-agente": () => abrePaleta("agente"), "importar-dados": () => abrePaleta("importar"), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
+  "marcar-pagina": () => alternaMarcador(), "novo-terminal": () => abrePaleta("terminais"), "boosts": () => abrePaleta("boosts"), "abas-arquivadas": () => abrePaleta("arquivo"), "notas": () => abrePaleta("notas"), "pedir-ao-agente": () => abrePaleta("agente"), "importar-dados": () => abrePaleta("importar"), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
   "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
   "recarregar": () => ativaWC()?.reload(), "voltar": () => ativaWC()?.navigationHistory.goBack(), "avancar": () => ativaWC()?.navigationHistory.goForward(),
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
@@ -598,6 +599,7 @@ if (process.argv.includes("--probar-pty")) {   // `navegador --probar-pty`: prov
   importador = criaImportador({ TESTE });
   agente = criaAgente({ CONFIG, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true) });
   boosts = criaBoosts({ CONFIG, DADOS: app.getPath("userData"), chave: () => chaveDeSelo(true), paginas: () => abas.filter(a => a.tipo !== "terminal" && a.view && !a.view.webContents.isDestroyed()).map(a => a.view.webContents) });
+  notas = criaNotas({ DADOS: app.getPath("userData") });
   arquivo = criaArquivo({ DADOS: app.getPath("userData"), abre: u => novaAba(u) });
   terminais = criaTerminais({ CONFIG, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true), criaAba: (view, meta) => abreAbaTerminal(view, meta) });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
@@ -1165,6 +1167,34 @@ async function autoteste() {
     await js("document.querySelector('#revisao-sim').click()");
     ok("agente (tela): fechar o resultado da falha nao deixa nada para tras", await ate(async () => await js("document.querySelector('#revisao').hidden"), 5000) && !(await avisoTexto()).includes("undefined"));
     fs.rmSync(scriptFalso, { force: true }); fs.rmSync(path.join(CONFIG, "eco-prompt.txt"), { force: true }); delete process.env.NAVEGADOR_AGENTE_FALSO;
+
+    // ================= NOTAS (fase 6): um .md por nota em userData, privado; remover MOVE, nunca apaga
+    const dirNotas = notas.DIR, listaN = () => js("nav.notasLista()");
+    ok("notas: comeca vazio", (await listaN()).length === 0);
+    const n1 = await js("nav.notasCriar('Ideia: <b>negrito</b> & açúcar\\nsegunda linha')"), vazia = await js("nav.notasCriar('   ')");
+    ok("notas: salvar cria um .md com o texto; nota vazia e recusada", n1.ok && /^\d{8}-\d{6}-ideia-b-negrito-b-acucar[a-z0-9-]*\.md$/.test(n1.nome) && fs.readFileSync(path.join(dirNotas, n1.nome), "utf8").startsWith("Ideia:") && vazia.ok === false);
+    const n2 = await js("nav.notasCriar('Ler depois', { url: 'https://example.com/a', titulo: 'Exemplo' })"), n3 = await js("nav.notasCriar('Perigo', { url: 'javascript:alert(1)', titulo: 'x' })");
+    ok("notas: com a pagina guarda titulo e endereco; endereco javascript: e ignorado", fs.readFileSync(path.join(dirNotas, n2.nome), "utf8").includes("Página: Exemplo\nhttps://example.com/a") && !fs.readFileSync(path.join(dirNotas, n3.nome), "utf8").includes("javascript"));
+    const trav = await js("nav.notasRemover('../../../../etc/hosts')"), trav2 = await js("nav.notasRemover('20200101-000000.md')");
+    ok("notas: remover so aceita nomes gerados pelo navegador (caminho com .. e nota inexistente sao recusados)", trav.ok === false && trav2.ok === false && (await listaN()).length === 3);
+    fs.writeFileSync(path.join(dirNotas, "20261201-000000-malvada.md"), "oi\u0007\u0000!\n" + "x".repeat(100000)); fs.writeFileSync(path.join(dirNotas, "lixo.txt"), "nao e nota"); fs.symlinkSync("/etc/hosts", path.join(dirNotas, "20261201-000001-link.md"));
+    const lN = await listaN();
+    ok("notas: o que esta no disco e dado: arquivo gigante e link simbolico e fora do padrao sao ignorados, controle e limpo", lN.length === 3 && !lN.some(n => n.nome.includes("malvada") || n.nome.includes("link") || n.nome === "lixo.txt"));
+    fs.rmSync(path.join(dirNotas, "20261201-000000-malvada.md")); fs.rmSync(path.join(dirNotas, "lixo.txt")); fs.rmSync(path.join(dirNotas, "20261201-000001-link.md"));
+    HANDLERS["notas"](); await espera(700);
+    await js("(() => { const q = document.querySelector('#paleta-q'); q.value = 'Comprar <i>leite</i>'; q.dispatchEvent(new Event('input')); })()"); await espera(400);
+    ok("notas (tela): o texto digitado vira o primeiro item 'Salvar nota'", (await js("document.querySelector('#paleta-lista li').textContent")).includes("Salvar nota"));
+    await js("document.querySelector('#paleta-q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
+    ok("notas (tela): Enter salva a nota (como TEXTO: o <i> nao vira HTML)", await ate(async () => (await listaN()).some(n => n.texto === "Comprar <i>leite</i>"), 6000));
+    HANDLERS["notas"](); await espera(800);
+    await js("[...document.querySelectorAll('#paleta-lista li')].find(li => li.textContent.includes('Comprar'))?.click()");
+    ok("notas (tela): abrir uma nota mostra o texto (nunca como HTML); o foco nasce em Fechar e Esc fecha SEM apagar", await ate(async () => (await js("document.querySelector('#revisao-titulo').textContent")).includes("Comprar"), 6000) && (await js("document.querySelector('#revisao-corpo pre').textContent")) === "Comprar <i>leite</i>" && (await js("document.querySelector('#revisao-corpo i')")) === null && (await js("document.activeElement.id")) === "revisao-nao");
+    await js("document.querySelector('#revisao').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await espera(400);
+    ok("notas: Esc nao apagou nada (a nota continua na lista)", (await listaN()).some(n => n.texto === "Comprar <i>leite</i>") && (await js("document.querySelector('#revisao').hidden")));
+    HANDLERS["notas"](); await espera(800);
+    await js("[...document.querySelectorAll('#paleta-lista li')].find(li => li.textContent.includes('Comprar'))?.click()"); await ate(async () => !(await js("document.querySelector('#revisao').hidden")), 6000);
+    await js("document.querySelector('#revisao-sim').click()"); await espera(600);
+    ok("notas (tela): 'Apagar a nota' MOVE para notas/.removidas (a nota nao e destruida) e sai da lista", !(await listaN()).some(n => n.texto === "Comprar <i>leite</i>") && fs.readdirSync(notas.REM).length === 1 && fs.readFileSync(path.join(notas.REM, fs.readdirSync(notas.REM)[0]), "utf8").includes("Comprar"));
 
     // ================= ARQUIVO DE ABAS (fase 6): abas soltas paradas saem da barra e ficam recuperaveis; nada e apagado
     const arqAbas = arquivo.ARQ, srvA = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<html><title>Parada</title><body>x</body></html>"); }); await new Promise(r => srvA.listen(0, "127.0.0.1", r));

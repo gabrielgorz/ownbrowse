@@ -42,6 +42,8 @@
       "boostshost.js",
       "arquivo.js",
       "arquivohost.js",
+      "notas.js",
+      "notashost.js",
       "terminais.js",
       "ptyboot.js",
       "terminal/**",

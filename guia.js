@@ -86,6 +86,19 @@ O estado que muda sozinho (espaços e abas fixas) fica em outra pasta, \`estado.
 
 ${faltam}
 
+## Personalizar o visual: cores, imagens, GIFs, SVG e animações
+
+Tudo isto foi **testado** (autoteste "personalizar"). Para o que a pessoa pedir:
+
+- **Cores e formas:** variáveis CSS em \`estilo.css\` (\`--fundo\`, \`--superficie\`, \`--texto\`, \`--cor-destaque\`, \`--raio\`...). Muda ao vivo.
+- **Animações:** \`@keyframes\`, \`animation\`, \`transition\` e gradientes em \`estilo.css\` funcionam.
+- **SVG e GIF (inclusive animado):** em \`estilo.css\`, **embutidos como \`data:\`**: \`background-image: url("data:image/svg+xml,%3Csvg ...%3E")\` ou \`url(data:image/gif;base64,...)\`. Codifique o arquivo da pessoa em base64 (ou o SVG com %-escapes) e cole no CSS.
+- **Não funciona no \`estilo.css\`:** \`url(arquivo.gif)\` ou \`url(file:///...)\`: a interface padrão só aceita imagens \`data:\` (\`img-src data:\` na política de segurança), e o navegador bloqueia o resto. Não prometa isso.
+- **Imagem que precisa ficar como arquivo (um logo, um GIF grande):** só **clonando a interface** (veja abaixo). No clone, coloque o arquivo dentro de \`interface/\`, use \`<img src="logo.gif">\` no \`index.html\` e **edite a política de segurança** do \`index.html\` trocando \`img-src data:\` por \`img-src data: file:\`. Sem essa edição o arquivo não carrega (testado). **Nunca** acrescente \`http:\`/\`https:\` nem \`script-src\` de fora: a interface não tem rede e isso quebraria a segurança dela.
+- **Logotipo:** a interface padrão não tem um. Se a pessoa pedir, ponha um por CSS (\`data:\`) ou, no clone, um \`<img>\`.
+- **Sites (as páginas):** o \`estilo.css\` **não** mexe nelas. Use um **Boost** (CSS por site, só \`data:\` para imagens).
+- **Diga à pessoa** o tamanho: um GIF grande em base64 deixa o \`estilo.css\` enorme e a janela mais lenta; prefira SVG ou uma imagem pequena.
+
 ## Mudar a interface por inteiro (clonar)
 
 O visual (\`estilo.css\`) e as configurações cobrem a maior parte dos pedidos. Para mudar a **estrutura** (onde ficam as coisas, novos painéis, outro comportamento da barra

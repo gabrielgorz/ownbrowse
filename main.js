@@ -840,6 +840,29 @@ async function autoteste() {
     ok("interface do usuario: e carregada, o codigo dela roda e recarrega sozinha ao editar", await ate(async () => win.webContents.getURL().includes("/interface/index.html") && (await js("document.body.dataset.meu")) === "sim", 10000));
     await js("document.querySelector('#pill').click()"); await espera(300);
     ok("interface do usuario: continua funcional (barra de comandos abre e fecha)", (await js("!document.querySelector('#paleta').hidden")) && (await js("document.querySelector('#paleta-q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true")) && await ate(() => naJanela.size >= 1));
+    // ---- PERSONALIZAR: SVG e GIF por data:, animacao em CSS, cores; e imagem de ARQUIVO so com a CSP do clone editada
+    const estiloArq = path.join(CONFIG, "estilo.css"), estiloOrig = fs.readFileSync(estiloArq, "utf8");
+    const SVG_URL = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='4' fill='red'/%3E%3C/svg%3E", GIF_B64 = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    await js("window.__violacoes = []; document.addEventListener('securitypolicyviolation', e => window.__violacoes.push(e.violatedDirective + ' ' + e.blockedURI.slice(0, 30)))");
+    await js("(() => { const d = document.createElement('div'); d.id = 'sonda-estilo'; d.style.cssText = 'position:fixed;left:0;top:0;width:20px;height:20px;pointer-events:none'; document.body.append(d); })()");
+    fs.writeFileSync(estiloArq, `:root { --cor-destaque: #ff00aa; --fundo: #101820; }\n#sonda-estilo { background: url("${SVG_URL}"), url(data:image/gif;base64,${GIF_B64}); animation: pisca 1s infinite; }\n@keyframes pisca { from { opacity: .2 } to { opacity: 1 } }\n#sonda-estilo::after { content: ""; display: block; width: 4px; height: 4px; background-image: url("file:///etc/hosts"); }\n`);
+    await ate(async () => (await js("getComputedStyle(document.documentElement).getPropertyValue('--cor-destaque').trim()")) === "#ff00aa", 6000); await espera(600);
+    const prova = await js("(async () => { const el = document.getElementById('sonda-estilo'), cs = getComputedStyle(el); const carrega = u => new Promise(ok => { const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok(0); i.src = u; }); return { cor: getComputedStyle(document.documentElement).getPropertyValue('--cor-destaque').trim(), fundo: getComputedStyle(document.documentElement).getPropertyValue('--fundo').trim(), bg: cs.backgroundImage.includes('data:image/svg+xml') && cs.backgroundImage.includes('data:image/gif'), anim: el.getAnimations().length, svgW: await carrega(" + JSON.stringify(SVG_URL) + "), gifW: await carrega('data:image/gif;base64," + GIF_B64 + "'), viol: window.__violacoes.slice() }; })()");
+    ok("personalizar: cores (variaveis CSS) mudam a interface ao vivo", prova.cor === "#ff00aa" && prova.fundo === "#101820", JSON.stringify(prova));
+    ok("personalizar: SVG e GIF por data: no estilo.css sao aceitos (a imagem decodifica) e a animacao @keyframes roda", prova.bg && prova.svgW === 4 && prova.gifW === 1 && prova.anim >= 1 && !prova.viol.some(v => v.includes("data:")), JSON.stringify(prova));
+    ok("personalizar: imagem por ARQUIVO (file:) no estilo.css da interface padrao e BLOQUEADA pela CSP (img-src data:)", prova.viol.some(v => /^img-src file/.test(v)), JSON.stringify(prova.viol));
+    fs.writeFileSync(estiloArq, estiloOrig);
+    const idxC = path.join(clone, "index.html"), idxOrig = fs.readFileSync(idxC, "utf8");
+    fs.writeFileSync(path.join(clone, "logo.gif"), Buffer.from(GIF_B64, "base64"));
+    const comImg = idxOrig.replace("</body>", '<img id="logo-teste" src="logo.gif" alt="" style="position:fixed;left:0;bottom:0;width:8px;height:8px"></body>');
+    fs.writeFileSync(idxC, comImg);
+    const larguraLogo = () => js("(() => { const i = document.getElementById('logo-teste'); return i ? (i.complete ? i.naturalWidth : -1) : -2; })()");
+    await ate(async () => (await js("!!document.getElementById('logo-teste')")) === true, 10000); await espera(500);
+    ok("personalizar: no clone, uma imagem local (logo.gif) NAO carrega com a CSP original", (await larguraLogo()) === 0);
+    fs.writeFileSync(idxC, comImg.replace(/img-src data:/, "img-src data: file:"));
+    await ate(async () => (await larguraLogo()) === 1, 10000);
+    ok("personalizar: no clone, depois de editar a CSP para aceitar file:, o logo.gif local carrega (so depois dessa edicao propositada)", (await larguraLogo()) === 1 && /img-src data: file:/.test(fs.readFileSync(idxC, "utf8")));
+    fs.writeFileSync(idxC, idxOrig); fs.rmSync(path.join(clone, "logo.gif"), { force: true }); await ate(async () => (await js("!document.getElementById('logo-teste')")) === true, 10000);
     // sem rede: tira a CSP do clone (como um clone mal feito faria) e tenta carregar um script de fora
     let acessosSrv4 = 0; const srv4 = require("node:http").createServer((_q, r) => { acessosSrv4++; r.writeHead(200, { "content-type": "application/javascript" }); r.end("window.pwned = 1;"); });
     await new Promise(r => srv4.listen(0, "127.0.0.1", r));

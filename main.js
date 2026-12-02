@@ -757,6 +757,13 @@ async function selftest() {
     const spaceItems = await js("[...document.querySelectorAll('#palette-list li')].map(li => li.textContent)");
     await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
     ok(tr("footer +: opens a box that only creates spaces (nothing else is offered)"), emptyList === 0 && spaceItems.length === 1 && /Create space/.test(spaceItems[0]), JSON.stringify(spaceItems));
+    // Cmd/Ctrl+T: typing the name of another space finds it in the list ("Switch to space")
+    await js("nav.newSpace('Zebra')"); await wait(800); await js("nav.selectSpace(E.spaces[0].id)"); await wait(500);
+    await js("openPalette('new')"); await wait(300);
+    await js("(() => { const q = document.querySelector('#palette-input'); q.value = 'zeb'; q.dispatchEvent(new Event('input')); })()"); await wait(500);
+    const spaceHits = await js("[...document.querySelectorAll('#palette-list li')].map(li => li.textContent)");
+    await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
+    ok(tr("Cmd/Ctrl+T: typing a space name lists it to switch to"), spaceHits.some(t => /Switch to space «Zebra»/.test(t)), JSON.stringify(spaceHits));
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xHidden = activeTab().view.getBounds().x, revealShown = await js("!document.querySelector('#sidebar-reveal').hidden && getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
     const buttonsHiddenCollapsed = windowButtonsHidden;

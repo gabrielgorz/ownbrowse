@@ -6,7 +6,7 @@ test("resolve: domain, search, dangerous scheme", () => {
   assert.equal(resolve("github.com"), "https://github.com/");
   assert.equal(resolve("localhost:3000/x"), "http://localhost:3000/x");
   assert.equal(resolve("https://a.com/p?q=1"), "https://a.com/p?q=1");
-  assert.match(resolve("receita de bolo"), /^https:\/\/duckduckgo\.com\/\?q=receita%20de%20bolo$/);
+  assert.match(resolve("receita de bolo"), /^https:\/\/www\.google\.com\/search\?q=receita%20de%20bolo$/);
   assert.equal(resolve("claude", "https://x.test/?q=%s"), "https://x.test/?q=claude");   // a loose word is a search, not a domain
   for (const bad of ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,<b>x", "chrome://settings", ""]) assert.equal(resolve(bad), null, bad);
 });

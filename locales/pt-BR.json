@@ -831,5 +831,7 @@
  "Filter plugins": "Filtrar plugins",
  "settings.show_logo must be true or false": "settings.show_logo precisa ser true ou false",
  "settings.language must be \"auto\", \"en\" or \"pt-BR\"": "settings.language precisa ser \"auto\", \"en\" ou \"pt-BR\"",
- "Name of the new space": "Nome do novo espaço"
+ "Name of the new space": "Nome do novo espaço",
+ "Switch to space «{0}»": "Ir para o espaço «{0}»",
+ "space": "espaço"
 }

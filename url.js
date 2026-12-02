@@ -14,7 +14,7 @@ function resolve(input, searchTemplate) {
     const localPart = /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(t);
     try { return new URL((localPart ? "http://" : "https://") + t).href; } catch { return null; }
   }
-  return String(searchTemplate || "https://duckduckgo.com/?q=%s").replace("%s", encodeURIComponent(t));
+  return String(searchTemplate || "https://www.google.com/search?q=%s").replace("%s", encodeURIComponent(t));
 }
 
 // Navigation allowed inside a tab (file:, javascript:, data: and the like are left out).
@@ -56,8 +56,8 @@ const ACTIONS = Object.keys(ACTION_DESCRIPTIONS);
 const SETTINGS_FIELDS = {
   tab_layout: { kind: "string", values: ["arc", "top"], defaultValue: "arc", desc: '"arc" = sidebar with favorites and spaces; "top" = classic, address and tabs on top' },
   theme: { kind: "string", values: ["dark", "light", "system"], defaultValue: "dark", desc: '"system" follows the computer\'s light/dark setting; also applies to sites (prefers-color-scheme)' },
-  search: { kind: "string", defaultValue: "https://duckduckgo.com/?q=%s", desc: "http(s) search URL; %s becomes what was typed" },
-  home: { kind: "string", defaultValue: "https://duckduckgo.com", desc: "http(s) URL that a new tab opens" },
+  search: { kind: "string", defaultValue: "https://www.google.com/search?q=%s", desc: "http(s) search URL; %s becomes what was typed" },
+  home: { kind: "string", defaultValue: "https://www.google.com", desc: "http(s) URL that a new tab opens" },
   language: { kind: "string", values: ["auto", "en", "pt-BR"], defaultValue: "auto", desc: 'language of the interface: "auto" follows the system language (English when there is no translation), or pick "en" / "pt-BR"' },
   show_logo: { kind: "boolean", defaultValue: true, desc: "show the logo in the bottom of the sidebar; to use your own, put logo.svg or logo.png in the config folder (the Dock/window icon is icon.png there)" },
   sleep_after_min: { kind: "number", min: 0, max: 10080, defaultValue: 30, desc: "minutes idle until a tab sleeps and frees memory; 0 turns it off" },

@@ -392,6 +392,7 @@ function computeItems() {
   const isNewSpace = /^space\s/i.test(q);
   if (isNewSpace) r.push({ label: tr("Create space «{0}»", q.replace(/^space\s+/i, "")), hint: "Enter", f: () => nav.newSpace(q.replace(/^space\s+/i, "")) });
   else if (q) r.push({ label: `${mode === "current" ? tr("Go to") : tr("Open")} «${q}»`, hint: "Enter", f: () => nav.open(q, mode) });
+  if (q && !isNewSpace) for (const sp of E.spaces.filter(x => x.id !== E.space && x.name.toLowerCase().includes(ql))) r.push({ label: tr("Switch to space «{0}»", sp.name), hint: tr("space"), spaceItem: true, f: () => nav.selectSpace(sp.id) });   // typing a space name finds it
   if (q.length >= 3 && !isNewSpace) r.push({ label: tr("Ask the agent: «{0}»", q), hint: tr("changes the browser · ⌘/Ctrl+Enter"), agent: true, f: () => askAgent(q) });   // the "+" also works for asking for a change
   const tabs = E.tabs.filter(a => a.id !== E.active && (!q || tr("{0} {1}", a.title, a.url).toLowerCase().includes(ql)));
   for (const a of tabs.slice(0, 6)) r.push({ label: a.title || a.url, hint: (E.spaces.find(x => x.id === a.space)?.name === spaceName ? "" : (E.spaces.find(x => x.id === a.space) || {}).name) || "tab", tabItem: a, f: () => nav.selectTab(a.id) });
@@ -431,7 +432,7 @@ function renderList() {
   items = computeItems();
   selected = Math.min(selected, Math.max(0, items.length - 1));
   $("#palette-list").replaceChildren(...items.map((it, i) => el("li", { className: i === selected ? "sel" : "", onmousemove: () => { if (selected !== i) { selected = i; renderList(); } }, onclick: () => run(i) },
-    it.tabItem ? favicon(it.tabItem) : icon(it.label.startsWith(tr("Create space")) ? "space" : it.note ? "plus" : it.filePath ? "clock" : it.boost ? "spark" : it.term ? "terminal" : it.agent ? "spark" : it.isPlugin ? "plus" : it.fav ? "star" : it.hist ? "clock" : it.hint === "command" ? "plus" : "search"),
+    it.tabItem ? favicon(it.tabItem) : icon(it.label.startsWith(tr("Create space")) || it.spaceItem ? "space" : it.note ? "plus" : it.filePath ? "clock" : it.boost ? "spark" : it.term ? "terminal" : it.agent ? "spark" : it.isPlugin ? "plus" : it.fav ? "star" : it.hist ? "clock" : it.hint === "command" ? "plus" : "search"),
     el("span", { className: "label", textContent: it.label }), el("span", { className: "hint", textContent: it.hint || "" }))));
 }
 function run(i) { const it = items[i]; if (!it) return; closePalette(); it.f(); }

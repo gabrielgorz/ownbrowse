@@ -835,5 +835,10 @@
  "Switch to space «{0}»": "Ir para o espaço «{0}»",
  "space": "espaço",
  "Scroll to explore": "Role para explorar",
- "settings.favorites_view must be \"icons\" or \"list\"": "settings.favorites_view precisa ser \"icons\" ou \"list\""
+ "settings.favorites_view must be \"icons\" or \"list\"": "settings.favorites_view precisa ser \"icons\" ou \"list\"",
+ "Favorites in the sidebar": "Favoritos na barra lateral",
+ "Icons": "Ícones",
+ "List": "Lista",
+ "that setting cannot be changed here": "essa configuração não pode ser mudada aqui",
+ "settings.json could not be read: fix it first (it is not changed)": "não deu para ler o settings.json: conserte-o primeiro (ele não foi alterado)"
 }

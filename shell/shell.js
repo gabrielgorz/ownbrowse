@@ -174,7 +174,9 @@ function showAgentResult(r) {
 async function openSettings() {   // the gear: the approval lock is YOURS (kept sealed outside the folder the agent edits)
   const current = await nav.securityRead(); requireApprovalState = current.requireApproval; reviewType = "config";
   const box = el("input", { type: "checkbox", id: "cfg-ask" }); box.checked = requireApprovalState;
+  const favs = el("select", { id: "cfg-favs" }, el("option", { value: "icons", textContent: tr("Icons") }), el("option", { value: "list", textContent: tr("List") })); favs.value = document.body.dataset.favoritesView === "list" ? "list" : "icons";
   openOverlay(tr("Settings"), [
+    el("label", { className: "rev-row", style: "display:flex;gap:10px;align-items:center;justify-content:space-between" }, el("b", { textContent: tr("Favorites in the sidebar") }), favs),
     el("label", { className: "rev-row", style: "display:flex;gap:10px;align-items:flex-start;cursor:pointer" }, box, el("span", {}, el("b", { textContent: tr("Require my approval before turning on plugins, boosts and proposed terminals") }),
       el("div", { className: "rev-note", textContent: requireApprovalState ? tr("On: you see and approve each plugin, boost and terminal before it takes effect.") : tr("Off (default): plugins you install, and boosts and terminals the agent proposes, take effect without an approval screen.") }))),
     el("div", { className: "rev-block rev-alert" }, el("b", { textContent: tr("If you leave it off") }), el("div", { className: "rev-note", textContent: tr("A plugin, boost or terminal written by the AI agent (or by someone else) starts taking effect without you reading it. Installing a plugin is still your action, and the agent never installs anything. This choice is kept outside the folder the agent edits: it cannot change it.") }))], tr("Save"), tr("Cancel"));
@@ -205,7 +207,8 @@ function openTerminalApproval(res) {
 function closeReview(accept) {
   if (reviewType === "agent-working") { nav.agentCancel(); return; }   // the screen stays until the result arrives
   if (reviewType === "config") {
-    const value = $(tr("#cfg-ask")).checked; closeAgentOverlay();
+    const value = $("#cfg-ask").checked, favsValue = $("#cfg-favs").value; closeAgentOverlay();
+    if (accept && favsValue !== (document.body.dataset.favoritesView || "icons")) nav.settingSet("favorites_view", favsValue).then(x => { if (!x.ok) showNotice(tr("Settings"), x.error); });
     if (accept) nav.securitySave(value).then(x => { if (x.ok) requireApprovalState = x.requireApproval; showNotice(tr("Settings"), x.ok ? (x.requireApproval ? tr("now the browser asks for your approval") : tr("automatic approval on (default)")) : x.error); });
     return;
   }

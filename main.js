@@ -538,6 +538,17 @@ ipcMain.on("ui-set", (_e, patch) => {
   const u = readUi(); if (patch && (patch.sidebarWidth === null || Number.isFinite(patch.sidebarWidth))) u.sidebarWidth = patch.sidebarWidth; if (patch && typeof patch.sidebarCollapsed === "boolean") u.sidebarCollapsed = patch.sidebarCollapsed;
   try { const tmp = UI_FILE() + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(u)); fs.renameSync(tmp, UI_FILE()); } catch { /* losing a width is harmless */ }
 });
+// The gear edits a few plain preferences of settings.json (whitelisted, validated, other keys untouched). The security choice is NOT here: it lives sealed outside the folder.
+const GEAR_SETTINGS = { favorites_view: ["icons", "list"] };
+ipcMain.handle("setting-set", (_e, key, value) => {
+  if (!Object.hasOwn(GEAR_SETTINGS, key) || !GEAR_SETTINGS[key].includes(value)) return { ok: false, error: tr("that setting cannot be changed here") };
+  const file = path.join(CONFIG, "settings.json");
+  try {
+    const current = JSON.parse(fs.readFileSync(file, "utf8")); if (!current || typeof current !== "object" || Array.isArray(current)) throw new Error("not an object");
+    const next = { ...current, [key]: value }, why = validateSettings(next); if (why) return { ok: false, error: why };
+    const tmp = file + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n"); fs.renameSync(tmp, file); return { ok: true };
+  } catch { return { ok: false, error: tr("settings.json could not be read: fix it first (it is not changed)") }; }
+});
 ipcMain.handle("ready", () => { loadConfig(); state(); return { ui: readUi(), settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; position(); });
 ipcMain.on("new-tab", (_e, input) => newTab(typeof input === "string" ? input : undefined));

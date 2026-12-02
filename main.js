@@ -750,6 +750,13 @@ async function selftest() {
     const savedDefault = readUi().sidebarWidth;
     ok(tr("sidebar resizes by dragging its edge (limits hold, double-click restores the default width)"), xWide === 400 && xMin >= 180 && xMin < x0 + 1 && xMax === 560 && xDef === x0 && savedWide === 400 && savedDefault === null, `${x0} ${xWide} ${xMin} ${xMax} ${xDef} saved=${savedWide}/${savedDefault}`);
     ok(tr("sidebar width and collapsed state are remembered in a file (survive reopening); invalid files fall back to the defaults"), (() => { const before = readUi(); fs.writeFileSync(UI_FILE(), "not json"); const bad = readUi(); fs.writeFileSync(UI_FILE(), JSON.stringify(before)); return bad.sidebarWidth === null && bad.sidebarCollapsed === false; })());
+    // the footer + button only creates spaces: whatever is typed offers just "Create space", never tabs, searches or commands
+    await js("openPalette('new-space')"); await wait(300);
+    const emptyList = await js("document.querySelector('#palette-list').children.length");
+    await js("(() => { const q = document.querySelector('#palette-input'); q.value = 'example.com'; q.dispatchEvent(new Event('input')); })()"); await wait(400);
+    const spaceItems = await js("[...document.querySelectorAll('#palette-list li')].map(li => li.textContent)");
+    await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
+    ok(tr("footer +: opens a box that only creates spaces (nothing else is offered)"), emptyList === 0 && spaceItems.length === 1 && /Create space/.test(spaceItems[0]), JSON.stringify(spaceItems));
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xHidden = activeTab().view.getBounds().x, revealShown = await js("!document.querySelector('#sidebar-reveal').hidden && getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
     const buttonsHiddenCollapsed = windowButtonsHidden;

@@ -67,7 +67,7 @@ function render(e) {
   $("#tabs").replaceChildren(el("button", { className: "new-tab-row", onclick: () => openPalette("new") }, icon("plus"), tr("New tab")), ...lines);
   // footer: spaces
   $("#footer").replaceChildren(...(currentLogo ? [el("img", { className: "app-logo", src: currentLogo, alt: "", draggable: false })] : []), ...e.spaces.map(x => el("button", { className: "space-dot" + (x.id === e.space ? " active" : ""), title: x.name, style: `--c:${x.color}`, onclick: () => nav.selectSpace(x.id) }, el("span"))),
-    el("button", { className: "icon", title: tr("New space"), "aria-label": tr("New space"), onclick: () => openPalette("new", tr("Space ")) }, icon("space")),
+    el("button", { className: "icon", title: tr("New space"), "aria-label": tr("New space"), onclick: () => openPalette("new-space") }, icon("space")),
     el("button", { id: "btn-downloads", className: "icon" + (D.some(d => d.state === "downloading") ? " active" : ""), title: "Downloads", "aria-label": "Downloads", style: D.length ? "" : "display:none", onclick: () => { $("#downloads-panel").hidden = !$("#downloads-panel").hidden; } }, icon("download")),
     space && el("span", { className: "footer-name", textContent: space.name }));
   if (!$("#palette").hidden) renderList();
@@ -306,7 +306,7 @@ function openPalette(m, prefix = "", shot = "") {
   const a = E.tabs.find(x => x.id === E.active);
   $("#palette").hidden = false;
   nav.palette(true);   // hides the page (the native view would cover this screen)
-  $("#palette-input").placeholder = m === "split" ? tr("Pick the other page or type an address") : m === "plugin-install" ? tr("Paste the git https address or the path of the plugin folder") : m === "notes" ? tr("Type a note and press Enter to save (or pick one to open)") : m === "file" ? tr("Archived tabs: pick one to reopen") : m === "boosts" ? tr("Boosts: per-site styles") : m === "terminals" ? tr("Pick a terminal") : m === "agent" ? tr("Describe what you want to change in the browser") : m === "import" ? tr("Choose where to import from") : m === "import-file" ? tr("Full path of the Arc file (.md or .json)") : m === "plugins" ? tr("Filter plugins") : tr("Search, type an address or a command");
+  $("#palette-input").placeholder = m === "split" ? tr("Pick the other page or type an address") : m === "plugin-install" ? tr("Paste the git https address or the path of the plugin folder") : m === "notes" ? tr("Type a note and press Enter to save (or pick one to open)") : m === "file" ? tr("Archived tabs: pick one to reopen") : m === "boosts" ? tr("Boosts: per-site styles") : m === "terminals" ? tr("Pick a terminal") : m === "agent" ? tr("Describe what you want to change in the browser") : m === "import" ? tr("Choose where to import from") : m === "import-file" ? tr("Full path of the Arc file (.md or .json)") : m === "plugins" ? tr("Filter plugins") : m === "new-space" ? tr("Name of the new space") : tr("Search, type an address or a command");
   $("#palette-input").value = prefix || (m === "current" && a && a.url !== "about:blank" ? a.url : "");
   selected = 0; suggestions = []; renderList(); fetchSuggestions();
   $("#palette-input").focus(); $("#palette-input").select();
@@ -383,6 +383,7 @@ function computeItems() {
     if (!pluginList.length) r.push({ label: tr("No plugins installed"), hint: "", info: true, f: () => {} });
     return r;
   }
+  if (mode === "new-space") { if (q) r.push({ label: tr("Create space «{0}»", q), hint: "Enter", f: () => nav.newSpace(q) }); return r; }   // the + button of the footer only creates spaces: no tabs, no searches, no commands
   if (mode === "split") {   // pick the second page of the split view
     if (q) r.push({ label: tr("Open «{0}» to the side", q), hint: "Enter", f: () => nav.open(q, "split") });
     for (const a of E.tabs.filter(x => x.id !== E.active && x.space === E.space && (!q || tr("{0} {1}", x.title, x.url).toLowerCase().includes(ql))).slice(0, 8)) r.push({ label: tr("Split with {0}", a.title || a.url), hint: tr("tab"), tabItem: a, f: () => nav.split(a.id) });

@@ -830,5 +830,6 @@
  "This page lives in the command bar: search for \"How to use\" to open it again.": "Esta página mora na barra de comandos: procure \"Como usar\" para abri-la de novo.",
  "Filter plugins": "Filtrar plugins",
  "settings.show_logo must be true or false": "settings.show_logo precisa ser true ou false",
- "settings.language must be \"auto\", \"en\" or \"pt-BR\"": "settings.language precisa ser \"auto\", \"en\" ou \"pt-BR\""
+ "settings.language must be \"auto\", \"en\" or \"pt-BR\"": "settings.language precisa ser \"auto\", \"en\" ou \"pt-BR\"",
+ "Name of the new space": "Nome do novo espaço"
 }

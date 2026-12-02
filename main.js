@@ -355,7 +355,8 @@ function state() {
 // Which pages are in the window right now: none with the command bar open, one, or two side by side (split view).
 let splitView = null;   // { ids: [left, right] } or null
 const inWindow = new Set();
-const visibleIds = () => palette ? [] : (splitView && splitView.ids.includes(active) ? splitView.ids : (active === null ? [] : [active]));
+let peeking = false;   // the collapsed sidebar is shown over a picture of the page (the page itself is hidden meanwhile)
+const visibleIds = () => palette || peeking ? [] : (splitView && splitView.ids.includes(active) ? splitView.ids : (active === null ? [] : [active]));
 const viewOf = id => tabs.find(a => a.id === id)?.view;
 function position() {
   const ids = visibleIds(), GAP = 6, W = Math.round(area.width), X = Math.round(area.x), Y = Math.round(area.y), H = Math.round(area.height);
@@ -520,9 +521,9 @@ function createSpace(name) {
 // The page of the active tab holds the keyboard focus: give it to the interface first, or the box that opens would need a click before typing.
 const focusInterface = () => { try { win.webContents.focus(); } catch { /* window closing */ } };
 // The page is a native view above the interface, so HTML cannot blur it: we take a picture of the page and the interface shows it blurred where the page was.
-async function pageSnapshot() {
+async function pageSnapshot(width = 640) {
   const a = activeTab(); if (!a?.view || a.view.webContents.isDestroyed()) return "";
-  try { const img = await Promise.race([a.view.webContents.capturePage(), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 350))]); return img.isEmpty() ? "" : "data:image/jpeg;base64," + img.resize({ width: 640 }).toJPEG(55).toString("base64"); } catch { return ""; }   // a failed picture just means a plain dark background
+  try { const img = await Promise.race([a.view.webContents.capturePage(), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 350))]); return img.isEmpty() ? "" : "data:image/jpeg;base64," + img.resize({ width }).toJPEG(55).toString("base64"); } catch { return ""; }   // a failed picture just means a plain dark background
 }
 async function openPalette(mode) { focusInterface(); const shot = await pageSnapshot(); win?.webContents.send("palette", mode, shot); }
 
@@ -570,6 +571,7 @@ ipcMain.handle("import-apply", (_e, id, choice) => {
   return { ok: true, result };
 });
 ipcMain.on("bookmark-toggle", () => toggleBookmark());
+ipcMain.handle("peek", async (_e, on) => { const shot = on ? await pageSnapshot(1280) : ""; peeking = !!on; sync(); return shot; });
 let windowButtonsHidden = false;   // test hook: what we last asked of the macOS window buttons
 ipcMain.on("window-buttons", (_e, visible) => { windowButtonsHidden = !visible; if (MAC && win && !win.isDestroyed()) win.setWindowButtonVisibility(!!visible); });   // the interface hides them together with the sidebar
 ipcMain.on("palette", (_e, isOpen) => { palette = !!isOpen; sync(); });
@@ -682,7 +684,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   terminals = createTerminals({ CONFIG, automatic, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), createTab: (view, meta) => openTerminalTab(view, meta) });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Ownbrowse", backgroundColor: "#14141a",
     // macOS: no title bar, with the three buttons over the sidebar. Windows/Linux: native bar (the custom one has not been tested there yet).
-    ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } }
+    ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 20 } }
       : customTitleBar() ? { titleBarStyle: "hidden", titleBarOverlay: { color: "#14141a", symbolColor: "#f2f2f6", height: 36 } } : {}),   // Windows/Linux: only if the person turned it on (not tested there)
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, ...(TEST_MODE || MEASURE ? { backgroundThrottling: false } : {}) } });
   if (!MAC) win.setMenuBarVisibility(false);   // no menu bar; the keys.json shortcuts still work
@@ -735,10 +737,10 @@ async function selftest() {
     const xHidden = activeTab().view.getBounds().x, revealShown = await js("!document.querySelector('#sidebar-reveal').hidden && getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
     const buttonsHiddenCollapsed = windowButtonsHidden;
     const revealOnlyWhenCollapsed = await js("document.querySelector('#sidebar-reveal').hidden");   // (false while collapsed)
-    await js("document.querySelector('#sidebar-edge').dispatchEvent(new MouseEvent('mouseenter'))"); await wait(200);
-    const peeks = await js("getComputedStyle(document.querySelector('#sidebar')).display !== 'none'");
+    await js("document.querySelector('#sidebar-edge').dispatchEvent(new MouseEvent('mouseenter'))"); await wait(900);
+    const peeks = (await js("(() => { const c = getComputedStyle(document.querySelector('#sidebar')); return c.display !== 'none' && c.position === 'fixed'; })()")) && peeking && !win.contentView.children.includes(activeTab().view);   // over a picture of the page, the real page hidden meanwhile
     await js("document.querySelector('#sidebar').dispatchEvent(new MouseEvent('mouseleave'))"); await wait(700);
-    const peekEnds = await js("getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
+    const peekEnds = (await js("getComputedStyle(document.querySelector('#sidebar')).display === 'none'")) && !peeking;
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xBack = activeTab().view.getBounds().x;
     ok(tr("sidebar collapses (the page takes the space and a button to show it appears) and comes back"), xHidden < 30 && revealShown && xBack > 200 && peeks && peekEnds && buttonsHiddenCollapsed && !windowButtonsHidden, `${xHidden} ${revealShown} ${xBack} peek=${peeks}/${peekEnds} buttons=${buttonsHiddenCollapsed}/${windowButtonsHidden}`);

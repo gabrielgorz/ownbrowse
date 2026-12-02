@@ -1,7 +1,8 @@
 // Main process: window, spaces, tabs (one WebContentsView per tab), key menu and the watcher of the config files/.
 // Runs the same on macOS, Windows and Linux: it only uses `path` paths, "CommandOrControl" shortcuts and nothing system-specific.
 const i18n = require("./i18n.js"); const { tr } = i18n;
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session, shell, nativeTheme } = require("electron");
+const BR = require("./branding.js");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session, shell, nativeTheme, nativeImage } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -116,6 +117,24 @@ function restoreConfig() {
 
 // ---------------------------------------------------------------- config (files the agent edits)
 function read(name) { return fs.readFileSync(path.join(CONFIG, name), "utf8"); }
+// The logo shown in the sidebar and the Dock/window icon: the person's file if it is acceptable, otherwise ours. Never throws: a bad file is just ignored.
+function readLogo() {
+  if (cfg.settings?.show_logo === false) return "";
+  for (const name of BR.LOGO_FILES) {
+    try { const p = path.join(CONFIG, name), st = fs.lstatSync(p); if (!st.isFile() || st.size > BR.MAX_LOGO) continue; const url = BR.logoDataUrl(name, fs.readFileSync(p)); if (url) return url; } catch { /* no such file */ }
+  }
+  return BR.logoDataUrl("logo.svg", fs.readFileSync(path.join(__dirname, "assets", "logo.svg")));
+}
+function iconPath() {   // icon.png in the config folder wins when it is a real PNG of a sane size; otherwise the default one
+  try { const p = path.join(CONFIG, BR.ICON_FILE), st = fs.lstatSync(p); if (st.isFile() && BR.isPng(fs.readFileSync(p), BR.MAX_ICON) && !nativeImage.createFromPath(p).isEmpty()) return p; } catch { /* no such file */ }
+  return path.join(__dirname, "assets", "icon.png");
+}
+let iconApplied = "";
+function applyIcon() {
+  const p = iconPath(); let stamp = p; try { stamp += fs.statSync(p).mtimeMs; } catch { /* default */ }
+  if (stamp === iconApplied) return; iconApplied = stamp;
+  try { const img = nativeImage.createFromPath(p); if (MAC) app.dock?.setIcon(img); else win?.setIcon(img); } catch { /* an icon is never worth a crash */ }
+}
 function loadConfig() {
   const errors = [];
   const newThing = { ...cfg };
@@ -128,10 +147,10 @@ function loadConfig() {
   cfg = newThing;   // only what passed validation changes; the rest stays on the last good version
   const filePath = path.join(CONFIG, "error.txt");
   if (errors.length) fs.writeFileSync(filePath, errors.join("\n") + "\n"); else fs.rmSync(filePath, { force: true });
-  buildMenu();
-  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("config", { settings: cfg.settings, css: cssTotal(), language: i18n.language, catalog: i18n.catalogOf(i18n.language), errors: currentInterface.notice ? [...errors, currentInterface.notice] : errors });   // the interface notice is not a config error: it only shows, it does not go to error.txt
+  buildMenu(); applyIcon();   // the icon follows icon.png in the config folder (it reloads by itself like everything else)
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("config", { settings: cfg.settings, css: cssTotal(), logo: readLogo(), language: i18n.language, catalog: i18n.catalogOf(i18n.language), errors: currentInterface.notice ? [...errors, currentInterface.notice] : errors });   // the interface notice is not a config error: it only shows, it does not go to error.txt
 }
-const marks = () => CONFIG_FILES.map(n => { try { return fs.statSync(path.join(CONFIG, n)).mtimeMs; } catch { return 0; } }).join(",");
+const marks = () => [...CONFIG_FILES, ...BR.LOGO_FILES, BR.ICON_FILE].map(n => { try { return fs.statSync(path.join(CONFIG, n)).mtimeMs; } catch { return 0; } }).join(",");
 let seenMark = "";
 // The plugins' CSS comes BEFORE the person's: their style.css always wins.
 const cssTotal = () => (plugins ? plugins.css() + "\n" : "") + cfg.css;
@@ -464,7 +483,7 @@ function createSpace(name) {
 function openPalette(mode) { win.webContents.send("palette", mode); }
 
 // ---------------------------------------------------------------- bridge with the interface (only these commands exist)
-ipcMain.handle("ready", () => { loadConfig(); state(); return { settings: cfg.settings, css: cssTotal(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
+ipcMain.handle("ready", () => { loadConfig(); state(); return { settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; position(); });
 ipcMain.on("new-tab", (_e, input) => newTab(typeof input === "string" ? input : undefined));
 ipcMain.on("close-tab", (_e, id) => closeTab(id));
@@ -624,6 +643,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   loadInterface();
   win.webContents.on("will-navigate", e => e.preventDefault());                 // the interface never navigates away
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  applyIcon();   // Windows/Linux: the window icon (macOS uses the Dock)
   win.webContents.once("did-finish-load", () => {
     pruneFavicons();
     loadState();
@@ -1447,6 +1467,28 @@ async function selftest() {
     ok(tr("lock on: opening directly without reviewing is refused"), rDir.ok === false && /lock/.test(rDir.error) && terminals.sessions.size === nTermAuto + 1);
     await terminals.stopAll(); for (const a of tabs.filter(x => x.kind === "terminal")) closeTab(a.id); await wait(400);
     security.set(true);   // the rest of the run (and the next test) goes back to having the lock on
+
+    // ================= LOGO AND ICON: our seal by default; logo.svg|logo.png and icon.png in the config folder replace them; bad files are ignored
+    const PNG1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+    const logoSrc = () => js("document.querySelector('#footer .app-logo')?.src?.slice(0, 26) ?? ''");
+    ok("logo: the default seal shows at the bottom of the sidebar, and it really loads", await until(async () => (await logoSrc()).startsWith("data:image/svg+xml"), 8000) && (await js("new Promise(r => { const i = document.querySelector('#footer .app-logo'); i.complete ? r(i.naturalWidth) : (i.onload = () => r(i.naturalWidth)); })")) > 0);
+    fs.writeFileSync(path.join(CONFIG, "logo.png"), PNG1);
+    ok("logo: a logo.png in the config folder replaces the seal live", await until(async () => (await logoSrc()).startsWith("data:image/png"), 8000));
+    fs.writeFileSync(path.join(CONFIG, "logo.png"), "this is not a png, it is text pretending to be one");
+    ok("logo: a file that is not a real PNG is ignored (the default stays)", await until(async () => (await logoSrc()).startsWith("data:image/svg+xml"), 8000));
+    fs.writeFileSync(path.join(CONFIG, "logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>window.pwned = 1</script><circle cx="5" cy="5" r="4"/></svg>');
+    await wait(1800);
+    ok("logo: an SVG with a script is ignored too (it never reaches the interface)", !(await js("document.querySelector('#footer .app-logo')?.src ?? ''")).includes(Buffer.from("window.pwned").toString("base64").slice(0, 12)) && (await js("window.pwned")) === undefined);
+    fs.rmSync(path.join(CONFIG, "logo.svg"), { force: true }); fs.rmSync(path.join(CONFIG, "logo.png"), { force: true });
+    fs.writeFileSync(settingsPath, settingsOrig.replace('"show_logo": true', '"show_logo": false'));
+    ok("logo: show_logo false hides it", await until(async () => (await logoSrc()) === "", 8000));
+    fs.writeFileSync(settingsPath, settingsOrig);
+    ok("logo: and true brings it back", await until(async () => (await logoSrc()).startsWith("data:image/svg+xml"), 8000));
+    ok("icon: with no icon.png the default one is used", iconPath().endsWith(path.join("assets", "icon.png")));
+    fs.writeFileSync(path.join(CONFIG, "icon.png"), PNG1);
+    ok("icon: a real icon.png in the config folder wins", iconPath() === path.join(CONFIG, "icon.png"));
+    fs.writeFileSync(path.join(CONFIG, "icon.png"), "junk"); const iconJunk = iconPath(); fs.rmSync(path.join(CONFIG, "icon.png"), { force: true });
+    ok("icon: a file that is not a PNG is ignored", iconJunk.endsWith(path.join("assets", "icon.png")));
 
     // ================= LANGUAGE: English is the source; pt-BR comes from locales/pt-BR.json. The agent guide always stays English.
     ok("language: the interface starts in English (tests) and the static texts are English", (await js("document.querySelector('#back').title")) === "Back" && (await js("document.querySelector('#permission-allow').textContent")) === "Allow");

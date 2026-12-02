@@ -496,3 +496,16 @@ test("i18n: the pt-BR catalog only has real texts: no empty value and every {n} 
   const cat = I18N.catalogOf("pt-BR"); assert.ok(Object.keys(cat).length > 500);
   for (const [k, v] of Object.entries(cat)) { assert.ok(typeof v === "string" && v.trim(), k); const ph = s => (s.match(/\{\d+\}/g) || []).sort().join(); assert.equal(ph(v), ph(k), `${k} -> ${v}`); }
 });
+
+const BRAND = require("../branding.js");
+test("branding: a logo/icon is accepted only when it is a real, small PNG or a plain SVG", () => {
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
+  assert.ok(BRAND.logoDataUrl("logo.png", png).startsWith("data:image/png;base64,")); assert.equal(BRAND.logoDataUrl("logo.png", Buffer.from("not a png at all, just text of some length")), "");
+  assert.equal(BRAND.logoDataUrl("logo.png", Buffer.concat([png, Buffer.alloc(BRAND.MAX_LOGO)])), "");                                  // too big
+  const svg = s => BRAND.logoDataUrl("logo.svg", Buffer.from(s));
+  assert.ok(svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>').startsWith("data:image/svg+xml;base64,"));
+  assert.ok(svg('<?xml version="1.0"?>\n<!-- c -->\n<svg viewBox="0 0 1 1"><use href="#a"/></svg>'));
+  for (const ruim of ['<svg><script>alert(1)</script></svg>', '<svg onload="alert(1)"></svg>', '<svg><image href="https://evil.example/x.png"/></svg>', '<!DOCTYPE svg [<!ENTITY a "b">]><svg></svg>', '<svg><foreignObject>x</foreignObject></svg>', "<html><body>no</body></html>", "", "<svg"]) assert.equal(svg(ruim), "", ruim);
+  assert.equal(BRAND.logoDataUrl("logo.gif", png), ""); assert.equal(BRAND.logoDataUrl("../etc/passwd", png), "");
+  assert.ok(BRAND.isPng(png, BRAND.MAX_ICON) && !BRAND.isPng(png.subarray(0, 12), BRAND.MAX_ICON) && !BRAND.isPng("x", 10));
+});

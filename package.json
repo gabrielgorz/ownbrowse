@@ -40,6 +40,8 @@
       "terminalhost.js",
       "boosts.js",
       "i18n.js",
+      "branding.js",
+      "assets/**",
       "locales/**",
       "boostshost.js",
       "archive.js",

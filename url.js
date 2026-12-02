@@ -57,6 +57,7 @@ const SETTINGS_FIELDS = {
   search: { kind: "string", defaultValue: "https://duckduckgo.com/?q=%s", desc: "http(s) search URL; %s becomes what was typed" },
   home: { kind: "string", defaultValue: "https://duckduckgo.com", desc: "http(s) URL that a new tab opens" },
   language: { kind: "string", values: ["auto", "en", "pt-BR"], defaultValue: "auto", desc: 'language of the interface: "auto" follows the system language (English when there is no translation), or pick "en" / "pt-BR"' },
+  show_logo: { kind: "boolean", defaultValue: true, desc: "show the logo in the bottom of the sidebar; to use your own, put logo.svg or logo.png in the config folder (the Dock/window icon is icon.png there)" },
   sleep_after_min: { kind: "number", min: 0, max: 10080, defaultValue: 30, desc: "minutes idle until a tab sleeps and frees memory; 0 turns it off" },
   archive_after_hours: { kind: "number", min: 0, max: 8760, defaultValue: 0, desc: "hours idle until a loose (unpinned) tab goes to the archive, from where it can be reopened; 0 turns it off (default). Nothing is deleted" },
   history: { kind: "boolean", defaultValue: true, desc: "keep the page history on this computer (it never leaves here); false stops recording (what already exists stays until you clear it)" },
@@ -73,6 +74,7 @@ function validateSettings(a) {
   if (a.history !== undefined && typeof a.history !== "boolean") return tr("settings.history must be true or false");
   if (a.session_per_space !== undefined && typeof a.session_per_space !== "boolean") return tr("settings.session_per_space must be true or false");
   if (a.archive_after_hours !== undefined && !(typeof a.archive_after_hours === "number" && a.archive_after_hours >= 0 && a.archive_after_hours <= 8760)) return tr("settings.archive_after_hours must be a number of hours between 0 and 8760");
+  if (a.show_logo !== undefined && typeof a.show_logo !== "boolean") return tr("settings.show_logo must be true or false");
   if (a.language !== undefined && !SETTINGS_FIELDS.language.values.includes(a.language)) return tr('settings.language must be "auto", "en" or "pt-BR"');
   if (a.sleep_after_min !== undefined && !(typeof a.sleep_after_min === "number" && a.sleep_after_min >= 0 && a.sleep_after_min <= 10080)) return tr("settings.sleep_after_min must be a number of minutes between 0 (off) and 10080");
   return null;

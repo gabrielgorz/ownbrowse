@@ -65,7 +65,7 @@ function render(e) {
       el("button", { title: tr("Close tab"), "aria-label": tr("Close tab"), onclick: ev => { ev.stopPropagation(); nav.closeTabAction(a.id); } }, icon("close")))), a, false));
   $("#tabs").replaceChildren(el("button", { className: "new-tab-row", onclick: () => openPalette("new") }, icon("plus"), tr("New tab")), ...lines);
   // footer: spaces
-  $("#footer").replaceChildren(...e.spaces.map(x => el("button", { className: "space-dot" + (x.id === e.space ? " active" : ""), title: x.name, style: `--c:${x.color}`, onclick: () => nav.selectSpace(x.id) }, el("span"))),
+  $("#footer").replaceChildren(...(currentLogo ? [el("img", { className: "app-logo", src: currentLogo, alt: "", draggable: false })] : []), ...e.spaces.map(x => el("button", { className: "space-dot" + (x.id === e.space ? " active" : ""), title: x.name, style: `--c:${x.color}`, onclick: () => nav.selectSpace(x.id) }, el("span"))),
     el("button", { className: "icon", title: tr("New space"), "aria-label": tr("New space"), onclick: () => openPalette("new", tr("Space ")) }, icon("space")),
     el("button", { id: "btn-downloads", className: "icon" + (D.some(d => d.state === "downloading") ? " active" : ""), title: "Downloads", "aria-label": "Downloads", style: D.length ? "" : "display:none", onclick: () => { $("#downloads-panel").hidden = !$("#downloads-panel").hidden; } }, icon("download")),
     space && el("span", { className: "footer-name", textContent: space.name }));
@@ -279,8 +279,9 @@ function renderDownloads(list) {
     d.state === "downloading" && d.total ? el("div", { className: "bar" }, el("div", { style: `width:${Math.round(100 * d.received / d.total)}%` })) : null)));
   render(E);   // updates the footer button
 }
-let currentLanguage = "en";
-function applyConfig({ settings, css, errors, language, catalog }) {
+let currentLanguage = "en", currentLogo = "";
+function applyConfig({ settings, css, errors, language, catalog, logo }) {
+  if ((logo || "") !== currentLogo) { currentLogo = logo || ""; render(E); }   // the logo (a data: URL from the main process) changed
   if (language && language !== currentLanguage) { currentLanguage = language; setCatalog(catalog); render(E); if (!$("#palette").hidden) renderList(); }   // the language changed: static texts and everything drawn from state are redone
   if (settings) document.body.dataset.tabLayout = settings.tab_layout;
   $("#user-style").textContent = css || "";

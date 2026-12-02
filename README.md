@@ -76,6 +76,9 @@ By default the browser **does not ask for approval** for plugins you install, no
 - **Notes:** "Notes…" in the command bar: type and press Enter. They live in private `.md` files on your computer.
 - **Plugin panels:** a page of the plugin in an isolated tab, with no network (example in `examples/plugins/clock-panel/`).
 
+## Logo and icon
+The logo is a seal (a round stamp with an "O"). It shows at the bottom of the sidebar (`"show_logo"` in `settings.json`) and is the app icon. To use your own, **copy a file into `~/.config/ownbrowse`**: `logo.svg` or `logo.png` (sidebar, up to 512 KB; SVG must be plain, with no scripts) and `icon.png` (Dock/window icon, a PNG up to 2 MB). They apply live; a file that is not acceptable is ignored. The installer's own icon (Finder, shortcuts) is not changed by this.
+
 ## Language
 The code, identifiers, file formats and docs are in English, so anyone can contribute. The interface is in English with a **pt-BR translation**: `"language": "auto"` in `settings.json` follows the system language (or pick `"en"` / `"pt-BR"`). To add a language, see `i18n.js` and `locales/`. The agent guide is always in English.
 

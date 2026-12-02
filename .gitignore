@@ -1,3 +1,5 @@
 node_modules/
 dist/
 *.png
+!build/icon.png
+!assets/icon.png

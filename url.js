@@ -35,6 +35,7 @@ const ACOES_DESC = {
   "instalar-plugin": "abre a barra de comandos para instalar um plugin (pasta local ou https de git); a instalação sempre passa pela sua revisão",
   "importar-dados": "abre a importação de favoritos e histórico de outro navegador (Chrome, Edge, Brave, Firefox, Arc); lê uma CÓPIA, mostra o que achou e só importa depois do seu OK",
   "pedir-ao-agente": "abre a barra de comandos para descrever uma mudança no navegador; o seu agente de IA a faz (com foto antes e botão de desfazer)",
+  "abas-arquivadas": "abre o arquivo: abas soltas que ficaram paradas (ajustes.arquivar_apos_horas) e saíram da barra lateral; escolha uma para reabrir",
   "boosts": "abre os Boosts: estilos (CSS) por site que o agente propõe em boosts.json; só valem depois de você revisar e aprovar",
   "novo-terminal": "abre a lista de terminais (o shell do sistema, o Claude Code e os propostos em terminais.json); um terminal só abre depois de você aprovar o comando exato",
   "fixar-aba": "fixa ou desafixa a aba atual (fixas viram favoritos e persistem)",
@@ -54,6 +55,7 @@ const CAMPOS_AJUSTES = {
   busca: { tipo: "string", padrao: "https://duckduckgo.com/?q=%s", desc: "URL http(s) de busca; %s vira o que foi digitado" },
   inicio: { tipo: "string", padrao: "https://duckduckgo.com", desc: "URL http(s) que a aba nova abre" },
   dormir_apos_min: { tipo: "number", min: 0, max: 10080, padrao: 30, desc: "minutos parada até a aba dormir e liberar memória; 0 desliga" },
+  arquivar_apos_horas: { tipo: "number", min: 0, max: 8760, padrao: 0, desc: "horas parada até uma aba solta (não fixa) ir para o arquivo, de onde dá para reabrir; 0 desliga (padrão). Nada é apagado" },
   historico: { tipo: "boolean", padrao: true, desc: "guardar o histórico de páginas neste computador (nunca sai daqui); false para de registrar (o que já existe fica até você limpar)" },
   barra_de_titulo: { tipo: "string", valores: ["nativa", "propria"], padrao: "nativa", desc: 'Windows e Linux: "nativa" = barra do sistema (padrão); "propria" = os botões da janela ficam sobre a interface, como no Mac. **Ainda não foi testada nesses sistemas.** Vale ao reiniciar; no macOS é sempre integrada' },
   sessao_por_espaco: { tipo: "boolean", padrao: true, desc: "cada espaço tem cookies e logins próprios (como perfis separados); false = todos os espaços compartilham a mesma sessão" },
@@ -67,6 +69,7 @@ function validaAjustes(a) {
   if (a.barra_de_titulo !== undefined && !CAMPOS_AJUSTES.barra_de_titulo.valores.includes(a.barra_de_titulo)) return 'ajustes.barra_de_titulo precisa ser "nativa" ou "propria"';
   if (a.historico !== undefined && typeof a.historico !== "boolean") return "ajustes.historico precisa ser true ou false";
   if (a.sessao_por_espaco !== undefined && typeof a.sessao_por_espaco !== "boolean") return "ajustes.sessao_por_espaco precisa ser true ou false";
+  if (a.arquivar_apos_horas !== undefined && !(typeof a.arquivar_apos_horas === "number" && a.arquivar_apos_horas >= 0 && a.arquivar_apos_horas <= 8760)) return "ajustes.arquivar_apos_horas precisa ser um numero de horas entre 0 e 8760";
   if (a.dormir_apos_min !== undefined && !(typeof a.dormir_apos_min === "number" && a.dormir_apos_min >= 0 && a.dormir_apos_min <= 10080)) return "ajustes.dormir_apos_min precisa ser um numero de minutos entre 0 (desligado) e 10080";
   return null;
 }

@@ -11,6 +11,8 @@ const criaPlugins = require("./pluginhost.js");
 const criaAgente = require("./agentehost.js");
 const criaTerminais = require("./terminalhost.js");
 const criaBoosts = require("./boostshost.js");
+const criaArquivo = require("./arquivohost.js");
+const AQ = require("./arquivo.js");
 const { novaChave, chaveOk } = require("./selos.js");
 const { mimeValido, paraDataUrl, chave, dataUrlOk, LIMITE: LIMITE_FAV } = require("./favicon.js");
 const { API_INTERFACE, comPadroes, atalhosFaltando, escolheInterface, requisicaoDaInterface } = require("./camadas.js");
@@ -43,7 +45,7 @@ function chaveDeSelo(criar = true) {
   if (!criar) return null;
   const nova = novaChave(); fs.mkdirSync(path.dirname(ARQ_CHAVE()), { recursive: true }); fs.writeFileSync(ARQ_CHAVE(), nova, { mode: 0o600 }); return nova;
 }
-let plugins = null, importador = null, agente = null, terminais = null, boosts = null;   // criados quando a janela abre
+let plugins = null, importador = null, agente = null, terminais = null, boosts = null, arquivo = null;   // criados quando a janela abre
 let espacos = [], espaco = null, paleta = false;   // paleta = barra de comandos aberta (a pagina some, porque a view nativa cobriria a interface)
 
 // ---------------------------------------------------------------- pasta de config: semeada com o padrao, e guia do agente reescrito a cada inicio
@@ -286,7 +288,7 @@ const HANDLERS = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
   "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
   "dividir-tela": () => abrePaleta("dividir"), "sair-divisao": () => saiDivisao(),
-  "marcar-pagina": () => alternaMarcador(), "novo-terminal": () => abrePaleta("terminais"), "boosts": () => abrePaleta("boosts"), "pedir-ao-agente": () => abrePaleta("agente"), "importar-dados": () => abrePaleta("importar"), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
+  "marcar-pagina": () => alternaMarcador(), "novo-terminal": () => abrePaleta("terminais"), "boosts": () => abrePaleta("boosts"), "abas-arquivadas": () => abrePaleta("arquivo"), "pedir-ao-agente": () => abrePaleta("agente"), "importar-dados": () => abrePaleta("importar"), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
   "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
   "recarregar": () => ativaWC()?.reload(), "voltar": () => ativaWC()?.navigationHistory.goBack(), "avancar": () => ativaWC()?.navigationHistory.goForward(),
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
@@ -518,6 +520,14 @@ function dormeAbasParadas() {
   }
   if (mudou) estado();
 }
+function arquivaAbasParadas() {   // abas soltas paradas ha `arquivar_apos_horas` saem da barra e vao para o arquivo (reabrir pela barra de comandos); nada e apagado
+  const horas = cfg.ajustes?.arquivar_apos_horas;
+  if (!horas) return;
+  const v = AQ.escolheParaArquivar(abas, { agora: Date.now(), horas, ativa, divisao: divisao?.ids || [], tocando: a => { try { return !a.dormindo && a.view.webContents.isCurrentlyAudible(); } catch { return false; } } });
+  if (!v.length) return;
+  arquivo.guarda(v.map(a => ({ url: a.url, titulo: a.titulo, em: Date.now() })));   // grava ANTES de fechar: se falhar, a aba continua aberta
+  for (const a of v) fechaAba(a.id);
+}
 
 // Lido do arquivo ANTES da janela existir (o titleBarStyle so vale na criacao). Qualquer problema = barra nativa, a opcao segura.
 function barraPropria() {
@@ -588,6 +598,7 @@ if (process.argv.includes("--probar-pty")) {   // `navegador --probar-pty`: prov
   importador = criaImportador({ TESTE });
   agente = criaAgente({ CONFIG, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true) });
   boosts = criaBoosts({ CONFIG, DADOS: app.getPath("userData"), chave: () => chaveDeSelo(true), paginas: () => abas.filter(a => a.tipo !== "terminal" && a.view && !a.view.webContents.isDestroyed()).map(a => a.view.webContents) });
+  arquivo = criaArquivo({ DADOS: app.getPath("userData"), abre: u => novaAba(u) });
   terminais = criaTerminais({ CONFIG, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true), criaAba: (view, meta) => abreAbaTerminal(view, meta) });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
     // macOS: sem barra de titulo, com os tres botoes sobre a barra lateral. Windows/Linux: barra nativa (a personalizada ainda nao foi testada la).
@@ -607,7 +618,7 @@ if (process.argv.includes("--probar-pty")) {   // `navegador --probar-pty`: prov
     const doEspaco = abas.filter(a => a.espaco === espaco);
     doEspaco.length ? ativaAba(doEspaco[0].id) : novaAba();
     vigia();
-    setInterval(dormeAbasParadas, 5000);
+    setInterval(dormeAbasParadas, 5000); setInterval(arquivaAbasParadas, 60000);
     if (TESTE) autoteste();
     if (MEDIR) medir();
   });
@@ -1154,6 +1165,32 @@ async function autoteste() {
     await js("document.querySelector('#revisao-sim').click()");
     ok("agente (tela): fechar o resultado da falha nao deixa nada para tras", await ate(async () => await js("document.querySelector('#revisao').hidden"), 5000) && !(await avisoTexto()).includes("undefined"));
     fs.rmSync(scriptFalso, { force: true }); fs.rmSync(path.join(CONFIG, "eco-prompt.txt"), { force: true }); delete process.env.NAVEGADOR_AGENTE_FALSO;
+
+    // ================= ARQUIVO DE ABAS (fase 6): abas soltas paradas saem da barra e ficam recuperaveis; nada e apagado
+    const arqAbas = arquivo.ARQ, srvA = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<html><title>Parada</title><body>x</body></html>"); }); await new Promise(r => srvA.listen(0, "127.0.0.1", r));
+    const urlA = n => `http://127.0.0.1:${srvA.address().port}/${n}`, velhoA = cfg.ajustes;
+    const parada = novaAba(urlA("parada")), fixaA = novaAba(urlA("fixa")), ativaA = novaAba(urlA("ativa")); await ate(() => !parada.carregando && !fixaA.carregando && !ativaA.carregando, 8000);
+    fixaA.fixa = true; parada.ultimoUso = fixaA.ultimoUso = ativaA.ultimoUso = Date.now() - 48 * 3600000; ativaA.ultimoUso = Date.now(); ativa = ativaA.id;
+    const nAntesAq = abas.length; arquivaAbasParadas();
+    ok("arquivo: com 'arquivar_apos_horas' em 0 (padrao) nada e arquivado", abas.length === nAntesAq && !fs.existsSync(arqAbas));
+    cfg.ajustes = { ...cfg.ajustes, arquivar_apos_horas: 24 }; arquivaAbasParadas(); await espera(300);
+    const gravadas = JSON.parse(fs.readFileSync(arqAbas, "utf8")).abas;
+    ok("arquivo: aba solta parada ha 48 h sai da barra e vai para o arquivo; a ATIVA e a FIXA ficam", !abas.some(a => a.id === parada.id) && abas.some(a => a.id === fixaA.id) && abas.some(a => a.id === ativaA.id) && gravadas.length === 1 && gravadas[0].url === urlA("parada") && gravadas[0].titulo.length > 0);
+    ativaA.ultimoUso = Date.now() - 48 * 3600000; ativa = fixaA.id; ativaA.carregando = true; arquivaAbasParadas(); ativaA.carregando = false; ativa = ativaA.id;
+    ok("arquivo: aba que esta carregando nunca e arquivada", abas.some(a => a.id === ativaA.id));
+    ativaA.ultimoUso = Date.now(); cfg.ajustes = velhoA;
+    HANDLERS["abas-arquivadas"](); await espera(800);
+    ok("arquivo (tela): 'Abas arquivadas' lista a aba guardada", (await js("[...document.querySelectorAll('#paleta-lista li')].map(li => li.textContent).join(' | ')")).includes("127.0.0.1"));
+    const nAbasA = abas.length; await js("[...document.querySelectorAll('#paleta-lista li')].find(li => li.textContent.includes('127.0.0.1'))?.click()");
+    ok("arquivo (tela): escolher reabre numa aba nova e tira do arquivo", await ate(() => abas.length === nAbasA + 1 && abas.at(-1).url.endsWith("/parada") && JSON.parse(fs.readFileSync(arqAbas, "utf8")).abas.length === 0, 8000));
+    fs.writeFileSync(arqAbas, JSON.stringify({ versao: 1, abas: [{ url: "javascript:alert(1)", titulo: "x", em: 1 }, { url: "file:///etc/passwd", titulo: "y", em: 2 }, { url: urlA("boa"), titulo: "Boa\u0007", em: 3 }] }));
+    const lA = await js("nav.arquivoLista()");
+    ok("arquivo: o que esta no disco e dado: so http(s) valido volta (javascript: e file: sao descartados)", lA.length === 1 && lA[0].url === urlA("boa") && !/\u0007/.test(lA[0].titulo));
+    const reabreRuim = await js("nav.arquivoReabrir('javascript:alert(1)', 1)");
+    ok("arquivo: reabrir um endereco que nao esta no arquivo e recusado", reabreRuim.ok === false);
+    await js("nav.arquivoLimpar()");
+    ok("arquivo: esvaziar limpa a lista", (await js("nav.arquivoLista()")).length === 0);
+    for (const a of abas.filter(x => x.url.startsWith("http://127.0.0.1:" + srvA.address().port))) { a.fixa = false; fechaAba(a.id); } srvA.close(); await espera(300);
 
     // ================= BOOSTS (fase 6): CSS por site, proposto pelo agente e ligado so pela pessoa. Hermetico: so 127.0.0.1.
     const boostsArq = path.join(CONFIG, "boosts.json"), boostsAprovArq = boosts.ARQ_APROVADOS, listaB = () => js("nav.boostsLista()");

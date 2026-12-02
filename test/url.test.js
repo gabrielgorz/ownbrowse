@@ -426,3 +426,24 @@ test("boosts: a aprovacao vale so para o CSS e os sites EXATOS (mudar qualquer p
   assert.equal(BO.estadoDaProposta(ap, { ...p, css: p.css + " " }).estado, "mudou"); assert.equal(BO.estadoDaProposta(ap, { ...p, sites: [...p.sites, "bank.com"] }).estado, "mudou"); assert.equal(BO.estadoDaProposta(ap, { ...p, nome: "Outro" }).estado, "nova");
   assert.equal(BO.idDe({ sites: ["a.com"], css: "x" }), BO.idDe({ css: "x", sites: ["a.com"] })); assert.notEqual(BO.idDe({ sites: ["a.com"], css: "x" }), BO.idDe({ sites: ["b.com"], css: "x" }));
 });
+
+const AQ = require("../arquivo.js");
+test("arquivo: so abas soltas, de pagina, http(s) e paradas ha tempo (nunca a ativa, fixa, terminal, divisao, carregando, com som)", () => {
+  const H = 3600000, agora = 100 * H, base = { fixa: false, carregando: false, url: "https://a.com/", ultimoUso: agora - 30 * H };
+  const abas = [{ ...base, id: 1 }, { ...base, id: 2, fixa: true }, { ...base, id: 3, tipo: "terminal", url: "terminal:x" }, { ...base, id: 4 }, { ...base, id: 5 }, { ...base, id: 6, carregando: true }, { ...base, id: 7, ultimoUso: agora - 2 * H },
+    { ...base, id: 8, url: "about:blank" }, { ...base, id: 9, url: "file:///etc/passwd" }, { ...base, id: 10 }, { ...base, id: 11, tipo: "pagina" }];
+  const r = AQ.escolheParaArquivar(abas, { agora, horas: 24, ativa: 4, divisao: [5], tocando: a => a.id === 10 }).map(a => a.id);
+  assert.deepEqual(r, [1, 11]);
+  assert.deepEqual(AQ.escolheParaArquivar(abas, { agora, horas: 0, ativa: 4 }), []); assert.deepEqual(AQ.escolheParaArquivar(abas, { agora, horas: -1, ativa: 4 }), []); assert.deepEqual(AQ.escolheParaArquivar(abas, { agora, horas: NaN, ativa: 4 }), []);
+  assert.deepEqual(AQ.escolheParaArquivar(abas, { agora, horas: 24 * 365, ativa: 4 }), []);
+});
+test("arquivo: o que vem do disco e dado: so http(s), titulo limpo, no maximo 500", () => {
+  const r = AQ.limpaArquivo({ abas: [{ url: "https://a.com/", titulo: "A\u0007\nB", em: 5 }, { url: "javascript:alert(1)", titulo: "x", em: 1 }, { url: "file:///etc/passwd", titulo: "x", em: 1 }, { url: "https://b.com/", titulo: 7, em: 2 }, { url: 5, em: 1 }, null, { url: "https://c.com/", titulo: "sem data" }, { url: "https://d.com/", titulo: "t".repeat(500), em: 3 }] });
+  assert.deepEqual(r.map(x => x.url), ["https://a.com/", "https://b.com/", "https://d.com/"]); assert.equal(r[0].titulo, "A  B"); assert.equal(r[1].titulo, "7"); assert.equal(r[2].titulo.length, 200);
+  assert.deepEqual(AQ.limpaArquivo(null), []); assert.deepEqual(AQ.limpaArquivo({ abas: "x" }), []); assert.equal(AQ.limpaArquivo({ abas: Array.from({ length: 900 }, (_, i) => ({ url: `https://s${i}.com/`, em: i })) }).length, AQ.MAX_ARQUIVO);
+});
+test("arquivo: acrescentar poe a mais nova na frente, sem repetir endereco e com limite", () => {
+  const r = AQ.adiciona([{ url: "https://a.com/", titulo: "velha", em: 1 }, { url: "https://b.com/", titulo: "b", em: 2 }], [{ url: "https://a.com/", titulo: "nova", em: 9 }, { url: "https://c.com/", titulo: "", em: 8 }]);
+  assert.deepEqual(r.map(x => [x.url, x.titulo]), [["https://a.com/", "nova"], ["https://c.com/", "https://c.com/"], ["https://b.com/", "b"]]);
+  assert.equal(AQ.adiciona(Array.from({ length: 500 }, (_, i) => ({ url: `https://s${i}.com/`, titulo: "t", em: i })), [{ url: "https://novo.com/", titulo: "n", em: 1 }]).length, 500);
+});

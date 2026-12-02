@@ -40,6 +40,8 @@
       "terminalhost.js",
       "boosts.js",
       "boostshost.js",
+      "arquivo.js",
+      "arquivohost.js",
       "terminais.js",
       "ptyboot.js",
       "terminal/**",

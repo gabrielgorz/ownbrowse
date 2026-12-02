@@ -145,7 +145,7 @@ body[data-tab-layout="top"] #content { margin: 0 var(--page-margin) var(--page-m
 body[data-tab-layout="top"] #error { margin: 0 var(--page-margin); }
 body[data-tab-layout="top"] #pill2 { flex: 1; }
 /* command bar */
-#palette { position: fixed; inset: 0; background: rgba(8,8,12,.45); backdrop-filter: blur(6px); display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; z-index: 10; }
+#palette { position: fixed; inset: 0; background: rgba(8,8,12,.45); display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; z-index: 10; }
 #palette[hidden] { display: none; }
 #palette-box { width: min(620px, 90vw); border-radius: 16px; background: color-mix(in srgb, var(--space-color) 14%, var(--palette-surface)); border: 1px solid var(--border); box-shadow: 0 24px 70px rgba(0,0,0,.55); overflow: hidden; }
 #palette-input { width: 100%; height: 54px; padding: 0 20px; background: transparent; border: 0; border-bottom: 1px solid var(--border); color: var(--text); font: inherit; font-size: 16px; outline: none; user-select: text; -webkit-user-select: text; }

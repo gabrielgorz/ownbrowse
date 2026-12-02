@@ -573,7 +573,9 @@ ipcMain.handle("import-apply", (_e, id, choice) => {
 ipcMain.on("bookmark-toggle", () => toggleBookmark());
 ipcMain.handle("peek", async (_e, on) => { const shot = on ? await pageSnapshot(1280) : ""; peeking = !!on; sync(); return shot; });
 let windowButtonsHidden = false;   // test hook: what we last asked of the macOS window buttons
-ipcMain.on("window-buttons", (_e, visible) => { windowButtonsHidden = !visible; if (MAC && win && !win.isDestroyed()) win.setWindowButtonVisibility(!!visible); });   // the interface hides them together with the sidebar
+const BUTTONS_AT = { x: 16, y: 19 };
+const placeWindowButtons = () => { if (MAC && win && !win.isDestroyed()) { try { win.setWindowButtonPosition(BUTTONS_AT); } catch { /* closing */ } } };   // macOS forgets the position when the buttons are shown again, on resize and on full screen: we say it again
+ipcMain.on("window-buttons", (_e, visible) => { windowButtonsHidden = !visible; if (MAC && win && !win.isDestroyed()) { win.setWindowButtonVisibility(!!visible); placeWindowButtons(); setTimeout(placeWindowButtons, 60); } });   // the interface hides them together with the sidebar
 ipcMain.on("palette", (_e, isOpen) => { palette = !!isOpen; sync(); });
 ipcMain.on("split", (_e, id) => split(id));
 ipcMain.on("exit-split", () => exitSplit());
@@ -684,7 +686,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   terminals = createTerminals({ CONFIG, automatic, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), createTab: (view, meta) => openTerminalTab(view, meta) });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Ownbrowse", backgroundColor: "#14141a",
     // macOS: no title bar, with the three buttons over the sidebar. Windows/Linux: native bar (the custom one has not been tested there yet).
-    ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 19 } }
+    ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: BUTTONS_AT }
       : customTitleBar() ? { titleBarStyle: "hidden", titleBarOverlay: { color: "#14141a", symbolColor: "#f2f2f6", height: 36 } } : {}),   // Windows/Linux: only if the person turned it on (not tested there)
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, ...(TEST_MODE || MEASURE ? { backgroundThrottling: false } : {}) } });
   if (!MAC) win.setMenuBarVisibility(false);   // no menu bar; the keys.json shortcuts still work
@@ -708,6 +710,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
     if (MEASURE) measure();
   });
   win.on("resize", position);
+  for (const ev of ["resize", "enter-full-screen", "leave-full-screen", "focus", "show", "restore"]) win.on(ev, placeWindowButtons);
   win.on("closed", () => { win = null; windowClosed = true; });   // otherwise the file watcher and other timers touch a destroyed object ("Object has been destroyed")
 });
 app.on("window-all-closed", () => app.quit());
@@ -739,11 +742,12 @@ async function selftest() {
     const revealOnlyWhenCollapsed = await js("document.querySelector('#sidebar-reveal').hidden");   // (false while collapsed)
     await js("document.querySelector('#sidebar-edge').dispatchEvent(new MouseEvent('mouseenter'))"); await wait(900);
     const peeks = (await js("(() => { const c = getComputedStyle(document.querySelector('#sidebar')); return c.display !== 'none' && c.position === 'fixed'; })()")) && peeking && !win.contentView.children.includes(activeTab().view);   // over a picture of the page, the real page hidden meanwhile
-    await js("document.querySelector('#sidebar').dispatchEvent(new MouseEvent('mouseleave'))"); await wait(700);
+    await js("document.querySelector('#sidebar').dispatchEvent(new MouseEvent('mouseleave'))"); await wait(450);
+    const exitAnim = await js("getComputedStyle(document.querySelector('#sidebar')).animationName"); await wait(400);
     const peekEnds = (await js("getComputedStyle(document.querySelector('#sidebar')).display === 'none'")) && !peeking;
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xBack = activeTab().view.getBounds().x;
-    ok(tr("sidebar collapses (the page takes the space and a button to show it appears) and comes back"), xHidden < 30 && revealShown && xBack > 200 && peeks && peekEnds && buttonsHiddenCollapsed && !windowButtonsHidden, `${xHidden} ${revealShown} ${xBack} peek=${peeks}/${peekEnds} buttons=${buttonsHiddenCollapsed}/${windowButtonsHidden}`);
+    ok(tr("sidebar collapses (the page takes the space and a button to show it appears) and comes back"), xHidden < 30 && revealShown && xBack > 200 && peeks && peekEnds && exitAnim === "sidebar-out" && buttonsHiddenCollapsed && !windowButtonsHidden, `${xHidden} ${revealShown} ${xBack} peek=${peeks}/${peekEnds} exit=${exitAnim} buttons=${buttonsHiddenCollapsed}/${windowButtonsHidden}`);
 
     app.focus({ steal: true }); win.focus(); await wait(300);   // the OS must consider the window active, or no webContents can hold the keyboard focus
     activeTab().view.webContents.focus(); await wait(300);   // the keyboard focus is in the page, as when someone is reading it

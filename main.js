@@ -41,6 +41,7 @@ if (TEST_MODE || MEASURE) app.setPath("downloads", fs.mkdtempSync(path.join(os.t
 if (TEST_MODE || MEASURE) { app.commandLine.appendSwitch("disable-backgrounding-occluded-windows"); app.commandLine.appendSwitch("disable-renderer-backgrounding"); app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion"); }
 const MAC = process.platform === "darwin";
 const COLORS = ["#7c7cf5", "#f5a623", "#34c759", "#ff5c8a", "#4cc9f0", "#b07cf5"];
+let welcomePinned = false;   // state.json had the welcome page as a favorite
 let win, tabs = [], active = null, nextId = 1, area = { x: 0, y: 80, width: 800, height: 600 };
 let cfg = { settings: null, keys: null, css: "" };
 // Key of the approval seals: in the app's DATA folder, OUTSIDE the config folder the AI agent writes to (mode 0600).
@@ -177,7 +178,9 @@ function loadState() {
   } catch { /* first time or bad file: starts from scratch */ }
   spaces = d?.spaces || [{ id: 1, name: tr("Main"), color: COLORS[0], pinnedTabs: [] }];
   space = d?.activeSpace ?? spaces[0].id;
-  for (const e of spaces) for (const f of e.pinnedTabs) {   // a pinned tab is born sleeping: it shows in the bar without using memory until you click
+  for (const e of spaces) for (const f of e.pinnedTabs) {
+    if (f.url === "ownbrowse:welcome") { welcomePinned = true; continue; }   // the welcome page is rebuilt at startup (openWelcome), not restored as a site
+    // a pinned tab is born sleeping: it shows in the bar without using memory until you click
     const fx = { id: nextId++, view: null, title: f.title || f.url, url: f.url, favicon: f.favicon, faviconData: "", loading: false, lastUsed: 0, sleeping: true, pinned: true, space: e.id };
     tabs.push(fx);
     setImmediate(() => loadIcon(fx, session.fromPartition(partitionOf(e.id))));   // from the disk cache when there is one; otherwise fetches once
@@ -319,7 +322,7 @@ function save() {
   clearTimeout(saving);
   saving = setTimeout(() => {
     const payload = { version: STATE_VERSION, activeSpace: space, spaces: spaces.map(e => ({ id: e.id, name: e.name, color: e.color,
-      pinnedTabs: tabs.filter(a => a.pinned && a.space === e.id && (a.kind || "page") === "page").map(a => ({ url: a.url, title: a.title, favicon: a.favicon || "" })) })) };
+      pinnedTabs: tabs.filter(a => a.pinned && a.space === e.id && ((a.kind || "page") === "page" || a.kind === "home")).map(a => ({ url: a.url, title: a.title, favicon: a.favicon || "" })) })) };
     try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.writeFileSync(STATE_FILE(), JSON.stringify(payload, null, 2)); } catch (e) { console.error(tr("could not save the state:"), e.message); }
   }, 400);
 }
@@ -446,15 +449,15 @@ function openPanelTab(view, { title, plugin, panel }) {
 const welcomeUrl = () => "data:text/html;charset=utf-8," + encodeURIComponent(WELCOME.welcomeHtml({ tr, keys: cfg.keys, mac: MAC, version: app.getVersion(), configDir: CONFIG, dataDir: app.getPath("userData"), logo: readLogo(), language: i18n.language }));
 const welcomeTab = () => tabs.find(a => a.kind === "home");
 function refreshWelcome() { const a = welcomeTab(); if (a?.view && !a.view.webContents.isDestroyed()) a.view.webContents.loadURL(welcomeUrl()); }
-function openWelcome(pinned = false) {   // pinned: the first launch puts it in the favorites (not kept across restarts: it is not a site)
-  const have = welcomeTab(); if (have) { refreshWelcome(); activateTab(have.id); return have.id; }
+function openWelcome(pinned = false, activate = true) {   // pinned: the first launch puts it in the favorites (not kept across restarts: it is not a site)
+  const have = welcomeTab(); if (have) { refreshWelcome(); if (activate) activateTab(have.id); return have.id; }
   const part = "welcome", ses = session.fromPartition(part);   // no "persist:": nothing stays on disk
   ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|devtools):/.test(d.url) })); ses.setPermissionRequestHandler((_w, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false);
   const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: part, preload: path.join(__dirname, "welcome-preload.js") } });
   const wc = view.webContents; wc.on("will-navigate", e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: "deny" }));
   const a = { id: nextId++, view, title: tr("Welcome"), url: "ownbrowse:welcome", favicon: "", faviconData: "", loading: false, lastUsed: Date.now(), sleeping: false, pinned, space, kind: "home" };
   wc.on("focus", () => { if (splitView?.ids.includes(a.id) && active !== a.id) { active = a.id; a.lastUsed = Date.now(); state(); } });
-  tabs.push(a); wc.loadURL(welcomeUrl()); activateTab(a.id); return a.id;
+  tabs.push(a); wc.loadURL(welcomeUrl()); if (activate) activateTab(a.id); else state(); return a.id;
 }
 ipcMain.on("welcome-action", (e, action) => {   // only the welcome tab, and only an action from the fixed list
   const t = welcomeTab(); if (!t || t.view?.webContents.id !== e.sender.id || !WELCOME.ACTIONS.includes(action) || typeof HANDLERS[action] !== "function") return;
@@ -710,7 +713,8 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
     const inSpace = tabs.filter(a => a.space === space);
     inSpace.length ? activateTab(inSpace[0].id) : newTab();
     const seen = path.join(app.getPath("userData"), "welcome-seen");   // the very first launch opens the welcome page once
-    if (!TEST_MODE && !fs.existsSync(seen)) { try { fs.mkdirSync(path.dirname(seen), { recursive: true }); fs.writeFileSync(seen, "1"); openWelcome(true); } catch { /* it is only a welcome */ } }
+    if (!TEST_MODE && !fs.existsSync(seen)) { try { fs.mkdirSync(path.dirname(seen), { recursive: true }); fs.writeFileSync(seen, "1"); openWelcome(true); save(); } catch { /* it is only a welcome */ } }
+    else if (!TEST_MODE && welcomePinned) openWelcome(true, false);   // it stays in the favorites until the person unpins or closes it
     watch();
     setInterval(sleepIdleTabs, 5000); setInterval(archiveIdleTabs, 60000);
     if (TEST_MODE) selftest();

@@ -96,11 +96,12 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const STATE_VERSION = 1;   // bump it when the format of state.json changes and write the migration in cleanState
 // File written by a NEWER version of the app: do not read or overwrite it (main keeps it aside and starts empty).
 const futureState = d => !!d && Number.isInteger(d.version) && d.version > STATE_VERSION;
+const WELCOME_URL = "ownbrowse:welcome";   // the welcome page can be a favorite: the only internal address allowed in pinnedTabs
 function cleanState(d) {
   if (!d || !Array.isArray(d.spaces) || futureState(d) || (d.version !== undefined && !Number.isInteger(d.version))) return null;   // without "version" = format 1 (before the field)
   const spaces = d.spaces.filter(e => e && Number.isInteger(e.id) && typeof e.name === "string" && COLOR.test(e.color)).slice(0, 20).map(e => ({
     id: e.id, name: e.name.slice(0, 40), color: e.color,
-    pinnedTabs: (Array.isArray(e.pinnedTabs) ? e.pinnedTabs : []).filter(f => f && isAllowed(f.url)).slice(0, 100).map(f => ({
+    pinnedTabs: (Array.isArray(e.pinnedTabs) ? e.pinnedTabs : []).filter(f => f && (f.url === WELCOME_URL || isAllowed(f.url))).slice(0, 100).map(f => ({
       url: f.url, title: String(f.title || "").slice(0, 200), favicon: /^https?:\/\//.test(f.favicon || "") ? f.favicon : "" })) }));
   if (!spaces.length) return null;
   return { version: STATE_VERSION, spaces, activeSpace: spaces.some(e => e.id === d.activeSpace) ? d.activeSpace : spaces[0].id };

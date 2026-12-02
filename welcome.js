@@ -17,37 +17,64 @@ function welcomeHtml({ tr, keys, mac, version, configDir, dataDir, logo = "", la
   const kbd = a => (k(a) ? `<kbd>${esc(k(a))}</kbd>` : "");
   const btn = (action, label) => `<button type="button" data-action="${esc(action)}">${esc(label)}</button>`;
   const row = (action, label) => `<li><span>${esc(label)}</span>${kbd(action)}</li>`;
-  const card = (title, body) => `<section class="card"><h2>${esc(title)}</h2>${body}</section>`;
+  let chapter = 0;   // each card is a "chapter" of the scrolling story: a big sticky title on the left, the content revealing on the right
+  const card = (title, body, extra = "") => { chapter++; return `<section class="chapter" id="c${chapter}" data-title="${esc(title)}"><div class="side"><span class="num">0${chapter}</span><h2>${esc(title)}</h2>${extra}</div><div class="body rv">${body}</div></section>`; };
   return `<!doctype html>
 <html lang="${esc(language)}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'">
 <title>${esc(tr("Welcome to Ownbrowse"))}</title>
 <style>
-:root { --bg: #14141a; --card: #1d1d26; --line: #2c2c3a; --fg: #ececf3; --muted: #a3a3b8; --accent: #8a8af8; --on-accent: #14141a; color-scheme: dark; }
-@media (prefers-color-scheme: light) { :root { --bg: #f4f4f7; --card: #ffffff; --line: #dcdce6; --fg: #1b1b24; --muted: #5e5e70; --accent: #5a5ae6; --on-accent: #ffffff; color-scheme: light; } }
+:root { --bg: #0e0e14; --card: #1b1b26; --line: #2b2b3b; --fg: #f1f1f7; --muted: #a6a6bd; --hue: 255; --accent: hsl(var(--hue) 88% 72%); --accent2: hsl(calc(var(--hue) + 60) 90% 66%); --on-accent: #0e0e14; color-scheme: dark; }
+@media (prefers-color-scheme: light) { :root { --bg: #f6f6fa; --card: #ffffff; --line: #dedeea; --fg: #17171f; --muted: #5d5d72; --accent: hsl(var(--hue) 78% 54%); --accent2: hsl(calc(var(--hue) + 60) 80% 52%); --on-accent: #ffffff; color-scheme: light; } }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-main { max-width: 880px; margin: 0 auto; padding: 40px 20px 64px; }
-header { display: flex; gap: 16px; align-items: center; margin-bottom: 8px; }
-header img { width: 56px; height: 56px; }
-h1 { margin: 0; font-size: 28px; letter-spacing: -.01em; text-wrap: balance; }
-.lead { color: var(--muted); max-width: 62ch; margin: 6px 0 26px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; min-width: 0; }
-h2 { margin: 0 0 10px; font-size: 16px; }
-ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
-li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+html { scroll-behavior: smooth; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+#progress { position: fixed; top: 0; left: 0; height: 3px; width: 100%; transform-origin: 0 0; transform: scaleX(var(--p, 0)); background: linear-gradient(90deg, var(--accent), var(--accent2)); z-index: 10; }
+.blob { position: fixed; border-radius: 50%; filter: blur(90px); opacity: .32; pointer-events: none; z-index: 0; transform: translate3d(0, calc(var(--sy, 0) * var(--k, .1) * -1px), 0); }
+.blob.a { width: 46vw; height: 46vw; left: -12vw; top: -10vw; background: var(--accent); }
+.blob.b { width: 40vw; height: 40vw; right: -10vw; top: 38vh; background: var(--accent2); --k: .2; }
+main { position: relative; z-index: 1; }
+.hero { min-height: 100vh; display: grid; place-content: center; justify-items: center; text-align: center; padding: 40px 24px; gap: 18px; }
+.hero img { width: 88px; height: 88px; filter: drop-shadow(0 12px 30px color-mix(in srgb, var(--accent) 50%, transparent)); }
+.hero h1 { margin: 0; font-size: clamp(40px, 9vw, 92px); line-height: 1.02; letter-spacing: -.035em; text-wrap: balance; background: linear-gradient(120deg, var(--fg) 20%, var(--accent) 60%, var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lead { color: var(--muted); max-width: 54ch; margin: 0; font-size: clamp(16px, 2.2vw, 21px); }
+.cue { margin-top: 34px; color: var(--muted); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; display: grid; justify-items: center; gap: 8px; }
+.cue::after { content: ""; width: 1.5px; height: 44px; background: linear-gradient(var(--accent), transparent); animation: cue 1.8s ease-in-out infinite; transform-origin: top; }
+@keyframes cue { 0% { transform: scaleY(0); } 60% { transform: scaleY(1); } 100% { transform: scaleY(1); opacity: 0; } }
+.chapter { display: grid; grid-template-columns: minmax(220px, 5fr) 7fr; gap: clamp(24px, 6vw, 90px); max-width: 1080px; margin: 0 auto; padding: 14vh 28px; align-items: start; }
+.side { position: sticky; top: 18vh; }
+.num { font: 600 14px ui-monospace, Menlo, monospace; color: var(--accent); letter-spacing: .12em; }
+h2 { margin: 6px 0 18px; font-size: clamp(30px, 5vw, 54px); line-height: 1.05; letter-spacing: -.03em; text-wrap: balance; }
+.body { background: color-mix(in srgb, var(--card) 86%, transparent); border: 1px solid var(--line); border-radius: 22px; padding: 26px 28px; backdrop-filter: blur(10px); }
+ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+li { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+li:last-child { border-bottom: 0; padding-bottom: 0; }
 li span { min-width: 0; }
-p { margin: 0 0 10px; color: var(--muted); }
-kbd { font: 12px ui-monospace, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
-button { font: inherit; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 9px; padding: 7px 13px; cursor: pointer; margin: 4px 6px 0 0; }
-button:hover { filter: brightness(1.08); } button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
-code { font: 12.5px ui-monospace, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; overflow-wrap: anywhere; }
-footer { margin-top: 26px; color: var(--muted); font-size: 13px; }
-</style></head><body><main>
-<header>${logo ? `<img alt="" src="${esc(logo)}">` : ""}<div><h1>${esc(tr("Welcome to Ownbrowse"))}</h1></div></header>
+p { margin: 0 0 12px; color: var(--muted); }
+kbd { font: 12px ui-monospace, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 7px; padding: 2px 8px; white-space: nowrap; }
+button { font: inherit; font-weight: 600; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 999px; padding: 9px 18px; cursor: pointer; margin: 6px 8px 0 0; transition: transform .15s, filter .15s; }
+button:hover { filter: brightness(1.1); transform: translateY(-1px); } button:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; overflow-wrap: anywhere; }
+.mock { margin-top: 22px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 55%, var(--bg)), color-mix(in srgb, var(--accent2) 30%, var(--bg))); box-shadow: 0 20px 50px color-mix(in srgb, var(--accent) 25%, transparent); transform: perspective(900px) rotateY(calc(var(--p, 0) * -14deg + 7deg)) rotateX(3deg); transition: transform .2s; }
+.mock-bar { display: flex; gap: 6px; padding: 10px 12px; } .mock-bar i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.55); }
+.mock-win { display: grid; grid-template-columns: 30% 1fr; gap: 10px; padding: 0 12px 12px; height: 120px; }
+.mock-side, .mock-page { display: grid; align-content: start; gap: 8px; } .mock b { display: block; height: 14px; border-radius: 7px; background: rgba(255,255,255,.28); } .mock-page { background: rgba(255,255,255,.16); border-radius: 10px; padding: 10px; } .mock-page b:first-child { width: 70%; }
+.closing { text-align: center; padding: 16vh 24px 12vh; color: var(--muted); font-size: 14px; display: grid; gap: 14px; justify-items: center; }
+.closing .big { font-size: clamp(28px, 5vw, 48px); letter-spacing: -.03em; color: var(--fg); font-weight: 650; }
+#dots { position: fixed; right: 18px; top: 50%; transform: translateY(-50%); display: grid; gap: 12px; z-index: 5; }
+#dots a { width: 9px; height: 9px; border-radius: 50%; background: var(--line); transition: transform .2s, background .2s; display: block; }
+#dots a.on { background: var(--accent); transform: scale(1.5); }
+.js .rv { opacity: 0; transform: translateY(34px); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.7,.2,1); }
+.js .rv.in { opacity: 1; transform: none; }
+.js .rv li { opacity: 0; transform: translateY(14px); transition: opacity .5s ease, transform .5s ease; transition-delay: calc(var(--i, 0) * 70ms + 150ms); }
+.js .rv.in li { opacity: 1; transform: none; }
+@media (max-width: 780px) { .chapter { grid-template-columns: 1fr; padding: 9vh 20px; } .side { position: static; } #dots { display: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .js .rv, .js .rv li { opacity: 1; transform: none; transition: none; } .cue::after, .blob, .mock { animation: none; transform: none; transition: none; } }
+</style></head><body><div id="progress"></div><div class="blob a"></div><div class="blob b"></div><nav id="dots" aria-label="${esc(tr("Welcome"))}"></nav><main>
+<header class="hero">${logo ? `<img alt="" src="${esc(logo)}">` : ""}<h1>${esc(tr("Welcome to Ownbrowse"))}</h1>
 <p class="lead">${esc(tr("A browser whose interface is made of files that belong to you. Nothing here is locked: you, or your AI, can change anything, and an update never undoes it."))}</p>
-<div class="grid">
+<div>${btn("palette-new-tab", tr("Open the command bar"))}</div><div class="cue">${esc(tr("Scroll to explore"))}</div></header>
+
 ${card(tr("Get around"), `<ul>
 ${row("palette-new-tab", tr("Open the command bar: search, type an address, find a tab"))}
 ${row("palette-address", tr("Go to an address in this tab"))}
@@ -59,7 +86,7 @@ ${row("close-tab", tr("Close the tab"))}
 </ul><p style="margin-top:12px">${esc(tr("Type \"space Name\" in the command bar to create a space: each space has its own tabs, color and logins."))}</p>${btn("palette-new-tab", tr("Open the command bar"))}`)}
 ${card(tr("Make it yours"), `<p>${esc(tr("Open the command bar, type what you want different and choose \"Ask the agent\". Your AI agent changes your files, shows what changed and lets you undo it."))}</p>
 ${btn("ask-agent", tr("Ask the agent"))}${btn("settings", tr("Settings"))}
-<ul style="margin-top:12px"><li><span><code>style.css</code> ${esc(tr("colors, spacing, animations"))}</span></li><li><span><code>settings.json</code> ${esc(tr("layout, search, language, theme"))}</span></li><li><span><code>keys.json</code> ${esc(tr("your shortcuts"))}</span></li><li><span><code>logo.svg</code> <code>icon.png</code> ${esc(tr("your own logo and app icon"))}</span></li></ul>`)}
+<ul style="margin-top:12px"><li><span><code>style.css</code> ${esc(tr("colors, spacing, animations"))}</span></li><li><span><code>settings.json</code> ${esc(tr("layout, search, language, theme"))}</span></li><li><span><code>keys.json</code> ${esc(tr("your shortcuts"))}</span></li><li><span><code>logo.svg</code> <code>icon.png</code> ${esc(tr("your own logo and app icon"))}</span></li></ul>`, `<div class="mock" aria-hidden="true"><div class="mock-bar"><i></i><i></i><i></i></div><div class="mock-win"><div class="mock-side"><b></b><b></b><b></b><b></b></div><div class="mock-page"><b></b><b></b><b></b></div></div></div>`)}
 ${card(tr("More tools"), `<ul>
 <li><span>${esc(tr("Notes: private, only on this computer"))}</span>${btn("notes", tr("Notes"))}</li>
 <li><span>${esc(tr("A real terminal in a tab, with your AI CLI"))}</span>${btn("new-terminal", tr("Terminal"))}</li>
@@ -76,10 +103,25 @@ ${card(tr("Safe by design"), `<ul>
 <li><span>${esc(tr("In Settings you can turn on \"Require my approval\" to review everything first."))}</span></li>
 </ul>`)}
 ${card(tr("Where your files are"), `<p>${esc(tr("Your configuration (edit freely, it applies live):"))}</p><p><code>${esc(configDir)}</code></p><p>${esc(tr("Your data (history, bookmarks, notes):"))}</p><p><code>${esc(dataDir)}</code></p><p>${esc(tr("Emergency exit if you break something:"))} <kbd>${esc(showKey("Control+Alt+Shift+Escape", mac))}</kbd></p>`)}
-</div>
-<footer>Ownbrowse ${esc(version || "")} · ${esc(tr("This page lives in the command bar: search for \"How to use\" to open it again."))}</footer>
+<footer class="closing"><div class="big">Ownbrowse</div><div>${esc(version || "")} · ${esc(tr("This page lives in the command bar: search for \"How to use\" to open it again."))}</div></footer>
 </main>
-<script>document.addEventListener("click", function (e) { var b = e.target.closest("[data-action]"); if (b && window.welcome) window.welcome.run(b.getAttribute("data-action")); });</script>
+<script>
+document.documentElement.classList.add("js");
+document.addEventListener("click", function (e) { var b = e.target.closest("[data-action]"); if (b && window.welcome) window.welcome.run(b.getAttribute("data-action")); });
+(function () {
+  var root = document.documentElement, still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.querySelectorAll(".rv li").forEach(function (li, n) { li.style.setProperty("--i", n % 8); });
+  var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }); }, { threshold: .15 });
+  document.querySelectorAll(".rv").forEach(function (n) { io.observe(n); });
+  var dots = document.getElementById("dots"), chapters = [].slice.call(document.querySelectorAll(".chapter"));
+  chapters.forEach(function (c) { var a = document.createElement("a"); a.href = "#" + c.id; a.title = c.getAttribute("data-title"); dots.appendChild(a); });
+  var co = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) [].forEach.call(dots.children, function (a) { a.classList.toggle("on", a.getAttribute("href") === "#" + e.target.id); }); }); }, { rootMargin: "-45% 0px -45% 0px" });
+  chapters.forEach(function (c) { co.observe(c); });
+  var tick = false;
+  function frame() { tick = false; var max = Math.max(1, root.scrollHeight - innerHeight), p = Math.min(1, scrollY / max); root.style.setProperty("--p", p.toFixed(4)); root.style.setProperty("--sy", String(Math.round(scrollY))); if (!still) root.style.setProperty("--hue", String(Math.round(255 + p * 110))); }
+  addEventListener("scroll", function () { if (!tick) { tick = true; requestAnimationFrame(frame); } }, { passive: true }); frame();
+})();
+</script>
 </body></html>`;
 }
 module.exports = { ACTIONS, welcomeHtml, showKey, keyOf, esc };

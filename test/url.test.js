@@ -541,3 +541,8 @@ test("terminals: the built-in profile name and every key are language-independen
   const I = require("../i18n.js"), TM2 = require("../terminals.js"), names = lang => I.withLanguage(lang, () => TM2.builtins({ shell: "/bin/sh", hasClaude: true }).map(p => p.name).join());
   assert.equal(names("en"), "System shell,Claude Code"); assert.equal(names("pt-BR"), names("en"));
 });
+
+test("state: the welcome page can be a favorite (the only internal address allowed in pinnedTabs); other made-up addresses are still dropped", () => {
+  const st = cleanState({ spaces: [{ id: 1, name: "Main", color: "#7c7cf5", pinnedTabs: [{ url: "ownbrowse:welcome", title: "Welcome" }, { url: "ownbrowse:other" }, { url: "javascript:alert(1)" }, { url: "https://example.com/" }] }], activeSpace: 1 });
+  assert.deepEqual(st.spaces[0].pinnedTabs.map(f => f.url), ["ownbrowse:welcome", "https://example.com/"]);
+});

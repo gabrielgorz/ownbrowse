@@ -525,7 +525,7 @@ test("welcome: shortcuts are shown for the system, paths are escaped, nothing lo
 
 test("interface: every id referenced by aria-*/for exists, and every CSS class the JS puts on an element has a rule (guards the renames)", () => {
   const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8"), html = read("shell/index.html"), js = read("shell/shell.js"), css = read("shell/base.css");
-  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]), ...[...js.matchAll(/\bid:\s*"([^"$]+)"/g)].map(m => m[1]));
+  const ids = new Set([...[...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]), ...[...js.matchAll(/\bid:\s*"([^"$]+)"/g)].map(m => m[1])]);   // (ids made by the JS count too)
   for (const m of html.matchAll(/(?:aria-labelledby|aria-describedby|aria-controls| for)="([^"]+)"/g)) assert.ok(ids.has(m[1]), `id "${m[1]}" does not exist`);
   for (const m of js.matchAll(/\$\("#([a-z0-9-]+)"\)/g)) assert.ok(ids.has(m[1]) || /^(downloads-panel|imp-[a-z]+)$/.test(m[1]), `$("#${m[1]}") does not exist in index.html`);
   const rules = new Set([...css.matchAll(/\.([a-z][a-z0-9-]+)/g)].map(m => m[1])), used = new Set();

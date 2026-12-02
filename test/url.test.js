@@ -384,3 +384,45 @@ test("terminais: o comando e iniciado SEM shell interpretando (programa e argume
   assert.equal(TM.shellDoSistema({ plataforma: "linux", env: {}, existe: () => false }), "/bin/bash"); assert.equal(TM.shellDoSistema({ plataforma: "win32", env: { ComSpec: "C:\\W\\cmd.exe" }, existe: () => true }), "C:\\W\\cmd.exe");
   assert.deepEqual(TM.integrados({ shell: "/bin/zsh", temClaude: false }).map(p => p.nome), ["Shell do sistema"]); assert.deepEqual(TM.integrados({ shell: "/bin/zsh", temClaude: true }).map(p => p.nome), ["Shell do sistema", "Claude Code"]);
 });
+
+const BO = require("../boosts.js");
+const b0 = { nome: "Leitura", sites: ["Exemplo.com", "*.wikipedia.org"], css: "body { max-width: 70ch; margin: auto; } /* ok */ a { color: #06c }" };
+test("boosts: proposta valida e normalizada (sites em minusculo, sem repetir)", () => {
+  assert.deepEqual(BO.validaProposta({ ...b0, nome: " Leitura ", sites: ["Exemplo.com", "exemplo.com"] }).boost, { nome: "Leitura", sites: ["exemplo.com"], css: b0.css });
+  assert.deepEqual(BO.validaProposta({ ...b0, sites: ["localhost", "127.0.0.1"] }).boost.sites, ["localhost", "127.0.0.1"]);
+  assert.ok(BO.validaProposta({ nome: "i", sites: ["a.b.co.uk"], css: "p{background:url(data:image/png;base64,AAA)}" }).boost);
+});
+test("boosts: so CSS visual e local; tudo o que le dados, carrega de fora ou roda codigo e recusado", () => {
+  const ruim = css => assert.ok(BO.validaProposta({ ...b0, css }).erro, String(css).slice(0, 60));
+  for (const css of ["@import 'https://x.com/a.css';", "@IMPORT url(x)", 'input[value^="a"] { background: url(https://evil.example/a) }', "a{background:url( 'http://e/x' )}", "a{background:URL(//e/x)}", "a{background:u\\72l(http://e/x)}",
+    "a{background:image-set('http://e/x' 1x)}", "@font-face{font-family:x;src:local(y)}", "a{width:expression(alert(1))}", "a{behavior:url(x.htc)}", "a{-moz-binding:x}", "a{background:url(javascript:alert(1))}",
+    "</style><script>alert(1)</script>", "a{}<!--", "a{ x: \u0000 }", "", "   ", "x".repeat(BO.MAX_CSS + 1), 5, null]) ruim(css);
+  ruim("/* esconde */ @import/**/'https://e/a.css';");        // comentario no meio nao esconde a palavra
+});
+test("boosts: nome e sites validados (sem esquema, porta, caminho, coringa solto)", () => {
+  const ruim = p => assert.ok(BO.validaProposta({ ...b0, ...p }).erro, JSON.stringify(p).slice(0, 70));
+  for (const n of ["", "  ", "a".repeat(41), "a\nb", 5]) ruim({ nome: n });
+  for (const s of ["https://exemplo.com", "exemplo.com/x", "exemplo.com:8080", "*", "*.com", "com", "*exemplo.com", "exe mplo.com", "-a.com", "a..com", "*.localhost", "*.127.0.0.1", "1.2.3", "[::1]", "", 5]) ruim({ sites: [s] });
+  ruim({ sites: [] }); ruim({ sites: "exemplo.com" }); ruim({ sites: Array.from({ length: 11 }, (_, i) => `s${i}.com`) });
+  assert.ok(BO.validaProposta(null).erro && BO.validaProposta([]).erro && BO.validaProposta("x").erro);
+});
+test("boosts: boosts.json (lista ou objeto) entrega so os validos, sem repetir nome e no maximo 30", () => {
+  const r = BO.limpaPropostas({ boosts: [b0, { ...b0, nome: "leitura" }, { ...b0, nome: "Mau", css: "@import 'x';" }, null, { ...b0, nome: "Outro" }] });
+  assert.deepEqual(r.validos.map(b => b.nome), ["Leitura", "Outro"]); assert.equal(r.recusados.length, 3);
+  assert.equal(BO.limpaPropostas([b0]).validos.length, 1); assert.deepEqual(BO.limpaPropostas(undefined), { validos: [], recusados: [] }); assert.equal(BO.limpaPropostas("texto").recusados.length, 1);
+  assert.equal(BO.limpaPropostas(Array.from({ length: 60 }, (_, i) => ({ ...b0, nome: "n" + i }))).validos.length, BO.MAX_BOOSTS);
+});
+test("boosts: o site casa por host exato ou *.dominio, so em http(s)", () => {
+  assert.ok(BO.casaSite("exemplo.com", "EXEMPLO.com") && !BO.casaSite("exemplo.com", "www.exemplo.com") && !BO.casaSite("exemplo.com", "exemplo.com.evil.io") && !BO.casaSite("exemplo.com", "meuexemplo.com"));
+  assert.ok(BO.casaSite("*.exemplo.com", "www.exemplo.com") && BO.casaSite("*.exemplo.com", "a.b.exemplo.com") && !BO.casaSite("*.exemplo.com", "exemplo.com") && !BO.casaSite("*.exemplo.com", "xexemplo.com") && !BO.casaSite("*.exemplo.com", "exemplo.com.evil.io"));
+  const ap = [{ nome: "A", id: "i", sites: ["exemplo.com"], css: "a{}" }, { nome: "B", id: "j", sites: ["*.exemplo.com", "outro.org"], css: "b{}" }];
+  assert.equal(BO.cssParaUrl(ap, "https://exemplo.com/p?q=1"), "a{}"); assert.equal(BO.cssParaUrl(ap, "http://www.exemplo.com/"), "b{}"); assert.equal(BO.cssParaUrl(ap, "https://x.outro.org/") , "");
+  assert.equal(BO.cssParaUrl(ap, "https://outro.org/"), "b{}"); assert.equal(BO.cssParaUrl(ap, "file:///etc/hosts"), ""); assert.equal(BO.cssParaUrl(ap, "about:blank"), ""); assert.equal(BO.cssParaUrl(ap, "terminal:Claude"), ""); assert.equal(BO.cssParaUrl(ap, "lixo"), "");
+  assert.equal(BO.cssParaUrl(ap, "https://evil.io/exemplo.com"), "");  assert.equal(BO.cssParaUrl(ap, "https://exemplo.com@evil.io/"), "");
+});
+test("boosts: a aprovacao vale so para o CSS e os sites EXATOS (mudar qualquer parte pede aprovar de novo)", () => {
+  const p = BO.validaProposta(b0).boost, ap = [{ nome: p.nome, id: BO.idDe(p), sites: p.sites, css: p.css }];
+  assert.equal(BO.estadoDaProposta(ap, p).estado, "aprovado");
+  assert.equal(BO.estadoDaProposta(ap, { ...p, css: p.css + " " }).estado, "mudou"); assert.equal(BO.estadoDaProposta(ap, { ...p, sites: [...p.sites, "bank.com"] }).estado, "mudou"); assert.equal(BO.estadoDaProposta(ap, { ...p, nome: "Outro" }).estado, "nova");
+  assert.equal(BO.idDe({ sites: ["a.com"], css: "x" }), BO.idDe({ css: "x", sites: ["a.com"] })); assert.notEqual(BO.idDe({ sites: ["a.com"], css: "x" }), BO.idDe({ sites: ["b.com"], css: "x" }));
+});

@@ -3,7 +3,7 @@
 const path = require("node:path");
 
 // O que o agente pode mexer e o que a foto "antes/depois" cobre: a camada da PESSOA. Nunca o lock, nem os arquivos gerados.
-const CAMADA_USUARIO = ["ajustes.json", "teclas.json", "estilo.css", "minhas-instrucoes.md", "terminais.json", "interface", "plugins", "meus-plugins"];
+const CAMADA_USUARIO = ["ajustes.json", "teclas.json", "estilo.css", "minhas-instrucoes.md", "terminais.json", "boosts.json", "interface", "plugins", "meus-plugins"];
 const IGNORAR = [".removidos"];   // pasta de plugins removidos/antigos: nao entra na foto (so cresceria)
 const MAX_PEDIDO = 2000;
 

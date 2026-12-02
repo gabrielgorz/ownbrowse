@@ -166,6 +166,15 @@ function mostraResultadoAgente(r) {
       el("button", { className: "rev-botao", textContent: "Revisar e instalar…", onclick: () => { fechaOverlayAgente(); nav.instalarPlugin(p.caminho).then(abreRevisao); } }))),
     !r.podeDesfazer && !r.falhou ? el("p", { className: "rev-nota", textContent: "Nada foi alterado." }) : null], r.podeDesfazer ? "Manter" : "Fechar", r.podeDesfazer ? "Desfazer" : null);
 }
+function abreAprovacaoBoost(res) {
+  if (!res.ok) { mostraAviso("Boost", res.erro); return; }
+  const r = res.revisao; revisaoId = r.id; revisaoTipo = "boost-aprovacao";
+  abreOverlay(`Ligar o boost «${r.nome}»?`, [
+    el("p", { textContent: "Um boost aplica um estilo (CSS) às páginas dos sites abaixo. Só CSS: nenhum código roda nelas. Fica ligado só para este CSS e estes sites exatos; se o agente mudar qualquer coisa, volta a pedir revisão." }),
+    el("div", { className: "rev-bloco" }, el("b", { textContent: "Sites" }), ...r.sites.map(s => el("div", { className: "rev-item", textContent: s }))),
+    el("div", { className: "rev-bloco" }, el("b", { textContent: `CSS (${r.linhas} linha${r.linhas > 1 ? "s" : ""})` }), el("pre", { className: "rev-pre", textContent: r.css })),
+    el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: "Cuidado" }), el("div", { className: "rev-nota", textContent: "Estilo também pode esconder ou disfarçar partes de um site (por exemplo um aviso ou um botão). Confira o CSS antes de ligar." }))], "Ligar", "Cancelar");
+}
 function abreAprovacaoTerminal(res) {
   if (!res.ok) { mostraAviso("Terminal", res.erro); return; }
   const r = res.revisao; revisaoId = r.id; revisaoTipo = "terminal-aprovacao";
@@ -178,6 +187,11 @@ function abreAprovacaoTerminal(res) {
 }
 function fechaRevisao(aceitar) {
   if (revisaoTipo === "agente-trabalhando") { nav.agenteCancelar(); return; }   // a tela fica ate o resultado chegar
+  if (revisaoTipo === "boost-aprovacao") {
+    const id = revisaoId; fechaOverlayAgente();
+    if (aceitar) nav.boostsAprovar(id).then(x => mostraAviso("Boost", x.ok ? "boost ligado" : x.erro));
+    return;
+  }
   if (revisaoTipo === "terminal-aprovacao") {
     if (!aceitar) { fechaOverlayAgente(); return; }
     const id = revisaoId;
@@ -253,15 +267,15 @@ function aplicaConfig({ ajustes, css, erros }) {
 function medeArea() { const r = $("#conteudo").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
 
 // ---------------------------------------------------------------- barra de comandos
-let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], listaPlugins = [], fontesImportar = [], termLista = { itens: [], recusados: [] };   // sugestoes = historico que casa com o que foi digitado
+let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], listaPlugins = [], fontesImportar = [], termLista = { itens: [], recusados: [] }, boostLista = { itens: [], recusados: [] };   // sugestoes = historico que casa com o que foi digitado
 let pedido = 0;
-function buscaSugestoes() { nav.terminalLista().then(r => { termLista = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "importar") nav.importarFontes().then(r => { fontesImportar = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
+function buscaSugestoes() { nav.boostsLista().then(r => { boostLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.terminalLista().then(r => { termLista = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "importar") nav.importarFontes().then(r => { fontesImportar = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
 function abrePaleta(m, prefixo = "") {
   modo = m;
   const a = E.abas.find(x => x.id === E.ativa);
   $("#paleta").hidden = false;
   nav.paleta(true);   // esconde a pagina (a view nativa cobriria esta tela)
-  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : m === "plugin-instalar" ? "Cole o endereço https do git ou o caminho da pasta do plugin" : m === "terminais" ? "Escolha um terminal" : m === "agente" ? "Descreva o que você quer mudar no navegador" : m === "importar" ? "Escolha de onde importar" : m === "importar-arquivo" ? "Caminho completo do arquivo do Arc (.md ou .json)" : m === "plugins" ? "Filtrar plugins" : "Pesquise, digite um endereço ou um comando";
+  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : m === "plugin-instalar" ? "Cole o endereço https do git ou o caminho da pasta do plugin" : m === "boosts" ? "Boosts: estilos por site" : m === "terminais" ? "Escolha um terminal" : m === "agente" ? "Descreva o que você quer mudar no navegador" : m === "importar" ? "Escolha de onde importar" : m === "importar-arquivo" ? "Caminho completo do arquivo do Arc (.md ou .json)" : m === "plugins" ? "Filtrar plugins" : "Pesquise, digite um endereço ou um comando";
   $("#paleta-q").value = prefixo || (m === "atual" && a && a.url !== "about:blank" ? a.url : "");
   sel = 0; sugestoes = []; desenhaLista(); buscaSugestoes();
   $("#paleta-q").focus(); $("#paleta-q").select();
@@ -271,6 +285,16 @@ function calculaItens() {
   const q = $("#paleta-q").value.trim(), ql = q.toLowerCase(), r = [];
   const ativaAba = E.abas.find(x => x.id === E.ativa);
   const espNome = (E.espacos.find(x => x.id === E.espaco) || {}).nome;
+  if (modo === "boosts") {   // CSS por site: o agente propoe em boosts.json, so vale depois da SUA revisao
+    for (const b of boostLista.itens.filter(x => !q || x.nome.toLowerCase().includes(ql) || x.sites.some(s => s.includes(ql)))) {
+      const sites = b.sites.join(", ");
+      if (b.estado === "aprovado" || b.estado === "orfao") r.push({ rot: `Desligar «${b.nome}»`, dica: `${b.estado === "orfao" ? "ligado (não está mais em boosts.json) · " : "ligado · "}${sites}`, boost: true, f: () => nav.boostsRevogar(b.id).then(() => mostraAviso("Boost", `«${b.nome}» desligado`)) });
+      else r.push({ rot: `${b.estado === "mudou" ? "O boost mudou: revisar e ligar" : "Revisar e ligar"} «${b.nome}»…`, dica: sites, boost: true, f: () => nav.boostsPreparar(b.nome).then(abreAprovacaoBoost) });
+    }
+    for (const x of boostLista.recusados) r.push({ rot: `boosts.json: ${x.nome ? "«" + x.nome + "»: " : ""}${x.motivo}`, dica: "recusado", info: true, f: () => {} });
+    if (!r.length) r.push({ rot: "Nenhum boost ainda: peça ao agente (faísca), por exemplo «um boost que deixa o exemplo.com em modo leitura»", dica: "", info: true, f: () => {} });
+    return r;
+  }
   if (modo === "terminais") {   // aprovados abrem; os outros precisam da SUA aprovacao do comando exato antes
     for (const t of termLista.itens.filter(x => !q || x.nome.toLowerCase().includes(ql))) {
       if (t.estado === "aprovado") { r.push({ rot: `Abrir terminal «${t.nome}»`, dica: t.abertos ? `${t.abertos} aberto(s)` : "aprovado", term: true, f: () => nav.terminalAbrir(t.perfilId).then(x => { if (!x.ok) mostraAviso("Terminal", x.erro); }) });
@@ -326,6 +350,7 @@ function calculaItens() {
   for (const h of sugestoes.filter(h => !abertas.has(h.url) && !nosFavs.has(h.url)).slice(0, 5)) r.push({ rot: h.titulo || h.url, dica: dominio(h.url), hist: true, f: () => nav.abrir(h.url, modo) });
   for (const c of cmdsPlugin.filter(c => !q || c.titulo.toLowerCase().includes(ql))) r.push({ rot: c.titulo, dica: `plugin · ${c.pluginNome}`, plug: true, f: () => nav.executarComando(c.plugin, c.id).then(x => { if (!x.ok) mostraAviso(c.pluginNome, x.erro); }) });
   const acoes = [
+    { rot: "Boosts: estilos por site…", f: () => abrePaleta("boosts") },
     { rot: "Novo terminal…", f: () => abrePaleta("terminais") },
     { rot: "Pedir uma mudança ao agente…", f: () => abrePaleta("agente") },
     { rot: "Importar de outro navegador…", f: () => abrePaleta("importar") },
@@ -350,7 +375,7 @@ function desenhaLista() {
   itens = calculaItens();
   sel = Math.min(sel, Math.max(0, itens.length - 1));
   $("#paleta-lista").replaceChildren(...itens.map((it, i) => el("li", { className: i === sel ? "sel" : "", onmousemove: () => { if (sel !== i) { sel = i; desenhaLista(); } }, onclick: () => executa(i) },
-    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.term ? "terminal" : it.agente ? "faisca" : it.plug ? "mais" : it.fav ? "estrela" : it.hist ? "relogio" : it.dica === "comando" ? "mais" : "busca"),
+    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.boost ? "faisca" : it.term ? "terminal" : it.agente ? "faisca" : it.plug ? "mais" : it.fav ? "estrela" : it.hist ? "relogio" : it.dica === "comando" ? "mais" : "busca"),
     el("span", { className: "rotulo", textContent: it.rot }), el("span", { className: "dica", textContent: it.dica || "" }))));
 }
 function executa(i) { const it = itens[i]; if (!it) return; fechaPaleta(); it.f(); }

@@ -38,6 +38,8 @@
       "camadas.js",
       "terminal-preload.js",
       "terminalhost.js",
+      "boosts.js",
+      "boostshost.js",
       "terminais.js",
       "ptyboot.js",
       "terminal/**",

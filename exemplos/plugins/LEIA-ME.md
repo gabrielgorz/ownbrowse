@@ -4,6 +4,7 @@ Um plugin é **uma pasta** (ou um repositório git) com um `plugin.json` na raiz
 
 - `tema-grafite/`: só CSS. Permissão `interface.estilo`.
 - `atalhos-web/`: comandos na barra de comandos. Permissões `comandos`, `abas.ler`, `abas.controlar`.
+- `painel-relogio/`: um painel, uma página `.html` do plugin numa aba isolada (sem rede, sem acesso ao navegador). Permissão `paineis`.
 
 Regras:
 

@@ -8,7 +8,7 @@ const { WebContentsView, ipcMain, session } = require("electron");
 const P = require("./plugins.js");
 const S = require("./selos.js");
 
-module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa, mudou, chave = () => null }) {
+module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa, mudou, chave = () => null, criaAbaPainel = null }) {
   const DIR = path.join(CONFIG, "plugins"), ARQ_LOCK = path.join(CONFIG, "plugins.lock.json"), REMOVIDOS = path.join(DIR, ".removidos");
   let lock = { versao: P.LOCK_VERSAO, plugins: {} };
   const instalados = new Map();    // id -> { manifesto, dir, status, css, arquivos(Map), hash }
@@ -80,10 +80,29 @@ module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa,
     .map(i => `/* plugin: ${i.id} */\n${i.css}`).join("\n");
   const comandos = () => [...instalados.values()].filter(i => ativoOk(i.id) && aprovada(i.id, "comandos") && i.manifesto?.comandos)
     .flatMap(i => i.manifesto.comandos.map(c => ({ plugin: i.id, pluginNome: i.manifesto.nome, id: c.id, titulo: c.titulo })));
+  const paineis = () => [...instalados.values()].filter(i => ativoOk(i.id) && aprovada(i.id, "paineis") && i.manifesto?.paineis)
+    .flatMap(i => i.manifesto.paineis.map(p => ({ plugin: i.id, pluginNome: i.manifesto.nome, id: p.id, titulo: p.titulo })));
+  const painelOk = (id, pid) => ativoOk(id) && aprovada(id, "paineis") && !!instalados.get(id).manifesto?.paineis?.some(p => p.id === pid);   // a aba de um painel so vive enquanto isto for verdade
+  let proxPainel = 1;
+  // Painel = uma pagina .html DO PROPRIO plugin, numa aba isolada: sandbox, SEM rede (so os arquivos da pasta do plugin e data:), sem preload (nao enxerga o navegador), sem permissoes.
+  function abrirPainel(id, pid) {
+    if (!criaAbaPainel) throw new Error("painéis indisponíveis aqui");
+    if (!painelOk(id, pid)) throw new Error("plugin desativado, alterado ou sem a permissão \"paineis\"");
+    const i = instalados.get(id), p = i.manifesto.paineis.find(x => x.id === pid), arq = P.resolveDentro(i.dir, p.arquivo);
+    if (!arq || !fs.existsSync(arq)) throw new Error("o arquivo do painel não existe");
+    const base = require("node:url").pathToFileURL(i.dir).href.replace(/\/?$/, "/"), part = `plugin-painel-${id}-${proxPainel++}`, ses = session.fromPartition(part);   // sem "persist:": nada fica em disco
+    ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url.startsWith(base) || /^(data|blob|devtools):/.test(d.url)) }));
+    ses.setPermissionRequestHandler((_w, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false);
+    const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: part } });
+    const wc = view.webContents;
+    wc.on("will-navigate", e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: "deny" }));
+    wc.loadFile(arq);
+    criaAbaPainel(view, { titulo: `${i.manifesto.nome}: ${p.titulo}`, plugin: id, painel: pid });   // o nome do plugin vem SEMPRE na frente: um painel nao se passa pelo navegador
+  }
   const permissoesDe = lista => lista.map(nome => ({ nome, ...P.PERMISSOES[nome] }));
   const listar = () => [...instalados.values()].map(i => ({ id: i.id, nome: i.manifesto?.nome || i.id, versao: i.manifesto?.versao || lock.plugins[i.id]?.versao || "", descricao: i.manifesto?.descricao || "",
     autor: i.manifesto?.autor || "", ativo: lock.plugins[i.id]?.ativo !== false, status: i.status, erro: i.erro || "", origem: lock.plugins[i.id]?.origem || "", commit: lock.plugins[i.id]?.commit || null,
-    permissoes: permissoesDe(lock.plugins[i.id]?.aprovadas || []), comandos: (i.manifesto?.comandos || []).map(c => c.titulo), tema: !!i.manifesto?.estilo, pasta: i.dir || "" })).sort((a, b) => a.id < b.id ? -1 : 1);
+    permissoes: permissoesDe(lock.plugins[i.id]?.aprovadas || []), comandos: (i.manifesto?.comandos || []).map(c => c.titulo), paineis: (i.manifesto?.paineis || []).map(p => p.titulo), tema: !!i.manifesto?.estilo, pasta: i.dir || "" })).sort((a, b) => a.id < b.id ? -1 : 1);
 
   // ------------------------------------------------------------ quarentena e revisao
   async function preparar(entrada, { atualizarId = null } = {}) {
@@ -200,6 +219,8 @@ module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa,
   ipcMain.handle("plugin-decidir", tenta(async (_e, id, aceitar) => { if (aceitar === true) return instala(Number(id)); descarta(Number(id)); return {}; }));
   ipcMain.handle("plugin-listar", () => listar());
   ipcMain.handle("plugin-comandos", () => comandos());
+  ipcMain.handle("plugin-paineis", () => paineis());
+  ipcMain.handle("plugin-abrir-painel", tenta(async (_e, id, pid) => { abrirPainel(String(id), String(pid)); return {}; }));
   ipcMain.handle("plugin-acao", tenta(async (_e, id, nome, valor) => {
     if (typeof id !== "string" || !P.limpaLock({ plugins: { [id]: { hash: "0".repeat(64) } } }).plugins[id]) throw new Error("id inválido");
     if (nome === "remover") return void await acao.remover(id);
@@ -211,5 +232,5 @@ module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa,
   ipcMain.handle("plugin-executar-comando", tenta(async (_e, id, cmd) => { await executar(String(id), String(cmd)); return {}; }));
 
   const limpaTudo = () => { for (const id of [...hosts.keys()]) paraHost(id); for (const id of [...pendentes.keys()]) descarta(id); };
-  return { carregaTodos, css, comandos, listar, preparar, instala, descarta, acao, executar, limpaTudo, instalados, get lock() { return lock; }, paraHost, DIR, ARQ_LOCK, REMOVIDOS };
+  return { carregaTodos, css, comandos, paineis, painelOk, abrirPainel, listar, preparar, instala, descarta, acao, executar, limpaTudo, instalados, get lock() { return lock; }, paraHost, DIR, ARQ_LOCK, REMOVIDOS };
 };

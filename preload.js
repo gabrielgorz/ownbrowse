@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld("nav", {
   moverAba: (id, alvoId, fixar) => ipcRenderer.send("mover-aba", id, alvoId, fixar),
   marcadores: q => ipcRenderer.invoke("marcadores", q), marcarPagina: () => ipcRenderer.send("marcador-alternar"),
   instalarPlugin: origem => ipcRenderer.invoke("plugin-instalar", origem), decidirPlugin: (id, aceitar) => ipcRenderer.invoke("plugin-decidir", id, aceitar), listarPlugins: () => ipcRenderer.invoke("plugin-listar"),
-  acaoPlugin: (id, nome) => ipcRenderer.invoke("plugin-acao", id, nome), comandosPlugins: () => ipcRenderer.invoke("plugin-comandos"), executarComando: (plugin, comando) => ipcRenderer.invoke("plugin-executar-comando", plugin, comando),
+  acaoPlugin: (id, nome) => ipcRenderer.invoke("plugin-acao", id, nome), paineisPlugins: () => ipcRenderer.invoke("plugin-paineis"), abrirPainelPlugin: (plugin, painel) => ipcRenderer.invoke("plugin-abrir-painel", plugin, painel), comandosPlugins: () => ipcRenderer.invoke("plugin-comandos"), executarComando: (plugin, comando) => ipcRenderer.invoke("plugin-executar-comando", plugin, comando),
   importarFontes: () => ipcRenderer.invoke("importar-fontes"), importarLer: alvo => ipcRenderer.invoke("importar-ler", alvo), importarAplicar: (id, escolha) => ipcRenderer.invoke("importar-aplicar", id, escolha), importarDescartar: id => ipcRenderer.send("importar-descartar", id),
   agenteEstado: () => ipcRenderer.invoke("agente-estado"), agentePreparar: () => ipcRenderer.invoke("agente-preparar"), agenteAprovar: id => ipcRenderer.invoke("agente-aprovar", id),
   agentePedir: texto => ipcRenderer.invoke("agente-pedir", texto), agenteCancelar: () => ipcRenderer.invoke("agente-cancelar"), agenteDesfazer: id => ipcRenderer.invoke("agente-desfazer", id),

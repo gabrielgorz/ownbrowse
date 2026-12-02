@@ -1,0 +1,13 @@
+{
+  "api": 0,
+  "id": "painel-relogio",
+  "nome": "Painel Relógio",
+  "versao": "1.0.0",
+  "descricao": "Um painel de exemplo: uma página do próprio plugin que mostra a hora, numa aba isolada.",
+  "autor": "Exemplo",
+  "licenca": "MIT",
+  "permissoes": ["paineis"],
+  "paineis": [
+    { "id": "relogio", "titulo": "Relógio", "arquivo": "relogio.html" }
+  ]
+}

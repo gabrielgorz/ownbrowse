@@ -137,7 +137,7 @@ function vigia() {
   fs.watch(CONFIG, (_ev, nome) => { if (nome === "erro.txt") return; clearTimeout(t); t = setTimeout(() => { if (!janelaFechada) carregaConfig(); }, 150); });
   // fs.watch perde eventos de vez em quando (macOS, Windows, pastas sincronizadas): conferir as datas a cada 1 s garante que a edicao sempre chega
   sigI = assinaturaInterface(); let sigP = "";
-  setInterval(() => { if (janelaFechada) return; if (plugins) { const np = assinaturaDir(plugins.DIR) + (fs.existsSync(plugins.ARQ_LOCK) ? fs.statSync(plugins.ARQ_LOCK).mtimeMs : ""); if (np !== sigP) { sigP = np; plugins.carregaTodos(); carregaConfig(); } }   // editar um plugin instalado o DESLIGA ate a pessoa revisar
+  setInterval(() => { if (janelaFechada) return; fechaPaineisInvalidos(); if (plugins) { const np = assinaturaDir(plugins.DIR) + (fs.existsSync(plugins.ARQ_LOCK) ? fs.statSync(plugins.ARQ_LOCK).mtimeMs : ""); if (np !== sigP) { sigP = np; plugins.carregaTodos(); carregaConfig(); } }   // editar um plugin instalado o DESLIGA ate a pessoa revisar
     if (marcas() !== marcaVista) carregaConfig(); const n = assinaturaInterface(); if (n !== sigI) { sigI = n; carregaInterface().then(() => carregaConfig()).catch(() => {}); } }, 1000);   // editar, criar ou apagar a interface do usuario a recarrega
 }
 
@@ -305,7 +305,7 @@ function montaMenu() {
 
 // ---------------------------------------------------------------- abas
 // Aba de TERMINAL nao e uma pagina de site: voltar, recarregar, "ir para" e buscar na pagina nao se aplicam (recarregar apagaria a sessao; "ir para" carregaria um site dentro do terminal).
-const ativaWC = () => { const a = abas.find(x => x.id === ativa); return a && a.tipo !== "terminal" ? a.view?.webContents : undefined; };
+const ativaWC = () => { const a = abas.find(x => x.id === ativa); return a && (a.tipo || "pagina") === "pagina" ? a.view?.webContents : undefined; };
 const abaAtiva = () => abas.find(a => a.id === ativa);
 function estado() {
   win?.webContents.send("abas", { ativa, espaco, divisao: divisao ? divisao.ids : null, espacos: espacos.map(({ id, nome, cor }) => ({ id, nome, cor })),
@@ -393,6 +393,13 @@ function abreAbaTerminal(view, { titulo, termId }) {
   view.webContents.on("focus", () => { if (divisao?.ids.includes(a.id) && ativa !== a.id) { ativa = a.id; a.ultimoUso = Date.now(); estado(); } });   // na divisao de tela, clicar no terminal o torna a aba ativa
   abas.push(a); ativaAba(a.id); return a.id;
 }
+// Aba de PAINEL de plugin: pagina isolada do proprio plugin (sem rede, sem preload). Nunca dorme; fecha sozinha se o plugin for desligado, alterado ou removido.
+function abreAbaPainel(view, { titulo, plugin, painel }) {
+  const a = { id: proxId++, view, titulo, url: `painel:${plugin}/${painel}`, favicon: "", faviconData: "", carregando: false, ultimoUso: Date.now(), dormindo: false, fixa: false, espaco, tipo: "painel", plugin, painel };
+  view.webContents.on("focus", () => { if (divisao?.ids.includes(a.id) && ativa !== a.id) { ativa = a.id; a.ultimoUso = Date.now(); estado(); } });
+  abas.push(a); ativaAba(a.id); return a.id;
+}
+function fechaPaineisInvalidos() { if (plugins) for (const a of [...abas]) if (a.tipo === "painel" && !plugins.painelOk(a.plugin, a.painel)) fechaAba(a.id); }
 function dormeAba(a) { desanexa(a.view); if (a.view && !a.view.webContents.isDestroyed()) a.view.webContents.close(); a.view = null; a.dormindo = true; if (divisao?.ids.includes(a.id)) divisao = null; }
 function fechaAba(id) {
   const i = abas.findIndex(a => a.id === id);
@@ -514,7 +521,7 @@ function dormeAbasParadas() {
   if (!min) return;
   let mudou = false;
   for (const a of abas) {
-    if (a.tipo === "terminal" || a.id === ativa || divisao?.ids.includes(a.id) || a.dormindo || a.carregando || Date.now() - a.ultimoUso < min * 60000) continue;
+    if ((a.tipo || "pagina") !== "pagina" || a.id === ativa || divisao?.ids.includes(a.id) || a.dormindo || a.carregando || Date.now() - a.ultimoUso < min * 60000) continue;
     const wc = a.view.webContents;
     if (wc.isDestroyed() || wc.isCurrentlyAudible()) continue;   // nao dorme a que toca som
     dormeAba(a); mudou = true;
@@ -594,11 +601,11 @@ if (process.argv.includes("--probar-pty")) {   // `navegador --probar-pty`: prov
   escreveGuia();
   plugins = criaPlugins({ CONFIG, TESTE, resolveUrl: u => /^https?:\/\//i.test(u) ? resolve(u) : null,
     acoes: { abaAtiva: () => { const a = abaAtiva(); return a ? { titulo: a.titulo, url: a.url } : null; }, abrir: u => novaAba(u), navegar: u => ativaWC()?.loadURL(u) },
-    avisa: (plugin, texto) => win?.webContents.send("plugin-mensagem", { plugin, texto }), mudou: () => carregaConfig(), chave: () => chaveDeSelo(true) });
+    avisa: (plugin, texto) => win?.webContents.send("plugin-mensagem", { plugin, texto }), mudou: () => carregaConfig(), chave: () => chaveDeSelo(true), criaAbaPainel: (view, meta) => abreAbaPainel(view, meta) });
   plugins.carregaTodos();
   importador = criaImportador({ TESTE });
   agente = criaAgente({ CONFIG, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true) });
-  boosts = criaBoosts({ CONFIG, DADOS: app.getPath("userData"), chave: () => chaveDeSelo(true), paginas: () => abas.filter(a => a.tipo !== "terminal" && a.view && !a.view.webContents.isDestroyed()).map(a => a.view.webContents) });
+  boosts = criaBoosts({ CONFIG, DADOS: app.getPath("userData"), chave: () => chaveDeSelo(true), paginas: () => abas.filter(a => (a.tipo || "pagina") === "pagina" && a.view && !a.view.webContents.isDestroyed()).map(a => a.view.webContents) });
   notas = criaNotas({ DADOS: app.getPath("userData") });
   arquivo = criaArquivo({ DADOS: app.getPath("userData"), abre: u => novaAba(u) });
   terminais = criaTerminais({ CONFIG, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true), criaAba: (view, meta) => abreAbaTerminal(view, meta) });
@@ -1167,6 +1174,31 @@ async function autoteste() {
     await js("document.querySelector('#revisao-sim').click()");
     ok("agente (tela): fechar o resultado da falha nao deixa nada para tras", await ate(async () => await js("document.querySelector('#revisao').hidden"), 5000) && !(await avisoTexto()).includes("undefined"));
     fs.rmSync(scriptFalso, { force: true }); fs.rmSync(path.join(CONFIG, "eco-prompt.txt"), { force: true }); delete process.env.NAVEGADOR_AGENTE_FALSO;
+
+    // ================= PAINEIS DE PLUGIN (fase 6): pagina .html do proprio plugin, em aba isolada, sem rede e sem a ponte do navegador
+    const fontePainelPn = mkTmp(); copiaPasta(path.join(exe, "painel-relogio"), fontePainelPn);
+    fs.writeFileSync(path.join(fontePainelPn, "relogio.html"), fs.readFileSync(path.join(fontePainelPn, "relogio.html"), "utf8").replace("</body>", "<script>window.__sonda = (async () => { const r = {}; r.nav = typeof window.nav; r.plugin = typeof window.plugin; r.req = typeof require; r.proc = typeof process;\n  try { await fetch('http://127.0.0.1:' + location.hash.slice(1) + '/x'); r.rede = 'liberou'; } catch { r.rede = 'bloqueado'; }\n  try { await fetch('file:///etc/hosts'); r.fora = 'liberou'; } catch { r.fora = 'bloqueado'; }\n  r.dentro = (await fetch('relogio.html').then(x => x.ok, () => false)) ? 'ok' : 'falhou'; return r; })();</script></body>"));
+    const rPnPn = await plugins.preparar(fontePainelPn);
+    ok("paineis: a revisao mostra a permissao 'paineis' (nivel medio) e o painel declarado", rPnPn.manifesto.paineis?.[0]?.id === "relogio" && rPnPn.nivel === "medio" && rPnPn.permissoes.some(p => p.nome === "paineis"));
+    ok("paineis: antes de instalar nao aparece nenhum painel", (await js("nav.paineisPlugins()")).length === 0 && (await js("nav.abrirPainelPlugin('painel-relogio', 'relogio')")).ok === false);
+    plugins.instala(rPnPn.id);
+    ok("paineis: instalado e aprovado, o painel aparece na lista da barra de comandos", await ate(async () => (await js("nav.paineisPlugins()")).some(p => p.plugin === "painel-relogio" && p.titulo === "Relógio"), 6000));
+    let acessosPPn = 0; const srvPPn = require("node:http").createServer((_q, r) => { acessosPPn++; r.end("x"); }); await new Promise(r => srvPPn.listen(0, "127.0.0.1", r));
+    const nAbasPPn = abas.length; await js("nav.abrirPainelPlugin('painel-relogio', 'relogio')");
+    const abaPPn = abas.at(-1);
+    ok("paineis: abrir cria uma aba de painel, com o NOME DO PLUGIN na frente do titulo", abas.length === nAbasPPn + 1 && abaPPn.tipo === "painel" && abaPPn.titulo === "Painel Relógio: Relógio");
+    const wcPPn = abaPPn.view.webContents; await ate(() => !wcPPn.isLoading(), 8000); await wcPPn.loadURL(wcPPn.getURL().split("#")[0] + "#" + srvPPn.address().port).catch(() => {}); await espera(600);
+    const sondaPPn = await wcPPn.executeJavaScript("window.__sonda");
+    ok("paineis: a pagina do painel NAO tem a ponte do navegador, nem Node, nem rede, nem arquivos de fora; so os do proprio plugin", sondaPPn.nav === "undefined" && sondaPPn.plugin === "undefined" && sondaPPn.req === "undefined" && sondaPPn.proc === "undefined" && sondaPPn.rede === "bloqueado" && sondaPPn.fora === "bloqueado" && sondaPPn.dentro === "ok" && acessosPPn === 0, JSON.stringify(sondaPPn));
+    srvPPn.close();
+    ok("paineis: a hora e desenhada de verdade (o JavaScript do painel roda)", /\d{2}:\d{2}:\d{2}/.test(await wcPPn.executeJavaScript("document.getElementById('hora').textContent")));
+    const urlPnPn = wcPPn.getURL(); await js("nav.abrir('https://example.com', 'atual')"); await espera(1200);
+    ok("paineis: 'ir para' numa aba de painel abre uma aba NOVA (o painel continua o mesmo)", wcPPn.getURL() === urlPnPn && abas.length === nAbasPPn + 2); fechaAba(abas.at(-1).id); await espera(300);
+    const dorme0Pn = cfg.ajustes; cfg.ajustes = { ...cfg.ajustes, dormir_apos_min: 0.0001 }; abaPPn.ultimoUso = 0; dormeAbasParadas(); cfg.ajustes = dorme0Pn;
+    ok("paineis: uma aba de painel nunca dorme", abaPPn.dormindo === false && !wcPPn.isDestroyed());
+    plugins.acao.ativar && await plugins.acao.ativar("painel-relogio", false); fechaPaineisInvalidos(); await espera(300);
+    ok("paineis: desativar o plugin fecha a aba do painel e tira o painel da lista", !abas.some(a => a.id === abaPPn.id) && (await js("nav.paineisPlugins()")).length === 0 && (await js("nav.abrirPainelPlugin('painel-relogio', 'relogio')")).ok === false);
+    await plugins.acao.ativar("painel-relogio", true); await plugins.acao.remover("painel-relogio"); await espera(300);
 
     // ================= NOTAS (fase 6): um .md por nota em userData, privado; remover MOVE, nunca apaga
     const dirNotas = notas.DIR, listaN = () => js("nav.notasLista()");

@@ -13,6 +13,7 @@ let E = { abas: [], ativa: null, espaco: null, espacos: [] };   // ultimo estado
 
 const dominio = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
 function favicon(a) {   // icone do site; sem ele, uma bolinha com a inicial
+  if (a.tipo === "painel") return el("span", { className: "favicon icone-terminal" }, icone("espaco"));   // painel de plugin: icone proprio
   if (a.tipo === "terminal") return el("span", { className: "favicon icone-terminal" }, icone("terminal"));   // aba de terminal: icone proprio, nunca o que o programa pedir
   if ((a.favicon || "").startsWith("data:image/")) { const i = el("img", { className: "favicon", src: a.favicon, alt: "" }); i.onerror = () => i.replaceWith(inicial(a)); return i; }
   return inicial(a);
@@ -45,8 +46,8 @@ function desenha(e) {
 
   // endereco atual (o "pill"): so o dominio, como no Arc; clicar abre a barra de comandos
   for (const id of ["#pill", "#pill2"]) {
-    const ehTerm = ativaAba?.tipo === "terminal";
-    const t = ehTerm ? `Terminal: ${ativaAba.titulo}` : ativaAba && ativaAba.url !== "about:blank" ? dominio(ativaAba.url) || ativaAba.url : "Pesquise ou digite um endereço";
+    const ehTerm = ativaAba?.tipo === "terminal" || ativaAba?.tipo === "painel";
+    const t = ativaAba?.tipo === "painel" ? `Painel · ${ativaAba.titulo}` : ehTerm ? `Terminal: ${ativaAba.titulo}` : ativaAba && ativaAba.url !== "about:blank" ? dominio(ativaAba.url) || ativaAba.url : "Pesquise ou digite um endereço";
     $(id).replaceChildren(icone(ehTerm ? "terminal" : ativaAba?.url.startsWith("https:") ? "cadeado" : "busca"), el("span", { className: "pill-texto" + (ehTerm || (ativaAba && ativaAba.url !== "about:blank") ? "" : " vazio"), textContent: t }));
     $(id).title = ativaAba?.url || "";
   }
@@ -276,9 +277,9 @@ function aplicaConfig({ ajustes, css, erros }) {
 function medeArea() { const r = $("#conteudo").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
 
 // ---------------------------------------------------------------- barra de comandos
-let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], listaPlugins = [], fontesImportar = [], termLista = { itens: [], recusados: [] }, boostLista = { itens: [], recusados: [] }, arquivoLista = [], notasLista = [];   // sugestoes = historico que casa com o que foi digitado
+let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], paineisPlugin = [], listaPlugins = [], fontesImportar = [], termLista = { itens: [], recusados: [] }, boostLista = { itens: [], recusados: [] }, arquivoLista = [], notasLista = [];   // sugestoes = historico que casa com o que foi digitado
 let pedido = 0;
-function buscaSugestoes() { nav.notasLista().then(r => { notasLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.arquivoLista().then(r => { arquivoLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.boostsLista().then(r => { boostLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.terminalLista().then(r => { termLista = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "importar") nav.importarFontes().then(r => { fontesImportar = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
+function buscaSugestoes() { nav.notasLista().then(r => { notasLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.arquivoLista().then(r => { arquivoLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.boostsLista().then(r => { boostLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.terminalLista().then(r => { termLista = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "importar") nav.importarFontes().then(r => { fontesImportar = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.paineisPlugins().then(r => { paineisPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
 function abrePaleta(m, prefixo = "") {
   modo = m;
   const a = E.abas.find(x => x.id === E.ativa);
@@ -373,6 +374,7 @@ function calculaItens() {
   for (const m of favs.filter(m => !abertas.has(m.url)).slice(0, 4)) r.push({ rot: m.titulo || m.url, dica: "marcador · " + (m.pasta || dominio(m.url)), fav: true, f: () => nav.abrir(m.url, modo) });
   const nosFavs = new Set(favs.map(m => m.url));
   for (const h of sugestoes.filter(h => !abertas.has(h.url) && !nosFavs.has(h.url)).slice(0, 5)) r.push({ rot: h.titulo || h.url, dica: dominio(h.url), hist: true, f: () => nav.abrir(h.url, modo) });
+  for (const p of paineisPlugin.filter(p => !q || `${p.titulo} ${p.pluginNome}`.toLowerCase().includes(ql))) r.push({ rot: `Painel: ${p.titulo}`, dica: `plugin · ${p.pluginNome}`, plug: true, f: () => nav.abrirPainelPlugin(p.plugin, p.id).then(x => { if (!x.ok) mostraAviso(p.pluginNome, x.erro); }) });
   for (const c of cmdsPlugin.filter(c => !q || c.titulo.toLowerCase().includes(ql))) r.push({ rot: c.titulo, dica: `plugin · ${c.pluginNome}`, plug: true, f: () => nav.executarComando(c.plugin, c.id).then(x => { if (!x.ok) mostraAviso(c.pluginNome, x.erro); }) });
   const acoes = [
     { rot: "Notas…", f: () => abrePaleta("notas") },

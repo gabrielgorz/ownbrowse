@@ -21,6 +21,8 @@ Este é um navegador em Electron cuja **interface é feita de arquivos**. Quando
 
 **Terminal (node-pty):** perfis vêm de `terminais.json` (que o agente escreve) e são só PROPOSTAS: só abre um perfil **aprovado pela pessoa e selado** (`terminais-aprovados.json` na pasta de dados), por **id**, nunca um comando vindo da interface. O comando é um programa, nunca uma linha de shell, e é iniciado com `exec "$0" "$@"` (argumentos como argv). O `spawn-helper` do node-pty vem sem permissão de execução: `ptyboot.js` a corrige, e o nativo precisa ficar fora do asar (`asarUnpack`). **Nunca encerre o app com um pty vivo** (`encerraTudo()` e esperar; senão SIGABRT). Em teste só existem `/bin/sh` e caminhos completos: nunca o shell nem o Claude Code reais. Na página do xterm, não use `const term` (o preload já cria `window.term`).
 
+**Fase 6:** `boosts.json` e `terminais.json` são PROPOSTAS do agente (só vale o aprovado e selado, na pasta de dados). Boosts são só CSS (`boosts.js` recusa `@import`, `url()` externo, escapes). Notas e o arquivo de abas ficam em `userData`, fora da pasta do agente; apagar nota MOVE. Painéis de plugin: `paineis` no manifesto, aba `tipo:"painel"` isolada, sem rede e sem preload; abas internas (`tipo` diferente de `pagina`) não dormem, não são arquivadas e não navegam. No selftest, não repita nomes de variável entre blocos (`const` no mesmo escopo).
+
 Ao adicionar uma ação de tecla ou um campo de `ajustes.json`: registre em `url.js` (`ACOES_DESC` / `CAMPOS_AJUSTES`, fonte única), implemente em `main.js`
 (`HANDLERS`), atualize `defaults/` se tiver padrão, e rode `npm test` e `npm run selftest`: eles falham se o guia, o validador ou o código divergirem.
 

@@ -67,6 +67,12 @@ O que você já tem **nunca é apagado nem reordenado**, e importar duas vezes n
 ## Terminal
 Barra de comandos → **"Novo terminal…"**: um terminal de verdade numa aba (shell do sistema, Claude Code se instalado, e os que o agente propuser em `terminais.json`). **Nada abre sem você aprovar o comando exato**; sites e plugins não abrem terminais. Testado só no macOS por enquanto (Windows e Linux dependem do CI). Detalhes em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 8.
 
+## Extras
+- **Boosts:** estilos (CSS) por site que o agente propõe em `boosts.json`; **só valem depois de você ler e ligar** ("Boosts: estilos por site…"). Só CSS, nenhum código roda no site.
+- **Abas arquivadas:** com `arquivar_apos_horas` (desligado por padrão), abas soltas paradas saem da barra e ficam recuperáveis ("Abas arquivadas…").
+- **Notas:** "Notas…" na barra de comandos: digite e Enter. Ficam em arquivos `.md` privados no seu computador.
+- **Painéis de plugin:** uma página do plugin numa aba isolada, sem rede (exemplo em `exemplos/plugins/painel-relogio/`).
+
 ## Arquitetura e contribuição
 Leia [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md): como funciona hoje, o modelo de segurança, a proposta de plugins por git, o roteiro e as decisões em aberto.
 

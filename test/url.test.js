@@ -468,3 +468,14 @@ test("notas: texto limpo e limitado; titulo; pagina so http(s)", () => {
   const ns = [{ titulo: "Compras", texto: "leite e pao" }, { titulo: "Ideia", texto: "um navegador" }];
   assert.deepEqual(NT.busca(ns, "PAO").map(n => n.titulo), ["Compras"]); assert.equal(NT.busca(ns, "").length, 2); assert.equal(NT.busca(ns, "zzz").length, 0);
 });
+
+test("plugins: paineis (paginas .html do proprio plugin) exigem a permissao e caminho seguro", () => {
+  const base = { api: 0, id: "meu-painel", nome: "Painel", versao: "1.0.0", permissoes: ["paineis"], paineis: [{ id: "notas", titulo: "Minhas notas", arquivo: "painel/index.html" }] };
+  const ok = P.validaManifesto(base); assert.ok(ok.manifesto && !ok.avisos.some(a => /paineis/.test(a)), JSON.stringify(ok)); assert.deepEqual(ok.manifesto.paineis, base.paineis);
+  assert.ok(P.validaManifesto({ ...base, permissoes: [] }).erro, "sem a permissao");
+  for (const arquivo of ["../x.html", "/etc/x.html", "a\\b.html", "x.js", "x", "a/../b.html", ".git/x.html", "a b.html", ""]) assert.ok(P.validaManifesto({ ...base, paineis: [{ id: "a", titulo: "t", arquivo }] }).erro, arquivo);
+  for (const p of [{ id: "A", titulo: "t", arquivo: "a.html" }, { id: "a", titulo: "", arquivo: "a.html" }, { id: "a", arquivo: "a.html" }, null]) assert.ok(P.validaManifesto({ ...base, paineis: [p] }).erro, JSON.stringify(p));
+  assert.ok(P.validaManifesto({ ...base, paineis: [base.paineis[0], base.paineis[0]] }).erro, "id repetido"); assert.ok(P.validaManifesto({ ...base, paineis: Array.from({ length: 6 }, (_, i) => ({ id: "p" + i, titulo: "t", arquivo: "a.html" })) }).erro, "mais de 5");
+  assert.ok(P.validaManifesto({ ...base, paineis: "x" }).erro);
+  assert.ok(P.validaManifesto({ ...base, paineis: undefined }).manifesto.avisos === undefined && P.validaManifesto({ ...base, paineis: undefined }).avisos.some(a => /pede "paineis"/.test(a)));
+});

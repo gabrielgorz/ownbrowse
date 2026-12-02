@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Relógio</title>
+  <style>
+    body { font: 15px system-ui, sans-serif; background: #14141a; color: #e6e6ee; display: grid; place-items: center; height: 100vh; margin: 0; }
+    #hora { font-size: 56px; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div><div id="hora"></div><p id="info">Uma página do plugin, isolada: sem rede e sem acesso ao navegador.</p></div>
+  <script>
+    const hora = document.getElementById("hora");
+    const tic = () => { hora.textContent = new Date().toLocaleTimeString("pt-BR"); };
+    tic(); setInterval(tic, 1000);
+  </script>
+</body>
+</html>

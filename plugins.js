@@ -12,6 +12,7 @@ const PERMISSOES = {
   comandos: { nivel: "baixo", texto: "adicionar comandos à barra de comandos e rodar código isolado (sem rede, sem arquivos) quando você os usar" },
   "abas.ler": { nivel: "medio", texto: "ler o título e o endereço da aba que você está usando" },
   "abas.controlar": { nivel: "medio", texto: "abrir páginas em abas novas e levar a aba atual a outro endereço" },
+  paineis: { nivel: "medio", texto: "abrir páginas do próprio plugin em abas isoladas (sem rede e sem acesso ao navegador); o texto delas pode imitar partes de um site" },
   "interface.estilo": { nivel: "alto", texto: "mudar a aparência de TODA a interface do navegador, inclusive esconder ou disfarçar avisos e botões (como o pedido de permissão de um site)" },
 };
 
@@ -50,6 +51,15 @@ function validaManifesto(m) {
   out.permissoes = [...new Set(m.permissoes)];
   if (m.estilo !== undefined) { const e = caminhoRelativoSeguro(m.estilo, ".css"); if (!e) return { erro: '"estilo" precisa ser um caminho simples terminado em .css, dentro do plugin' }; out.estilo = e; }
   if (m.codigo !== undefined) { const c = caminhoRelativoSeguro(m.codigo, ".js"); if (!c) return { erro: '"codigo" precisa ser um caminho simples terminado em .js, dentro do plugin' }; out.codigo = c; }
+  if (m.paineis !== undefined) {
+    if (!Array.isArray(m.paineis) || m.paineis.length > 5) return { erro: '"paineis" precisa ser uma lista de até 5' };
+    const ids = new Set(); out.paineis = [];
+    for (const p of m.paineis) {
+      const t = p && texto(p.titulo, 60), arq = p && caminhoRelativoSeguro(p.arquivo, ".html");
+      if (!p || typeof p.id !== "string" || !ID_CMD.test(p.id) || !t || ids.has(p.id) || !arq) return { erro: 'cada painel precisa de "id" único, "titulo" e "arquivo" (um .html simples, dentro do plugin)' };
+      ids.add(p.id); out.paineis.push({ id: p.id, titulo: t, arquivo: arq });
+    }
+  }
   if (m.comandos !== undefined) {
     if (!Array.isArray(m.comandos) || m.comandos.length > 20) return { erro: '"comandos" precisa ser uma lista de até 20' };
     const ids = new Set(); out.comandos = [];
@@ -62,13 +72,14 @@ function validaManifesto(m) {
   // coerencia: o que o plugin usa precisa estar declarado (senao a API recusaria depois, de um jeito confuso)
   if (out.estilo && !out.permissoes.includes("interface.estilo")) return { erro: 'usar "estilo" exige a permissão "interface.estilo"' };
   if ((out.codigo || out.comandos?.length) && !out.permissoes.includes("comandos")) return { erro: 'usar "codigo" ou "comandos" exige a permissão "comandos"' };
+  if (out.paineis?.length && !out.permissoes.includes("paineis")) return { erro: 'usar "paineis" exige a permissão "paineis"' };
   if (out.comandos?.length && !out.codigo) return { erro: '"comandos" exige "codigo" (o arquivo .js que os executa)' };
   if (out.codigo && !out.comandos?.length) return { erro: '"codigo" sem "comandos": o código só roda quando um comando é usado' };
   const avisos = [];
   if (!out.licenca) avisos.push('não declara "licenca"');
   if (!out.autor) avisos.push('não declara "autor"');
   for (const p of out.permissoes) {
-    const usa = p === "interface.estilo" ? !!out.estilo : p === "comandos" ? !!out.codigo : true;   // abas.* so se sabe pelo codigo (nao lemos o JS aqui)
+    const usa = p === "interface.estilo" ? !!out.estilo : p === "comandos" ? !!out.codigo : p === "paineis" ? !!out.paineis?.length : true;   // abas.* so se sabe pelo codigo (nao lemos o JS aqui)
     if (!usa) avisos.push(`pede "${p}" mas não declara o que a usa`);
   }
   return { manifesto: out, avisos };

@@ -309,6 +309,14 @@ Um terminal de verdade (pty, `node-pty` + xterm.js) em uma aba, em que a pessoa 
 - **Verificado:** macOS arm64: autoteste, app empacotado (`--probar-pty`) e o Claude Code real, aberto por `npm start` e pelo app empacotado via `open` (PATH mínimo do launchd: o shell de login achou o `claude` do nvm; só confirmei que o pty abriu, não a tela desse app). **Windows (ConPTY, prebuild) e Linux (compila no `npm ci`) não foram testados:** o CI roda `--probar-pty` nos três.
 - **[PROPOSTA]** permissão `terminal` para plugins (crítica): não implementada, plugins não abrem terminais.
 
+### 8.1 Extras da fase 6 **[HOJE v0]**
+
+- **Boosts (CSS por site).** O agente propõe em `boosts.json` (`{ nome, sites, css }`); só vale depois de você ler o CSS exato e ligar. A aprovação é **selada** (HMAC, chave fora da pasta do agente) em `boosts-aprovados.json` e vale para **aquele CSS e aqueles sites**: mudar qualquer parte volta a pedir revisão. **Só CSS**, sem JavaScript; recusados `@import`, `url()` que não seja imagem `data:`, `image-set`, `@font-face`, barra invertida e HTML (CSS lê atributos e envia dados por `url()`, sem JS). `*.dominio` casa subdomínios, não o próprio domínio. **Limite conhecido:** CSS aprovado ainda pode esconder ou disfarçar partes do próprio site (um aviso, um botão), por isso a tela de revisão mostra o CSS inteiro e o diz.
+- **Arquivo de abas.** `ajustes.arquivar_apos_horas` (padrão **0 = desligado**): abas soltas paradas há esse tempo saem da barra e vão para `userData/arquivo.json`; "Abas arquivadas…" reabre. Nunca arquiva a ativa, fixa, terminal, divisão, carregando ou com som; grava antes de fechar; nada é apagado. As abas soltas não sobrevivem a reiniciar o app, então o arquivo só guarda o que saiu **durante** uma sessão.
+- **Notas.** Um `.md` por nota em `userData/notas/` (**privado: fora da pasta que o agente de IA edita**), criado pela barra de comandos ("Notas…": digite e Enter). Texto sempre mostrado como texto; nomes só os gerados pelo navegador; apagar **move** para `notas/.removidas/`. Sem editor: para mudar uma nota, edite o arquivo.
+- **Painéis de plugin.** Permissão `paineis` (médio) e `paineis: [{ id, titulo, arquivo.html }]` no manifesto: uma página **do próprio plugin** numa aba isolada, **sem rede** (só os arquivos da pasta do plugin e `data:`), **sem a ponte do navegador**, sem permissões; o nome do plugin vem sempre na frente do título; nunca dorme; fecha sozinha se o plugin for desligado, alterado ou removido. O HTML entra no hash do lock como qualquer arquivo. **Limite conhecido:** o texto de um painel pode imitar partes de um site, por isso a permissão é "médio" e a aba mostra o plugin na frente.
+- **Ainda não existe:** Boosts com JavaScript (exigiriam `paginas.js:<host>`), painéis laterais fixos ao lado da página, editor de notas, e testes de tudo isto no Windows e Linux.
+
 ## 9. Desempenho e leveza
 
 **[HOJE]** Medido no macOS (Electron 45):
@@ -366,7 +374,7 @@ O instalador só diminui trocando de motor (Tauri), o que perde a consistência 
 | **3. Plugins v0** | **[HOJE]** manifesto, instalação por pasta ou git com quarentena e lock, revisão, permissões, temas e comandos isolados, adulteração desliga, atualizar e remover, `--revisar-plugin`, interface sem rede. **Faltam:** testar em Windows e Linux, lista curada, painéis | plugin de terceiro instalado, revisado e removido sem tocar no navegador (**verificado no Mac, com plugins de exemplo; nenhum plugin de terceiro real foi usado**) |
 | **4. Importação** | **[HOJE]** Chromium, Firefox e Arc (tolerante), com revisão, cópia segura, filtro de dado hostil, fusão sem perda e `--importar` somente leitura. **Faltam:** rodar num **perfil real** (nenhum foi lido por teste), Windows e Linux, e confirmar o formato real do Arc | importar um perfil real sem perda e sem tocar na origem (**provado em fixtures sintéticas; não em perfil real**) |
 | **5. Terminal com IA** | **[HOJE v0]** pty (node-pty + xterm), perfis só aprovados e selados, aba de terminal, Claude Code real verificado no Mac. **Faltam:** Windows e Linux (o CI roda `--probar-pty`), permissão `terminal` para plugins | o terminal abre e roda um programa nos três sistemas (**provado só no macOS**) |
-| **6. Extras** | Boosts (por site), painéis, notas, arquivamento automático | só depois do modelo de permissões provado |
+| **6. Extras** | **[HOJE v0]** Boosts só com CSS, arquivo de abas (opt-in), notas privadas e painéis de plugin (aba isolada, sem rede). **Faltam:** Boosts com JavaScript, painéis laterais, editor de notas, Windows e Linux | cada extra passa pelo mesmo modelo de revisão e aprovação (**verificado só no macOS, com páginas locais**) |
 
 ## 14. Decisões em aberto
 

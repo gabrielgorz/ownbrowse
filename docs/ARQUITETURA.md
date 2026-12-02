@@ -306,7 +306,7 @@ Um terminal de verdade (pty, `node-pty` + xterm.js) em uma aba, em que a pessoa 
 - **Só a interface abre terminal, por ação da pessoa.** Sites e plugins não conseguem. A página do xterm é local, sem rede e sem links/área de transferência por escape; o título pedido pelo programa não é usado.
 - Limites: 8 terminais abertos; a aba nunca dorme; não persiste ao reiniciar; fechar com o programa vivo pede 2 pressões em 3 s; ao sair, os programas são encerrados e **esperados** (sair com pty vivo derruba o app).
 - No Windows/Linux, com um terminal em foco o menu fica sem atalhos Ctrl (o terminal precisa de Ctrl+R/L/D/W); a tecla de emergência continua valendo.
-- **Verificado:** macOS arm64 (autoteste + app empacotado, `--probar-pty`). **Windows (ConPTY, prebuild) e Linux (compila no `npm ci`) não foram testados:** o CI roda `--probar-pty` nos três.
+- **Verificado:** macOS arm64: autoteste, app empacotado (`--probar-pty`) e o Claude Code real, aberto por `npm start` e pelo app empacotado via `open` (PATH mínimo do launchd: o shell de login achou o `claude` do nvm; só confirmei que o pty abriu, não a tela desse app). **Windows (ConPTY, prebuild) e Linux (compila no `npm ci`) não foram testados:** o CI roda `--probar-pty` nos três.
 - **[PROPOSTA]** permissão `terminal` para plugins (crítica): não implementada, plugins não abrem terminais.
 
 ## 9. Desempenho e leveza

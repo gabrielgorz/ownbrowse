@@ -451,7 +451,7 @@ function openPanelTab(view, { title, plugin, panel }) {
   tabs.push(a); activateTab(a.id); return a.id;
 }
 // The welcome page ("how to use"): a built-in tab, isolated like a panel (no network, no file access). Its buttons can only ask for the actions in WELCOME.ACTIONS.
-const welcomeUrl = () => "data:text/html;charset=utf-8," + encodeURIComponent(WELCOME.welcomeHtml({ tr, keys: cfg.keys, mac: MAC, version: app.getVersion(), configDir: CONFIG, dataDir: app.getPath("userData"), logo: readLogo(), language: i18n.language, settings: cfg.settings }));
+const welcomeUrl = () => "data:text/html;charset=utf-8," + encodeURIComponent(WELCOME.welcomeHtml({ tr, keys: cfg.keys, mac: MAC, version: app.getVersion(), configDir: CONFIG, dataDir: app.getPath("userData"), logo: readLogo(), language: i18n.language, settings: cfg.settings, factory }));
 const welcomeTab = () => tabs.find(a => a.kind === "home");
 function refreshWelcome() { const a = welcomeTab(); if (a?.view && !a.view.webContents.isDestroyed()) a.view.webContents.loadURL(welcomeUrl()); }
 function openWelcome(pinned = false, activate = true) {   // pinned: the first launch puts it in the favorites (not kept across restarts: it is not a site)
@@ -545,11 +545,11 @@ ipcMain.on("ui-set", (_e, patch) => {
   try { const tmp = UI_FILE() + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(u)); fs.renameSync(tmp, UI_FILE()); } catch { /* losing a width is harmless */ }
   if (patch && typeof patch.factory === "boolean") setFactory(patch.factory);
 });
-function setFactory(on) {   // the toggle in the gear: pauses/resumes everything the person customized, without touching their files
+function setFactory(on, refresh = true) {   // the toggle in the gear: pauses/resumes everything the person customized, without touching their files
   if (factory === on) return; factory = on;
   const before = currentInterface.use; loadConfig();
   if (interfaceInfo().use !== before && win && !win.isDestroyed()) loadInterface().then(() => loadConfig()).catch(() => {});   // reloads only when a copy of the interface was involved
-  try { refreshWelcome(); } catch { /* starting */ }
+  if (refresh) { try { refreshWelcome(); } catch { /* starting */ } }
 }
 // The gear edits a few plain preferences of settings.json (whitelisted, validated, other keys untouched). The security choice is NOT here: it lives sealed outside the folder.
 function writeSetting(key, value) {
@@ -562,7 +562,10 @@ function writeSetting(key, value) {
   } catch { return { ok: false, error: tr("settings.json could not be read: fix it first (it is not changed)") }; }
 }
 ipcMain.handle("setting-set", (_e, key, value) => writeSetting(key, value));
-ipcMain.handle("welcome-setting", (e, key, value) => { const t = welcomeTab(); if (!t || t.view?.webContents.id !== e.sender.id) return { ok: false, error: "" }; return writeSetting(key, value); });   // only the welcome tab itself
+ipcMain.handle("welcome-setting", (e, key, value) => { const t = welcomeTab(); if (!t || t.view?.webContents.id !== e.sender.id) return { ok: false, error: "" }; 
+  let leftFactory = false;
+  if (factory) { try { const u = readUi(); u.factory = false; const tmp = UI_FILE() + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(u)); fs.renameSync(tmp, UI_FILE()); } catch { /* best effort */ } setFactory(false, false); leftFactory = true; }   // choosing something means leaving the factory version (its choices are paused)
+  return { ...writeSetting(key, value), leftFactory }; });   // only the welcome tab itself
 ipcMain.handle("ready", () => { loadConfig(); state(); return { ui: readUi(), factory, settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; position(); });
 ipcMain.on("new-tab", (_e, input) => newTab(typeof input === "string" ? input : undefined));

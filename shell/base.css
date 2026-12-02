@@ -45,6 +45,7 @@ body.mac #sidebar-top { padding-top: 4px; }
 #favorites { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 #favorites:empty { display: none; }
 .fav-title { display: none; }
+.factory-pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, #f5a623 30%, transparent); color: var(--text); white-space: nowrap; }
 /* favorites_view "list": one line per favorite, with the title (the same look as the tabs) */
 body[data-favorites-view="list"] #favorites { grid-template-columns: 1fr; gap: 2px; }
 body[data-favorites-view="list"] .fav { aspect-ratio: auto; height: 34px; display: flex; align-items: center; justify-content: flex-start; gap: 9px; padding: 0 8px; border-radius: 9px; background: transparent; color: var(--text-soft); text-align: left; }

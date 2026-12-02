@@ -14,7 +14,7 @@ function showKey(accel, mac) {
 // keys: { accelerator: action } (the person's keys.json). Returns the first accelerator of an action, or "".
 const keyOf = (keys, action) => Object.entries(keys || {}).find(([, a]) => a === action)?.[0] || "";
 
-function welcomeHtml({ tr, keys, mac, version, configDir, dataDir, logo = "", language = "en", settings = {} }) {
+function welcomeHtml({ tr, keys, mac, version, configDir, dataDir, logo = "", language = "en", settings = {}, factory = false }) {
   const k = a => showKey(keyOf(keys, a), mac);
   const kbd = a => (k(a) ? `<kbd>${esc(k(a))}</kbd>` : "");
   const btn = (action, label) => `<button type="button" data-action="${esc(action)}">${esc(label)}</button>`;
@@ -26,6 +26,7 @@ ${group("theme", tr("Theme"), [["dark", tr("Dark")], ["light", tr("Light")], ["s
 ${group("language", tr("Language"), [["auto", tr("Automatic")], ["en", "English"], ["pt-BR", "Português (Brasil)"]])}
 ${group("favorites_view", tr("Favorites in the sidebar"), [["icons", tr("Icons")], ["list", tr("List")]])}
 ${group("tab_layout", tr("Where the tabs are"), [["arc", tr("Sidebar")], ["top", tr("Top bar")]])}
+${factory ? `<p class="factory-note" id="factory-note">${esc(tr("The factory version is on, so your own choices are paused. Picking one here turns it off."))}</p>` : ""}
 <p class="saved" id="saved" aria-live="polite"></p>`;
   let chapter = 0;   // each card is a "chapter" of the scrolling story: a big sticky title on the left, the content revealing on the right
   const card = (title, body, extra = "") => { chapter++; return `<section class="chapter" id="c${chapter}" data-title="${esc(title)}"><div class="side"><span class="num">0${chapter}</span><h2>${esc(title)}</h2>${extra}</div><div class="body rv">${body}</div></section>`; };
@@ -73,6 +74,7 @@ code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--bg
 .optrow { display: flex; flex-wrap: wrap; gap: 8px; }
 button.opt { background: transparent; color: var(--fg); border: 1px solid var(--line); margin: 0; font-weight: 500; }
 button.opt[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 650; }
+.factory-note { padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--fg); font-size: 13px; }
 .saved { min-height: 1.4em; margin: 6px 0 0; font-size: 13px; }
 .closing { text-align: center; padding: 16vh 24px 12vh; color: var(--muted); font-size: 14px; display: grid; gap: 14px; justify-items: center; }
 .closing .big { font-size: clamp(28px, 5vw, 48px); letter-spacing: -.03em; color: var(--fg); font-weight: 650; }
@@ -128,7 +130,7 @@ document.addEventListener("click", function (e) {
   var o = e.target.closest("[data-setting]"); if (!o || !window.welcome) return;
   window.welcome.set(o.getAttribute("data-setting"), o.getAttribute("data-value")).then(function (r) {
     var s = document.getElementById("saved");
-    if (r && r.ok) { [].forEach.call(o.parentNode.children, function (x) { x.setAttribute("aria-pressed", String(x === o)); }); s.textContent = "✓"; setTimeout(function () { s.textContent = ""; }, 1500); }
+    if (r && r.ok) { var fnote = document.getElementById("factory-note"); if (fnote) fnote.remove(); [].forEach.call(o.parentNode.children, function (x) { x.setAttribute("aria-pressed", String(x === o)); }); s.textContent = "✓"; setTimeout(function () { s.textContent = ""; }, 1500); }
     else s.textContent = (r && r.error) || "×";
   });
 });

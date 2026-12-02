@@ -69,6 +69,7 @@ function render(e) {
   $("#footer").replaceChildren(...(currentLogo ? [el("img", { className: "app-logo", src: currentLogo, alt: "", draggable: false })] : []), ...e.spaces.map(x => el("button", { className: "space-dot" + (x.id === e.space ? " active" : ""), title: x.name, style: `--c:${x.color}`, onclick: () => nav.selectSpace(x.id) }, el("span"))),
     el("button", { className: "icon", title: tr("New space"), "aria-label": tr("New space"), onclick: () => openPalette("new-space") }, icon("space")),
     el("button", { id: "btn-downloads", className: "icon" + (D.some(d => d.state === "downloading") ? " active" : ""), title: "Downloads", "aria-label": "Downloads", style: D.length ? "" : "display:none", onclick: () => { $("#downloads-panel").hidden = !$("#downloads-panel").hidden; } }, icon("download")),
+    currentFactory && el("button", { className: "factory-pill", title: tr("Your settings, style and plugin styles are paused. Click to open the settings."), onclick: () => openSettings() }, tr("Factory version")),
     space && el("span", { className: "footer-name", textContent: space.name }));
   if (!$("#palette").hidden) renderList();
 }
@@ -335,7 +336,7 @@ function renderDownloads(list) {
 }
 let currentLanguage = "en", currentLogo = "";
 function applyConfig({ settings, css, errors, language, catalog, logo, factory }) {
-  if (typeof factory === "boolean") currentFactory = factory;
+  if (typeof factory === "boolean" && factory !== currentFactory) { currentFactory = factory; render(E); }   // the footer shows when it is on
   if ((logo || "") !== currentLogo) { currentLogo = logo || ""; render(E); }   // the logo (a data: URL from the main process) changed
   if (language && language !== currentLanguage) { currentLanguage = language; setCatalog(catalog); render(E); if (!$("#palette").hidden) renderList(); }   // the language changed: static texts and everything drawn from state are redone
   if (settings) { currentSettings = settings; document.body.dataset.tabLayout = settings.tab_layout; document.body.dataset.favoritesView = settings.favorites_view === "list" ? "list" : "icons"; }

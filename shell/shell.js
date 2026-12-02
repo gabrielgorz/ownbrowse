@@ -125,6 +125,7 @@ function openReview(res) {
   $("#review-no").focus();
 }
 // ---- ask the agent for a change (approve the command, follow along, see the result and, if you want, UNDO)
+let settingsOriginal = null;   // what the gear had when it opened: Cancel puts it back (the choices apply live while it is open)
 let currentSettings = {};   // the last settings.json the main process sent (for the gear)
 let agentText = "", agentChange = null, agentApprovalId = null, agentClock = null, agentFollowUps = [], agentQuestion = "";
 // null and false are skipped: el() would otherwise print them as text ("null")
@@ -190,8 +191,9 @@ function showAgentResult(r) {
 async function openSettings() {   // the gear: preferences in groups; the approval lock is YOURS (kept sealed outside the folder the agent edits)
   const current = await nav.securityRead(); requireApprovalState = current.requireApproval; reviewType = "config";
   const now = { theme: "dark", language: "auto", tab_layout: "arc", ...currentSettings, favorites_view: document.body.dataset.favoritesView === "list" ? "list" : "icons" };
-  const select = (id, key, options) => { const x = el("select", { id }, ...options.map(([value, label]) => el("option", { value, textContent: label }))); x.value = now[key]; return x; };
+  const select = (id, key, options) => { const x = el("select", { id }, ...options.map(([value, label]) => el("option", { value, textContent: label }))); x.value = now[key]; x.addEventListener("change", () => nav.settingSet(key, x.value).then(r => { if (!r.ok) showNotice(tr("Settings"), r.error); })); return x; };   // live preview: it applies as soon as you pick it
   const row = (label, control, hint) => el("label", { className: "set-row" }, el("span", { className: "set-label" }, el("b", { textContent: label }), hint ? el("span", { className: "rev-note", textContent: hint }) : null), control);
+  settingsOriginal = { ...now };
   const box = el("input", { type: "checkbox", id: "cfg-ask" }); box.checked = requireApprovalState;
   const note = el("div", { className: "rev-note", textContent: requireApprovalState ? tr("On: you see and approve each plugin, boost and terminal before it takes effect.") : tr("Off (default): plugins you install, and boosts and terminals the agent proposes, take effect without an approval screen.") });
   const warning = el("div", { className: "rev-block rev-alert", hidden: requireApprovalState }, el("b", { textContent: tr("If you leave it off") }), el("div", { className: "rev-note", textContent: tr("A plugin, boost or terminal written by the AI agent (or by someone else) starts taking effect without you reading it. Installing a plugin is still your action, and the agent never installs anything. This choice is kept outside the folder the agent edits: it cannot change it.") }));
@@ -232,7 +234,7 @@ function closeReview(accept) {
   if (reviewType === "agent-working") { nav.agentCancel(); return; }   // the screen stays until the result arrives
   if (reviewType === "config") {
     const value = $("#cfg-ask").checked, chosen = { theme: $("#cfg-theme").value, language: $("#cfg-language").value, tab_layout: $("#cfg-layout").value, favorites_view: $("#cfg-favs").value }; closeAgentOverlay();
-    if (accept) for (const [key, v] of Object.entries(chosen)) { const was = key === "favorites_view" ? (document.body.dataset.favoritesView || "icons") : (currentSettings[key] ?? { theme: "dark", language: "auto", tab_layout: "arc" }[key]); if (v !== was) nav.settingSet(key, v).then(x => { if (!x.ok) showNotice(tr("Settings"), x.error); }); }
+    if (!accept) { for (const [key, v] of Object.entries(chosen)) if (settingsOriginal && v !== settingsOriginal[key]) nav.settingSet(key, settingsOriginal[key]); return; }   // Cancel: the live preview is undone
     if (accept) nav.securitySave(value).then(x => { if (x.ok) requireApprovalState = x.requireApproval; showNotice(tr("Settings"), x.ok ? (x.requireApproval ? tr("now the browser asks for your approval") : tr("automatic approval on (default)")) : x.error); });
     return;
   }

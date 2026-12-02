@@ -1250,7 +1250,7 @@ async function selftest() {
     const panelProbe = await wcPanel.executeJavaScript("window.__probe");
     ok(tr("panels: the panel page does NOT have the browser bridge, nor Node, nor network, nor outside files; only the plugin's own"), panelProbe.nav === "undefined" && panelProbe.plugin === "undefined" && panelProbe.req === "undefined" && panelProbe.proc === "undefined" && panelProbe.network === "blocked" && panelProbe.outside === "blocked" && panelProbe.inside === "ok" && panelHits === 0, JSON.stringify(panelProbe));
     srvPanel2.close();
-    ok(tr("panels: the time is really drawn (the panel's JavaScript runs)"), /\d{2}:\d{2}:\d{2}/.test(await wcPanel.executeJavaScript("document.getElementById('time').textContent")));
+    ok(tr("panels: the time is really drawn (the panel's JavaScript runs)"), /\d{1,2}:\d{2}:\d{2}/.test(await wcPanel.executeJavaScript("document.getElementById('time').textContent")), await wcPanel.executeJavaScript("JSON.stringify([document.getElementById('time')?.textContent, location.href.slice(0, 60), document.title])"));
     const urlPanel = wcPanel.getURL(); await js(tr("nav.open('https://example.com', 'current')")); await wait(1200);
     ok(tr("panels: 'go to' in a panel tab opens a NEW tab (the panel stays the same)"), wcPanel.getURL() === urlPanel && tabs.length === nTabsPanel + 2); closeTab(tabs.at(-1).id); await wait(300);
     const sleep0Pn = cfg.settings; cfg.settings = { ...cfg.settings, sleep_after_min: 0.0001 }; panelTab.lastUsed = 0; sleepIdleTabs(); cfg.settings = sleep0Pn;

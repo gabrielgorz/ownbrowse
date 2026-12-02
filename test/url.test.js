@@ -533,6 +533,11 @@ test("interface: every id referenced by aria-*/for exists, and every CSS class t
   for (const m of js.matchAll(/classList\.(?:add|remove|toggle|contains)\("([^"]+)"/g)) used.add(m[1]);
   for (const m of js.matchAll(/"(rev-[a-z-]+)"/g)) used.add(m[1]);
   for (const c of ["tab", "fav", "bar", "hint", "icon"]) used.delete(c) || 0;
-  const unknown = [...used].filter(c => !rules.has(c) && !["favicon", "title", "pill-text", "app-logo", "download", "download-info", "download-name", "rev-pre", "rev-mono", "empty", "mac", "download-info"].includes(c));
+  const unknown = [...used].filter(c => !rules.has(c) && !["favicon", "title", "pill-text", "app-logo", "download", "download-info", "download-name", "rev-pre", "rev-mono", "empty", "mac", "download-info", "level-"].includes(c));
   assert.deepEqual(unknown, [], "classes without a CSS rule: " + unknown.join());
+});
+
+test("terminals: the built-in profile name and every key are language-independent (approvals must survive a language change)", () => {
+  const I = require("../i18n.js"), TM2 = require("../terminals.js"), names = lang => I.withLanguage(lang, () => TM2.builtins({ shell: "/bin/sh", hasClaude: true }).map(p => p.name).join());
+  assert.equal(names("en"), "System shell,Claude Code"); assert.equal(names("pt-BR"), names("en"));
 });

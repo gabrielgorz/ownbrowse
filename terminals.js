@@ -65,5 +65,5 @@ function systemShell({ platform, env, exists }) {
   return platform === "darwin" ? "/bin/zsh" : "/bin/bash";
 }
 // The app's own suggestions (they do not depend on terminals.json): they still need approval.
-const builtins = ({ shell, hasClaude }) => [{ name: tr("System shell"), command: shell, args: [], cwd: "~", isShell: true }, ...(hasClaude ? [{ name: "Claude Code", command: "claude", args: [], cwd: "~" }] : [])];
+const builtins = ({ shell, hasClaude }) => [{ name: "System shell", command: shell, args: [], cwd: "~", isShell: true }, ...(hasClaude ? [{ name: "Claude Code", command: "claude", args: [], cwd: "~" }] : [])];
 module.exports = { MAX_PROFILES, MAX_OPEN, validateProposal, cleanProposals, idOf, proposalState, expandCwd, howToStart, systemShell, builtins };

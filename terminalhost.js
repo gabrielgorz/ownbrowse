@@ -36,8 +36,8 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
   function proposals() {
     let json; try { json = JSON.parse(fs.readFileSync(PROPOSALS_FILE, "utf8")); } catch (e) { json = e.code === "ENOENT" ? undefined : "invalid"; }
     const parsed = TM.cleanProposals(json);
-    const builtin = TM.builtins({ shell: systemShell(), hasClaude: !TEST_MODE && !!resolveProgram("claude") }).map(p => ({ ...p, origin: "builtin", key: tr("builtin:{0}", p.name) }));
-    return { items: [...builtin, ...parsed.valid.map(p => ({ ...p, origin: "terminals.json", key: tr("file:{0}", p.name) }))], refused: parsed.refused };
+    const builtin = TM.builtins({ shell: systemShell(), hasClaude: !TEST_MODE && !!resolveProgram("claude") }).map(p => ({ ...p, origin: "builtin", key: `builtin:${p.name}` }));
+    return { items: [...builtin, ...parsed.valid.map(p => ({ ...p, origin: "terminals.json", key: `file:${p.name}` }))], refused: parsed.refused };
   }
   const body = profiles => ({ version: 1, profiles });
   function readApproved() {

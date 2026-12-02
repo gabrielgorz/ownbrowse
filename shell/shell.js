@@ -195,7 +195,7 @@ function openBoostApproval(res) {
 function openTerminalApproval(res) {
   if (!res.ok) { showNotice("Terminal", res.error); return; }
   const r = res.review; reviewId = r.id; reviewType = "terminal-approval";
-  openOverlay(tr("Approve the terminal «{0}»?", r.name), [
+  openOverlay(tr("Approve the terminal «{0}»?", tr(r.name)), [
     el("p", { textContent: tr("A terminal only opens after you approve the exact command. This decision is yours and is kept outside the folder the AI agent can edit.") }),
     el("div", { className: "rev-block" }, el("b", { textContent: tr("Exact command") }), el("div", { className: "rev-item", textContent: r.command }), el("div", { className: "rev-item", textContent: tr("Initial folder: {0}", r.cwd) })),
     r.origin === "terminals.json" ? el("div", { className: "rev-block rev-alert" }, el("b", { textContent: tr("Proposed in terminals.json") }), el("div", { className: "rev-note", textContent: tr("That file may have been written by your AI agent. Check the command above before approving.") })) : null,
@@ -345,10 +345,10 @@ function computeItems() {
   }
   if (mode === "terminals") {   // approved ones open; the others need YOUR approval of the exact command first
     for (const t of termList.items.filter(x => !q || x.name.toLowerCase().includes(ql))) {
-      if (termList.automatic && t.state !== "approved") { r.push({ label: tr("Open terminal «{0}»", t.name), hint: t.origin === "terminals.json" ? tr("proposed in terminals.json") : tr("from the browser"), term: true, f: () => nav.terminalOpenDirect(t.key).then(x => { if (!x.ok) showNotice("Terminal", x.error); }) }); continue; }
-      if (t.state === "approved") { r.push({ label: tr("Open terminal «{0}»", t.name), hint: t.openCount ? tr("{0} open", t.openCount) : "approved", term: true, f: () => nav.terminalOpen(t.profileId).then(x => { if (!x.ok) showNotice("Terminal", x.error); }) });
-        r.push({ label: tr("   Revoke the approval of «{0}»", t.name), hint: "", f: () => nav.terminalRevoke(t.profileId).then(() => showNotice("Terminal", tr("approval of «{0}» revoked", t.name))) }); }
-      else r.push({ label: `${t.state === "changed" ? tr("The command changed: review and approve") : tr("Review and approve")} «${t.name}»…`, hint: t.origin === "terminals.json" ? tr("proposed in terminals.json") : tr("from the browser"), term: true, f: () => nav.terminalPrepare(t.key).then(openTerminalApproval) });
+      if (termList.automatic && t.state !== "approved") { r.push({ label: tr("Open terminal «{0}»", tr(t.name)), hint: t.origin === "terminals.json" ? tr("proposed in terminals.json") : tr("from the browser"), term: true, f: () => nav.terminalOpenDirect(t.key).then(x => { if (!x.ok) showNotice("Terminal", x.error); }) }); continue; }
+      if (t.state === "approved") { r.push({ label: tr("Open terminal «{0}»", tr(t.name)), hint: t.openCount ? tr("{0} open", t.openCount) : "approved", term: true, f: () => nav.terminalOpen(t.profileId).then(x => { if (!x.ok) showNotice("Terminal", x.error); }) });
+        r.push({ label: tr("   Revoke the approval of «{0}»", tr(t.name)), hint: "", f: () => nav.terminalRevoke(t.profileId).then(() => showNotice("Terminal", tr("approval of «{0}» revoked", tr(t.name)))) }); }
+      else r.push({ label: `${t.state === "changed" ? tr("The command changed: review and approve") : tr("Review and approve")} «${tr(t.name)}»…`, hint: t.origin === "terminals.json" ? tr("proposed in terminals.json") : tr("from the browser"), term: true, f: () => nav.terminalPrepare(t.key).then(openTerminalApproval) });
     }
     for (const x of termList.refused) r.push({ label: `terminals.json: ${x.name ? "«" + x.name + "»: " : ""}${x.reason}`, hint: tr("refused"), info: true, f: () => {} });
     return r;

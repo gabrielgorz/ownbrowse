@@ -141,6 +141,11 @@ body[data-tab-layout="top"] #sidebar-top, body[data-tab-layout="top"] #pill, bod
 body[data-tab-layout="top"] #tabs { flex-direction: row; border: 0; padding: 0; overflow-x: auto; overflow-y: hidden; align-items: center; }
 body[data-tab-layout="top"] .tab { width: 190px; flex: none; }
 body[data-tab-layout="top"] #bar { display: flex; gap: 6px; align-items: center; height: var(--bar-height); padding: 6px 8px; flex: none; }
+body.sidebar-collapsed[data-tab-layout="arc"] #sidebar { display: none; }
+body.sidebar-collapsed[data-tab-layout="arc"] #content { margin: 38px var(--page-margin) var(--page-margin); }
+#sidebar-reveal { position: fixed; top: 6px; left: 10px; z-index: 5; -webkit-app-region: no-drag; }
+body.mac #sidebar-reveal { left: 78px; }
+body[data-tab-layout="top"] #sidebar-toggle, body[data-tab-layout="top"] #sidebar-reveal { display: none; }
 body[data-tab-layout="top"] #content { margin: 0 var(--page-margin) var(--page-margin); }
 body[data-tab-layout="top"] #error { margin: 0 var(--page-margin); }
 body[data-tab-layout="top"] #pill2 { flex: 1; }

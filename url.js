@@ -48,6 +48,7 @@ const ACTION_DESCRIPTIONS = {
   "next-space": "goes to the next space",
   "next-tab": "next tab in the space", "previous-tab": "previous tab in the space",
   "reload": "reloads the page", "back": "goes back in the tab's history", "forward": "goes forward in the tab's history",
+  "toggle-sidebar": "hides or shows the sidebar (arc layout)",
   "inspect-interface": "opens the developer tools of the browser's INTERFACE (not of a site)",
 };
 const ACTIONS = Object.keys(ACTION_DESCRIPTIONS);

@@ -11,6 +11,7 @@
   "Control+Shift+Tab": "previous-tab",
   "CommandOrControl+Alt+I": "inspect-interface",
   "CommandOrControl+F": "find-in-page",
+  "CommandOrControl+B": "toggle-sidebar",
   "CommandOrControl+Shift+D": "split-screen",
   "CommandOrControl+Alt+D": "bookmark-page"
 }

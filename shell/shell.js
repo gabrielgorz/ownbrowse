@@ -7,7 +7,7 @@ const el = (tag, props = {}, ...children) => {
 };
 const SVG = "http://www.w3.org/2000/svg";
 const ICONS = { back: "M15 5l-7 7 7 7", forward: "M9 5l7 7-7 7", reload: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", plus: "M12 5v14M5 12h14", close: "M6 6l12 12M18 6L6 18",
-  pin: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", padlock: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", space: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", clock: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", download: "M12 4v12M7 11l5 5 5-5M5 20h14", up: "M6 15l6-6 6 6", down: "M6 9l6 6 6-6", terminal: "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5", gear: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM19.4 13a7.6 7.6 0 0 0 0-2l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.3.9 2-3.4z", spark: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z", star: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
+  sidebar: "M4 5h16v14H4zM9 5v14", pin: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", padlock: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", space: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", clock: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", download: "M12 4v12M7 11l5 5 5-5M5 20h14", up: "M6 15l6-6 6 6", down: "M6 9l6 6 6-6", terminal: "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5", gear: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM19.4 13a7.6 7.6 0 0 0 0-2l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.3.9 2-3.4z", spark: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z", star: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
 const icon = name => { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(SVG, "path"); p.setAttribute("d", ICONS[name]); s.append(p); return s; };
 let E = { tabs: [], active: null, space: null, spaces: [] };   // last state coming from the main process
 
@@ -448,6 +448,12 @@ for (const [id, name] of [["#back", "back"], ["#forward", "forward"], ["#reload"
   $(id).replaceChildren(icon(name)); $(id).onclick = () => nav.action(name);
 }
 for (const [id, ic, mode] of [["#terminal", "terminal", "terminals"], ["#terminal2", "terminal", "terminals"], ["#edit", "spark", "agent"], ["#edit2", "spark", "agent"], ["#config", "gear", "config"], ["#config2", "gear", "config"]]) { $(id).replaceChildren(icon(ic)); $(id).onclick = () => mode === "config" ? openSettings() : openPalette(mode); }
+// Collapsible sidebar (arc layout): the choice is a per-person convenience kept in this window's localStorage.
+function setSidebar(collapsed) { document.body.classList.toggle("sidebar-collapsed", collapsed); $("#sidebar-reveal").hidden = !collapsed; try { localStorage.setItem("sidebarCollapsed", collapsed ? "1" : ""); } catch { /* private mode */ } }
+const toggleSidebar = () => { if (document.body.dataset.tabLayout === "arc") setSidebar(!document.body.classList.contains("sidebar-collapsed")); };
+for (const id of ["#sidebar-toggle", "#sidebar-reveal"]) { $(id).replaceChildren(icon("sidebar")); $(id).onclick = toggleSidebar; }
+nav.onToggleSidebar(toggleSidebar);
+try { if (localStorage.getItem("sidebarCollapsed")) setSidebar(true); } catch { /* no storage */ }
 $("#pill").onclick = $("#pill2").onclick = () => openPalette("current");
 $("#star").onclick = $("#star2").onclick = () => nav.bookmarkPage();
 new ResizeObserver(measureArea).observe($("#content"));

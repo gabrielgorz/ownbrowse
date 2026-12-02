@@ -12,6 +12,7 @@
   "CommandOrControl+Alt+I": "inspect-interface",
   "CommandOrControl+F": "find-in-page",
   "CommandOrControl+B": "toggle-sidebar",
+  "CommandOrControl+Shift+N": "notes",
   "CommandOrControl+Shift+D": "split-screen",
   "CommandOrControl+Alt+D": "bookmark-page"
 }

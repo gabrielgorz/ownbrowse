@@ -114,7 +114,7 @@ test("permissions: request text, origin and what it never asks", () => {
 test("permissions: stored decision and file cleaning", () => {
   const sites = { "https://a.com": { media: "allow", geolocation: "deny" } };
   assert.equal(decision(sites, "https://a.com", "media"), "allow"); assert.equal(decision(sites, "https://a.com", "midi"), undefined); assert.equal(decision(sites, "https://b.com", "media"), undefined);
-  const dirty = { version: 1, sites: { "https://ok.com": { media: "allow", exec: "allow", notifications: "maybe" }, "javascript:1": { media: "allow" }, "https://x.com/caminho": { media: "allow" }, "https://nulo.com": null } };
+  const dirty = { version: 1, sites: { "https://ok.com": { media: "allow", exec: "allow", notifications: "maybe" }, "javascript:1": { media: "allow" }, "https://x.com/path": { media: "allow" }, "https://nulo.com": null } };
   assert.deepEqual(cleanPermissions(dirty), { "https://ok.com": { media: "allow" } });   // unknown permission, bad value, origin that is not an origin: all discarded
   assert.deepEqual(cleanPermissions(null), {}); assert.deepEqual(cleanPermissions({ version: 9, sites: {} }), {});
 });
@@ -224,7 +224,7 @@ test("plugins: lock read from disk is cleaned (it may have been edited)", () => 
   const h = "a".repeat(64);
   const ok = P.cleanLock({ version: 1, plugins: { "my-theme": { origin: "https://x/y", commit: "b".repeat(40), version: "1.0.0", approvedPermissions: ["commands", "terminal"], hash: h, enabled: false, installedAt: 5 } } });
   assert.deepEqual(ok.plugins["my-theme"].approvedPermissions, ["commands"]); assert.equal(ok.plugins["my-theme"].enabled, false);     // invented permission disappears
-  const dirty = P.cleanLock({ version: 1, plugins: { "../x": { hash: h }, "bom-id": { hash: "curto" }, "outro-id": null, "ok-id": { hash: h, commit: "xyz" } } });
+  const dirty = P.cleanLock({ version: 1, plugins: { "../x": { hash: h }, "good-id": { hash: "curto" }, "other-id": null, "ok-id": { hash: h, commit: "xyz" } } });
   assert.deepEqual(Object.keys(dirty.plugins), ["ok-id"]); assert.equal(dirty.plugins["ok-id"].commit, null); assert.equal(dirty.plugins["ok-id"].enabled, true);
   assert.deepEqual(P.cleanLock(null).plugins, {}); assert.deepEqual(P.cleanLock({ version: 9, plugins: {} }).plugins, {});
   assert.equal(P.highestLevel(["commands", "interface.style"]), "high");
@@ -505,7 +505,7 @@ test("branding: a logo/icon is accepted only when it is a real, small PNG or a p
   const svg = s => BRAND.logoDataUrl("logo.svg", Buffer.from(s));
   assert.ok(svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>').startsWith("data:image/svg+xml;base64,"));
   assert.ok(svg('<?xml version="1.0"?>\n<!-- c -->\n<svg viewBox="0 0 1 1"><use href="#a"/></svg>'));
-  for (const ruim of ['<svg><script>alert(1)</script></svg>', '<svg onload="alert(1)"></svg>', '<svg><image href="https://evil.example/x.png"/></svg>', '<!DOCTYPE svg [<!ENTITY a "b">]><svg></svg>', '<svg><foreignObject>x</foreignObject></svg>', "<html><body>no</body></html>", "", "<svg"]) assert.equal(svg(ruim), "", ruim);
+  for (const bad of ['<svg><script>alert(1)</script></svg>', '<svg onload="alert(1)"></svg>', '<svg><image href="https://evil.example/x.png"/></svg>', '<!DOCTYPE svg [<!ENTITY a "b">]><svg></svg>', '<svg><foreignObject>x</foreignObject></svg>', "<html><body>no</body></html>", "", "<svg"]) assert.equal(svg(bad), "", bad);
   assert.equal(BRAND.logoDataUrl("logo.gif", png), ""); assert.equal(BRAND.logoDataUrl("../etc/passwd", png), "");
   assert.ok(BRAND.isPng(png, BRAND.MAX_ICON) && !BRAND.isPng(png.subarray(0, 12), BRAND.MAX_ICON) && !BRAND.isPng("x", 10));
 });
@@ -521,4 +521,18 @@ test("welcome: shortcuts are shown for the system, paths are escaped, nothing lo
   assert.equal(WEL.showKey("Control+Alt+Shift+Escape", false), "Ctrl+Alt+Shift+Escape"); assert.equal(WEL.keyOf({ "X": "a", "Y": "b" }, "b"), "Y"); assert.equal(WEL.keyOf(null, "b"), "");
   assert.equal(WEL.esc(`<&>"'`), "&lt;&amp;&gt;&quot;&#39;");
   assert.ok(html({ tr: s => "T:" + s }).includes("T:Welcome to Ownbrowse"));                                                                                 // every text goes through tr()
+});
+
+test("interface: every id referenced by aria-*/for exists, and every CSS class the JS puts on an element has a rule (guards the renames)", () => {
+  const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8"), html = read("shell/index.html"), js = read("shell/shell.js"), css = read("shell/base.css");
+  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]), ...[...js.matchAll(/\bid:\s*"([^"$]+)"/g)].map(m => m[1]));
+  for (const m of html.matchAll(/(?:aria-labelledby|aria-describedby|aria-controls| for)="([^"]+)"/g)) assert.ok(ids.has(m[1]), `id "${m[1]}" does not exist`);
+  for (const m of js.matchAll(/\$\("#([a-z0-9-]+)"\)/g)) assert.ok(ids.has(m[1]) || /^(downloads-panel|imp-[a-z]+)$/.test(m[1]), `$("#${m[1]}") does not exist in index.html`);
+  const rules = new Set([...css.matchAll(/\.([a-z][a-z0-9-]+)/g)].map(m => m[1])), used = new Set();
+  for (const m of js.matchAll(/className:\s*"([^"$]*)"/g)) m[1].trim().split(/\s+/).filter(Boolean).forEach(c => used.add(c));
+  for (const m of js.matchAll(/classList\.(?:add|remove|toggle|contains)\("([^"]+)"/g)) used.add(m[1]);
+  for (const m of js.matchAll(/"(rev-[a-z-]+)"/g)) used.add(m[1]);
+  for (const c of ["tab", "fav", "bar", "hint", "icon"]) used.delete(c) || 0;
+  const unknown = [...used].filter(c => !rules.has(c) && !["favicon", "title", "pill-text", "app-logo", "download", "download-info", "download-name", "rev-pre", "rev-mono", "empty", "mac", "download-info"].includes(c));
+  assert.deepEqual(unknown, [], "classes without a CSS rule: " + unknown.join());
 });

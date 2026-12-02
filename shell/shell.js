@@ -90,9 +90,9 @@ function openImportReview(res) {
   $("#review-title").textContent = tr("Import from {0}", r.source.name);
   const option = (idc, label, n, sample) => el("div", { className: "rev-block" }, el("label", { className: "rev-option" }, el("input", { type: "checkbox", id: idc, checked: n > 0, disabled: n === 0 }), el("b", { textContent: ` ${label}: ${n}` })),
     ...sample.map(x => el("div", { className: "rev-item", textContent: x })));
-  body.replaceChildren(
-    option("imp-marc", tr("Favorites (become bookmarks, with the folder they came from)"), r.bookmarks.n, r.bookmarks.sample),
-    option("imp-hist", tr("History (the most recent pages)"), r.history.n, r.history.sample),
+  fillBody(body, 
+    option("imp-bookmarks", tr("Favorites (become bookmarks, with the folder they came from)"), r.bookmarks.n, r.bookmarks.sample),
+    option("imp-history", tr("History (the most recent pages)"), r.history.n, r.history.sample),
     r.warnings.length ? el("div", { className: "rev-block rev-alert" }, el("b", { textContent: tr("Warnings") }), ...r.warnings.map(x => el("div", { className: "rev-item", textContent: x }))) : null,
     el("p", { className: "rev-note", textContent: tr("Only a COPY was read: nothing was changed in the other browser. Nothing will be deleted here: what you already have stays as it is and only what is new gets in. Passwords are not imported. The data stays only on this computer.") }));
   $("#review-yes").textContent = tr("Import"); $("#review-yes").disabled = r.bookmarks.n + r.history.n === 0;
@@ -108,16 +108,16 @@ function openReview(res) {
   $("#review-title").textContent = r.kind === "update" ? tr("Update «{0}» {1} → {2}", m.name, r.diff?.version.from, m.version) : r.kind === "same" ? tr("«{0}» is already installed and identical", m.name) : tr("Install «{0}» {1}", m.name, m.version);
   const line = (label, v, mono) => el("div", { className: "rev-row" }, el("span", { className: "rev-label", textContent: label }), el("span", { className: mono ? "rev-mono" : "", textContent: v }));
   const list = (title, items, cls) => items.length ? el("div", { className: "rev-block " + (cls || "") }, el("b", { textContent: title }), ...items.map(x => el("div", { className: "rev-item", textContent: x }))) : null;
-  body.replaceChildren(
+  fillBody(body, 
     m.description ? el("p", { textContent: m.description }) : null,
     line(tr("Author"), m.author || tr("(not provided)")), line(tr("License"), m.license || tr("(not provided)")), line(tr("Origin"), r.origin, true),
     line("Commit", r.commit || tr("(local folder, no git)"), true),
     line(tr("Files"), tr("{0} files, {1} KB (JS code: {2} KB)", r.files.n, Math.max(1, Math.round(r.files.bytes / 1024)), Math.round(r.files.js / 1024))),
     el("div", { className: "rev-block" }, el("b", { textContent: tr("This plugin will be able to:") }),
       ...(r.permissions.length ? r.permissions.map(p => el("div", { className: "rev-perm level-" + p.level }, el("span", { className: "rev-level", textContent: tr(LEVEL_LABEL[p.level]) }), el("span", { textContent: p.text }))) : [el("div", { className: "rev-item", textContent: tr("nothing beyond existing (no permissions)") })])),
-    r.diff ? list(tr("NEW permissions since your approval"), r.diff.newPermissions, "rev-alerta") : null,
-    r.diff ? list(tr("New files"), r.diff.added) : null, r.diff ? list(tr("Changed files"), r.diff.changed, "rev-alerta") : null, r.diff ? list(tr("Removed files"), r.diff.removedList) : null,
-    list(tr("Warnings"), r.warnings, "rev-alerta"),
+    r.diff ? list(tr("NEW permissions since your approval"), r.diff.newPermissions, "rev-alert") : null,
+    r.diff ? list(tr("New files"), r.diff.added) : null, r.diff ? list(tr("Changed files"), r.diff.changed, "rev-alert") : null, r.diff ? list(tr("Removed files"), r.diff.removedList) : null,
+    list(tr("Warnings"), r.warnings, "rev-alert"),
     !r.diff ? list(tr("Files"), r.list.concat(r.files.n > r.list.length ? [tr("… and {0} more", r.files.n - r.list.length)] : [])) : null,
     el("p", { className: "rev-note", textContent: tr("Nothing was installed yet. Only install it if you trust whoever wrote it: a plugin with high permissions can see what you do in the browser.") }));
   $("#review-yes").textContent = r.kind === "update" ? tr("Update") : tr("Install"); $("#review-yes").disabled = r.kind === "same";
@@ -126,6 +126,8 @@ function openReview(res) {
 }
 // ---- ask the agent for a change (approve the command, follow along, see the result and, if you want, UNDO)
 let agentText = "", agentChange = null, agentApprovalId = null, agentClock = null;
+// null and false are skipped: el() would otherwise print them as text ("null")
+const fillBody = (body, ...nodes) => body.replaceChildren(...nodes.filter(Boolean));
 function openOverlay(title, nodes, confirm, deny) {
   $("#review-title").textContent = title; $("#review-body").replaceChildren(...nodes.filter(Boolean));
   $("#review-yes").hidden = !confirm; if (confirm) { $("#review-yes").textContent = confirm; $("#review-yes").disabled = false; }
@@ -229,7 +231,7 @@ function closeReview(accept) {
     return;
   }
   if (reviewType === "agent-result") { const id = agentChange; closeAgentOverlay(); if (!accept && id) nav.agentUndo(id).then(x => showNotice(tr("Agent"), x.ok ? tr("change undone") : x.error)); return; }
-  const id = reviewId, kind = reviewType, choice = { bookmarks: $("#imp-marc")?.checked === true, history: $("#imp-hist")?.checked === true };
+  const id = reviewId, kind = reviewType, choice = { bookmarks: $("#imp-bookmarks")?.checked === true, history: $("#imp-history")?.checked === true };
   reviewId = null; $("#review").hidden = true; nav.palette(false);
   if (kind === "import") {
     if (!accept) { nav.importDiscard(id); return; }
@@ -303,7 +305,7 @@ function openPalette(m, prefix = "") {
   const a = E.tabs.find(x => x.id === E.active);
   $("#palette").hidden = false;
   nav.palette(true);   // hides the page (the native view would cover this screen)
-  $("#palette-input").placeholder = m === "split" ? tr("Pick the other page or type an address") : m === "plugin-install" ? tr("Paste the git https address or the path of the plugin folder") : m === "notes" ? tr("Type a note and press Enter to save (or pick one to open)") : m === "file" ? tr("Archived tabs: pick one to reopen") : m === "boosts" ? tr("Boosts: per-site styles") : m === "terminals" ? tr("Pick a terminal") : m === "agent" ? tr("Describe what you want to change in the browser") : m === "import" ? tr("Choose where to import from") : m === "import-file" ? tr("Full path of the Arc file (.md or .json)") : m === "plugins" ? "Filtrar plugins" : tr("Search, type an address or a command");
+  $("#palette-input").placeholder = m === "split" ? tr("Pick the other page or type an address") : m === "plugin-install" ? tr("Paste the git https address or the path of the plugin folder") : m === "notes" ? tr("Type a note and press Enter to save (or pick one to open)") : m === "file" ? tr("Archived tabs: pick one to reopen") : m === "boosts" ? tr("Boosts: per-site styles") : m === "terminals" ? tr("Pick a terminal") : m === "agent" ? tr("Describe what you want to change in the browser") : m === "import" ? tr("Choose where to import from") : m === "import-file" ? tr("Full path of the Arc file (.md or .json)") : m === "plugins" ? tr("Filter plugins") : tr("Search, type an address or a command");
   $("#palette-input").value = prefix || (m === "current" && a && a.url !== "about:blank" ? a.url : "");
   selected = 0; suggestions = []; renderList(); fetchSuggestions();
   $("#palette-input").focus(); $("#palette-input").select();

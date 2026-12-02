@@ -82,8 +82,8 @@
       ],
       "category": "public.app-category.productivity",
       "extendInfo": {
-        "NSCameraUsageDescription": "Sites que você permitir podem usar a câmera.",
-        "NSMicrophoneUsageDescription": "Sites que você permitir podem usar o microfone."
+        "NSCameraUsageDescription": "Sites you allow can use the camera.",
+        "NSMicrophoneUsageDescription": "Sites you allow can use the microphone."
       },
       "files": [
         "!**/node_modules/node-pty/prebuilds/{win32,linux}-*/**"

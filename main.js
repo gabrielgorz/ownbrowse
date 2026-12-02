@@ -1136,7 +1136,7 @@ async function selftest() {
     await js(`(() => { const q = document.querySelector('#palette-input'); q.value = 'Chrome'; q.dispatchEvent(new Event('input')); })()`); await wait(400);
     await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
     ok(tr("import (screen): the review shows from where, how many bookmarks and history, and that only a copy was read"), await until(async () => await js("!document.querySelector('#review').hidden"), 8000) && (await js("document.querySelector('#review-title').textContent")).includes(tr("Import from Chrome")) && (await js("document.querySelector('#review-body').textContent")).includes("Favorites") && (await js("document.querySelector('#review-body').textContent")).includes("5000") && (await js("document.querySelector('#review-body').textContent")).includes(tr("COPY")));
-    await js("document.querySelector('#imp-hist').click()");   // the person unchecks the history
+    await js("document.querySelector('#imp-history').click()");   // the person unchecks the history
     await js("document.querySelector('#review-yes').click()");
     ok(tr("import (screen): only the bookmarks get in, the history does not (it was unchecked), and what you had does not change"), await until(() => bookmarks.length === 4, 6000) && hist.size === historyBefore && bookmarks[0].title === "MY title" && bookmarks[0].url === "https://already-have.com/" && bookmarks.some(m => m.url.includes("b.com") && m.folder === "Bookmarks bar / Work")
       && JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")).items.length === 4);

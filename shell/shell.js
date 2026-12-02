@@ -458,8 +458,8 @@ nav.onToggleSidebar(toggleSidebar);
 let peekTimer, peekWanted = false;
 let outTimer;
 const showPeek = async () => { clearTimeout(peekTimer); clearTimeout(outTimer); document.body.classList.remove("sidebar-peek-out"); peekWanted = true; if (document.body.classList.contains("sidebar-peek")) return; const shot = await nav.peek(true); if (!peekWanted) { nav.peek(false); return; }
-  document.documentElement.style.setProperty("--page-shot", /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(shot) ? `url(${shot})` : "none"); document.body.classList.add("sidebar-peek"); syncWindowButtons(); };
-const endPeek = () => { peekWanted = false; if (!document.body.classList.contains("sidebar-peek")) { nav.peek(false); return; } document.body.classList.add("sidebar-peek-out"); outTimer = setTimeout(() => { document.body.classList.remove("sidebar-peek", "sidebar-peek-out"); document.documentElement.style.removeProperty("--page-shot"); syncWindowButtons(); nav.peek(false); }, 170); };
+  document.documentElement.style.setProperty("--page-shot", /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(shot) ? `url(${shot})` : "none"); document.body.classList.add("sidebar-peek"); setTimeout(syncWindowButtons, 70); };   // the window buttons are native and cannot slide: they appear as the sidebar is arriving
+const endPeek = () => { peekWanted = false; if (!document.body.classList.contains("sidebar-peek")) { nav.peek(false); return; } document.body.classList.add("sidebar-peek-out"); nav.windowButtons(false); outTimer = setTimeout(() => { document.body.classList.remove("sidebar-peek", "sidebar-peek-out"); document.documentElement.style.removeProperty("--page-shot"); syncWindowButtons(); nav.peek(false); }, 170); };
 const peek = on => { clearTimeout(peekTimer); if (on) showPeek(); else peekTimer = setTimeout(endPeek, 350); };
 $("#sidebar-edge").addEventListener("mouseenter", () => peek(true));
 $("#sidebar").addEventListener("mouseenter", () => { if (document.body.classList.contains("sidebar-peek")) peek(true); });

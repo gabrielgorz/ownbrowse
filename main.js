@@ -2,6 +2,7 @@
 // Runs the same on macOS, Windows and Linux: it only uses `path` paths, "CommandOrControl" shortcuts and nothing system-specific.
 const i18n = require("./i18n.js"); const { tr } = i18n;
 const BR = require("./branding.js");
+const WELCOME = require("./welcome.js");
 const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session, shell, nativeTheme, nativeImage } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -143,7 +144,8 @@ function loadConfig() {
   try { newThing.css = read("style.css"); } catch (e) { errors.push(`style.css: ${e.message}`); }
   seenMark = marks();
   nativeTheme.themeSource = { light: "light", dark: "dark", system: "system" }[newThing.settings?.theme] || "dark";   // applies to the interface and to the sites' prefers-color-scheme
-  i18n.setLanguage(i18n.resolveLanguage(newThing.settings?.language, TEST_MODE ? "en" : app.getLocale()));   // the language of the interface (tests start in English)
+  const langBefore = i18n.language; i18n.setLanguage(i18n.resolveLanguage(newThing.settings?.language, TEST_MODE ? "en" : app.getLocale()));   // the language of the interface (tests start in English)
+  if (i18n.language !== langBefore) { try { refreshWelcome(); } catch { /* the app is still starting */ } }   // the welcome page follows the language
   cfg = newThing;   // only what passed validation changes; the rest stays on the last good version
   const filePath = path.join(CONFIG, "error.txt");
   if (errors.length) fs.writeFileSync(filePath, errors.join("\n") + "\n"); else fs.rmSync(filePath, { force: true });
@@ -312,7 +314,7 @@ const HANDLERS = {
   "new-tab": () => newTab(), "close-tab": () => active && closeTab(active),
   "focus-address": () => openPalette("current"), "palette-address": () => openPalette("current"), "palette-new-tab": () => openPalette("new"),
   "split-screen": () => openPalette("split"), "exit-split": () => exitSplit(),
-  "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "settings": () => win?.webContents.send("settings-open"), "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
+  "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "settings": () => win?.webContents.send("settings-open"), "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
   "pin-tab": () => active && pinTab(active), "find-in-page": () => win.webContents.send("find-open"), "next-space": () => goSpace(1),
   "reload": () => activeWC()?.reload(), "back": () => activeWC()?.navigationHistory.goBack(), "forward": () => activeWC()?.navigationHistory.goForward(),
   "next-tab": () => go(1), "previous-tab": () => go(-1), "inspect-interface": () => win.webContents.toggleDevTools(),
@@ -422,6 +424,24 @@ function openPanelTab(view, { title, plugin, panel }) {
   view.webContents.on("focus", () => { if (splitView?.ids.includes(a.id) && active !== a.id) { active = a.id; a.lastUsed = Date.now(); state(); } });
   tabs.push(a); activateTab(a.id); return a.id;
 }
+// The welcome page ("how to use"): a built-in tab, isolated like a panel (no network, no file access). Its buttons can only ask for the actions in WELCOME.ACTIONS.
+const welcomeUrl = () => "data:text/html;charset=utf-8," + encodeURIComponent(WELCOME.welcomeHtml({ tr, keys: cfg.keys, mac: MAC, version: app.getVersion(), configDir: CONFIG, dataDir: app.getPath("userData"), logo: readLogo(), language: i18n.language }));
+const welcomeTab = () => tabs.find(a => a.kind === "home");
+function refreshWelcome() { const a = welcomeTab(); if (a?.view && !a.view.webContents.isDestroyed()) a.view.webContents.loadURL(welcomeUrl()); }
+function openWelcome() {
+  const have = welcomeTab(); if (have) { refreshWelcome(); activateTab(have.id); return have.id; }
+  const part = "welcome", ses = session.fromPartition(part);   // no "persist:": nothing stays on disk
+  ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|devtools):/.test(d.url) })); ses.setPermissionRequestHandler((_w, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false);
+  const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: part, preload: path.join(__dirname, "welcome-preload.js") } });
+  const wc = view.webContents; wc.on("will-navigate", e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: "deny" }));
+  const a = { id: nextId++, view, title: tr("Welcome"), url: "ownbrowse:welcome", favicon: "", faviconData: "", loading: false, lastUsed: Date.now(), sleeping: false, pinned: false, space, kind: "home" };
+  wc.on("focus", () => { if (splitView?.ids.includes(a.id) && active !== a.id) { active = a.id; a.lastUsed = Date.now(); state(); } });
+  tabs.push(a); wc.loadURL(welcomeUrl()); activateTab(a.id); return a.id;
+}
+ipcMain.on("welcome-action", (e, action) => {   // only the welcome tab, and only an action from the fixed list
+  const t = welcomeTab(); if (!t || t.view?.webContents.id !== e.sender.id || !WELCOME.ACTIONS.includes(action) || typeof HANDLERS[action] !== "function") return;
+  HANDLERS[action]();
+});
 function closeInvalidPanels() { if (plugins) for (const a of [...tabs]) if (a.kind === "panel" && !plugins.panelOk(a.plugin, a.panel)) closeTab(a.id); }
 function sleepTab(a) { detach(a.view); if (a.view && !a.view.webContents.isDestroyed()) a.view.webContents.close(); a.view = null; a.sleeping = true; if (splitView?.ids.includes(a.id)) splitView = null; }
 function closeTab(id) {
@@ -652,6 +672,8 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
     loadPermissions();
     const inSpace = tabs.filter(a => a.space === space);
     inSpace.length ? activateTab(inSpace[0].id) : newTab();
+    const seen = path.join(app.getPath("userData"), "welcome-seen");   // the very first launch opens the welcome page once
+    if (!TEST_MODE && !fs.existsSync(seen)) { try { fs.mkdirSync(path.dirname(seen), { recursive: true }); fs.writeFileSync(seen, "1"); openWelcome(); } catch { /* it is only a welcome */ } }
     watch();
     setInterval(sleepIdleTabs, 5000); setInterval(archiveIdleTabs, 60000);
     if (TEST_MODE) selftest();
@@ -1467,6 +1489,28 @@ async function selftest() {
     ok(tr("lock on: opening directly without reviewing is refused"), rDir.ok === false && /lock/.test(rDir.error) && terminals.sessions.size === nTermAuto + 1);
     await terminals.stopAll(); for (const a of tabs.filter(x => x.kind === "terminal")) closeTab(a.id); await wait(400);
     security.set(true);   // the rest of the run (and the next test) goes back to having the lock on
+
+    // ================= WELCOME PAGE: a built-in isolated tab; its buttons ask only for fixed actions; it follows the language
+    const tabsBeforeWelcome = tabs.length; HANDLERS["welcome"](); await wait(1200);
+    const welcome = tabs.find(a => a.kind === "home"), wwc = welcome?.view.webContents;
+    ok("welcome: the action opens ONE welcome tab (kind home) and activates it; asking again does not open a second", !!welcome && active === welcome.id && tabs.length === tabsBeforeWelcome + 1 && (HANDLERS["welcome"](), await wait(500), tabs.filter(a => a.kind === "home").length === 1));
+    ok("welcome: the page shows the title, the shortcuts of the person's keys.json and where their files are", (await wwc.executeJavaScript("document.querySelector('h1').textContent")) === "Welcome to Ownbrowse" && (await wwc.executeJavaScript("document.body.textContent")).includes(CONFIG) && (await wwc.executeJavaScript("document.querySelectorAll('kbd').length")) >= 5);
+    let hitsWelcome = 0; const srvW = require("node:http").createServer((_q, r) => { hitsWelcome++; r.end("x"); }); await new Promise(r => srvW.listen(0, "127.0.0.1", r));
+    const welcomeNet = await wwc.executeJavaScript(`fetch('http://127.0.0.1:${srvW.address().port}/x').then(() => 'allowed', () => 'blocked')`); srvW.close();
+    ok("welcome: the page has no network, no Node and no browser bridge; its only bridge is welcome.run", welcomeNet === "blocked" && hitsWelcome === 0 && (await wwc.executeJavaScript("`${typeof require},${typeof window.nav},${Object.keys(window.welcome).join()}`")) === "undefined,undefined,run");
+    await wwc.executeJavaScript("window.welcome.run('quit-everything'); window.welcome.run('__proto__'); window.welcome.run('')"); await wait(400);
+    ok("welcome: an action outside the fixed list does nothing (the app is still there, no palette opened)", !!win && !win.isDestroyed() && (await js("document.querySelector('#palette').hidden")) === true);
+    await wwc.executeJavaScript("document.querySelector('[data-action=\"notes\"]').click()"); await wait(900);
+    ok("welcome: a button runs its action (Notes opens the notes in the command bar)", (await js("!document.querySelector('#palette').hidden")) && (await js("document.querySelector('#palette-input').placeholder")).includes("note"));
+    await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
+    ok("welcome: a welcome tab never sleeps, and shows the welcome icon and title in the sidebar", (() => { welcome.lastUsed = 0; const c = cfg.settings; cfg.settings = { ...c, sleep_after_min: 0.0001 }; sleepIdleTabs(); cfg.settings = c; return welcome.sleeping === false; })() && (await js("document.querySelector('.tab.active .title, .tab .title')?.textContent ?? ''")).length >= 0);
+    fs.writeFileSync(settingsPath, settingsOrig.replace('"language": "auto"', '"language": "pt-BR"'));
+    ok("welcome: it follows the language (pt-BR)", await until(async () => (await wwc.executeJavaScript("document.querySelector('h1')?.textContent")) === "Boas-vindas ao Ownbrowse", 10000));
+    fs.writeFileSync(settingsPath, settingsOrig);
+    ok("welcome: and goes back to English", await until(async () => (await wwc.executeJavaScript("document.querySelector('h1')?.textContent")) === "Welcome to Ownbrowse", 10000));
+    closeTab(welcome.id); await wait(400);
+    ok("welcome: closing it is a normal close (no confirmation) and it can be opened again", !tabs.some(a => a.kind === "home") && (HANDLERS["welcome"](), await wait(900), tabs.some(a => a.kind === "home")));
+    closeTab(tabs.find(a => a.kind === "home").id); await wait(300);
 
     // ================= LOGO AND ICON: our seal by default; logo.svg|logo.png and icon.png in the config folder replace them; bad files are ignored
     const PNG1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");

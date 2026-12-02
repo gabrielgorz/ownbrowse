@@ -509,3 +509,16 @@ test("branding: a logo/icon is accepted only when it is a real, small PNG or a p
   assert.equal(BRAND.logoDataUrl("logo.gif", png), ""); assert.equal(BRAND.logoDataUrl("../etc/passwd", png), "");
   assert.ok(BRAND.isPng(png, BRAND.MAX_ICON) && !BRAND.isPng(png.subarray(0, 12), BRAND.MAX_ICON) && !BRAND.isPng("x", 10));
 });
+
+const WEL = require("../welcome.js");
+test("welcome: shortcuts are shown for the system, paths are escaped, nothing loads from outside, buttons ask only for fixed actions", () => {
+  const html = (over = {}) => WEL.welcomeHtml({ tr: s => s, keys: { "CommandOrControl+T": "palette-new-tab", "CommandOrControl+Shift+D": "split-screen" }, mac: true, version: "1.2.3", configDir: "/home/<b>x</b>/.config/ownbrowse", dataDir: "/d?a=1&b=2", logo: "data:image/svg+xml;base64,AAAA", ...over });
+  const mac = html(), win = html({ mac: false });
+  assert.ok(mac.includes("<kbd>⌘T</kbd>") && mac.includes("<kbd>⌘⇧D</kbd>") && win.includes("<kbd>Ctrl+T</kbd>") && win.includes("<kbd>Ctrl+Shift+D</kbd>"));
+  assert.ok(!mac.includes("<b>x</b>") && mac.includes("&lt;b&gt;x&lt;/b&gt;") && mac.includes("a=1&amp;b=2"));                                     // paths are data
+  assert.ok(!/(src|href)=["']https?:/i.test(mac) && /default-src 'none'/.test(mac) && !/connect-src|frame-src/.test(mac));                                // no network, no frames
+  const actions = [...mac.matchAll(/data-action="([^"]+)"/g)].map(m => m[1]); assert.ok(actions.length >= 8 && actions.every(a => WEL.ACTIONS.includes(a)), actions.join());
+  assert.equal(WEL.showKey("Control+Alt+Shift+Escape", false), "Ctrl+Alt+Shift+Escape"); assert.equal(WEL.keyOf({ "X": "a", "Y": "b" }, "b"), "Y"); assert.equal(WEL.keyOf(null, "b"), "");
+  assert.equal(WEL.esc(`<&>"'`), "&lt;&amp;&gt;&quot;&#39;");
+  assert.ok(html({ tr: s => "T:" + s }).includes("T:Welcome to Ownbrowse"));                                                                                 // every text goes through tr()
+});

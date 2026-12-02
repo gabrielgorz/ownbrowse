@@ -41,6 +41,8 @@
       "boosts.js",
       "i18n.js",
       "branding.js",
+      "welcome.js",
+      "welcome-preload.js",
       "assets/**",
       "locales/**",
       "boostshost.js",

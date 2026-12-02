@@ -36,6 +36,7 @@ const ACTION_DESCRIPTIONS = {
   "import-data": "opens the import of bookmarks and history from another browser (Chrome, Edge, Brave, Firefox, Arc); reads a COPY, shows what it found and only imports after your OK",
   "ask-agent": "opens the command bar to describe a change to the browser; your AI agent makes it (with a snapshot before and an undo button)",
   "settings": "opens the security settings (the gear): by default plugins, boosts and proposed terminals take effect without an approval screen; there you can turn on \"Require my approval\"",
+  "welcome": "opens the welcome page: how to use the browser (command bar, spaces, the agent, tools, where your files are)",
   "notes": "opens the notes: type a text and press Enter to save a note (private, only on this computer); the list below opens and removes the existing ones",
   "archived-tabs": "opens the archive: loose tabs that sat idle (settings.archive_after_hours) and left the sidebar; pick one to reopen",
   "boosts": "opens the Boosts: per-site styles (CSS) that the agent proposes in boosts.json; they only apply after you review and approve",

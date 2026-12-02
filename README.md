@@ -76,6 +76,9 @@ By default the browser **does not ask for approval** for plugins you install, no
 - **Notes:** "Notes…" in the command bar: type and press Enter. They live in private `.md` files on your computer.
 - **Plugin panels:** a page of the plugin in an isolated tab, with no network (example in `examples/plugins/clock-panel/`).
 
+## Welcome page
+The first time you open Ownbrowse, a **welcome page** explains how to use it: the command bar, spaces, pinned tabs, asking the agent, notes, boosts, the terminal, plugins, the safety model and where your files live, with the shortcuts of *your* `keys.json` and buttons for the main tools. Open it again from the command bar ("How to use Ownbrowse…"). It follows the interface language.
+
 ## Logo and icon
 The logo is a seal (a round stamp with an "O"). It shows at the bottom of the sidebar (`"show_logo"` in `settings.json`) and is the app icon. To use your own, **copy a file into `~/.config/ownbrowse`**: `logo.svg` or `logo.png` (sidebar, up to 512 KB; SVG must be plain, with no scripts) and `icon.png` (Dock/window icon, a PNG up to 2 MB). They apply live; a file that is not acceptable is ignored. The installer's own icon (Finder, shortcuts) is not changed by this.
 

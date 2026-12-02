@@ -14,6 +14,7 @@ let E = { tabs: [], active: null, space: null, spaces: [] };   // last state com
 const domain = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
 function favicon(a) {   // the site's icon; without it, a little dot with the initial
   if (a.kind === "panel") return el("span", { className: "favicon terminal-icon" }, icon("space"));   // plugin panel: its own icon
+  if (a.kind === "home") return el("span", { className: "favicon terminal-icon" }, icon("spark"));
   if (a.kind === "terminal") return el("span", { className: "favicon terminal-icon" }, icon("terminal"));   // terminal tab: its own icon, never what the program asks for
   if ((a.favicon || "").startsWith("data:image/")) { const i = el("img", { className: "favicon", src: a.favicon, alt: "" }); i.onerror = () => i.replaceWith(initial(a)); return i; }
   return initial(a);
@@ -46,8 +47,8 @@ function render(e) {
 
   // current address (the "pill"): only the domain, like in Arc; clicking opens the command bar
   for (const id of ["#pill", "#pill2"]) {
-    const isTerm = currentTab?.kind === "terminal" || currentTab?.kind === "panel";
-    const t = currentTab?.kind === "panel" ? tr("Panel · {0}", currentTab.title) : isTerm ? `Terminal: ${currentTab.title}` : currentTab && currentTab.url !== "about:blank" ? domain(currentTab.url) || currentTab.url : tr("Search or type an address");
+    const isTerm = currentTab?.kind === "terminal" || currentTab?.kind === "panel" || currentTab?.kind === "home";
+    const t = currentTab?.kind === "home" ? currentTab.title : currentTab?.kind === "panel" ? tr("Panel · {0}", currentTab.title) : isTerm ? `Terminal: ${currentTab.title}` : currentTab && currentTab.url !== "about:blank" ? domain(currentTab.url) || currentTab.url : tr("Search or type an address");
     $(id).replaceChildren(icon(isTerm ? "terminal" : currentTab?.url.startsWith("https:") ? "padlock" : "search"), el("span", { className: "pill-text" + (isTerm || (currentTab && currentTab.url !== "about:blank") ? "" : " empty"), textContent: t }));
     $(id).title = currentTab?.url || "";
   }
@@ -398,6 +399,7 @@ function computeItems() {
   for (const c of pluginCmds.filter(c => !q || c.title.toLowerCase().includes(ql))) r.push({ label: c.title, hint: `plugin · ${c.pluginName}`, isPlugin: true, f: () => nav.runCommand(c.plugin, c.id).then(x => { if (!x.ok) showNotice(c.pluginName, x.error); }) });
   const actions = [
     { label: tr("Security settings…"), f: () => openSettings() },
+    { label: tr("How to use Ownbrowse…"), f: () => nav.action("welcome") },
     { label: tr("Notes…"), f: () => openPalette("notes") },
     { label: tr("Archived tabs…"), f: () => openPalette("file") },
     { label: tr("Boosts: per-site styles…"), f: () => openPalette("boosts") },

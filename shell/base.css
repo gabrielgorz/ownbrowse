@@ -132,7 +132,7 @@ body.dragging #favorites:empty { display: grid; min-height: 46px; border: 1.5px 
 /* page: a rounded card next to the sidebar. The main process draws it ON TOP of this rectangle. */
 #bar { display: none; }
 #content { flex: 1; min-height: 0; margin: var(--page-margin) var(--page-margin) var(--page-margin) 0; border-radius: var(--radius); background: var(--page-bg); box-shadow: 0 8px 30px rgba(0,0,0,.35); position: relative; overflow: hidden; }
-#content::before { content: ""; position: absolute; inset: -30px; background: var(--page-shot, none) center / cover no-repeat; filter: blur(18px) brightness(.8); }   /* the page, blurred, while the command bar hides the real one */
+#content::before { content: ""; position: absolute; inset: -16px; background: var(--page-shot, none) center / cover no-repeat; filter: blur(8px) brightness(.85); }   /* the page, blurred, while the command bar hides the real one */
 #error { margin: var(--page-margin) var(--page-margin) 0 0; padding: 8px 12px; border-radius: var(--radius); background: #5b1d1d; color: #ffd6d6; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; flex: none; }
 /* classic layout: address bar on top and tabs in a row */
 body[data-tab-layout="top"] #app { flex-direction: column; }

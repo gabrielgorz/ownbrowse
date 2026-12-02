@@ -1,0 +1,16 @@
+{
+  "CommandOrControl+T": "palette-new-tab",
+  "CommandOrControl+L": "palette-address",
+  "CommandOrControl+W": "close-tab",
+  "CommandOrControl+D": "pin-tab",
+  "CommandOrControl+Alt+Right": "next-space",
+  "CommandOrControl+R": "reload",
+  "CommandOrControl+[": "back",
+  "CommandOrControl+]": "forward",
+  "Control+Tab": "next-tab",
+  "Control+Shift+Tab": "previous-tab",
+  "CommandOrControl+Alt+I": "inspect-interface",
+  "CommandOrControl+F": "find-in-page",
+  "CommandOrControl+Shift+D": "split-screen",
+  "CommandOrControl+Alt+D": "bookmark-page"
+}

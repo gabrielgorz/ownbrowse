@@ -1,0 +1,13 @@
+{
+  "api": 0,
+  "id": "theme-graphite",
+  "name": "Graphite Theme",
+  "version": "1.0.0",
+  "description": "A dark, discreet theme, CSS only (no code).",
+  "author": "Example",
+  "license": "MIT",
+  "permissions": [
+    "interface.style"
+  ],
+  "style": "style.css"
+}

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Clock</title>
+  <style>
+    body { font: 15px system-ui, sans-serif; background: #14141a; color: #e6e6ee; display: grid; place-items: center; height: 100vh; margin: 0; }
+    #time { font-size: 56px; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div><div id="time"></div><p id="info">A page from the plugin, isolated: no network and no access to the browser.</p></div>
+  <script>
+    const clock = document.getElementById("time");
+    const tick = () => { clock.textContent = new Date().toLocaleTimeString(undefined); };
+    tick(); setInterval(tick, 1000);
+  </script>
+</body>
+</html>

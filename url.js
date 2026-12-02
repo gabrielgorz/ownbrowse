@@ -1,114 +1,114 @@
-// Funcoes puras (testadas com `npm test`). Nada aqui toca o Electron.
-const SEGURO = new Set(["http:", "https:"]);
-const TECLA_EMERGENCIA = "Control+Alt+Shift+Escape";   // reservada: nenhuma config a remapeia (repoe o padrao)
+// Pure functions (tested with `npm test`). Nothing here touches Electron.
+const SAFE = new Set(["http:", "https:"]);
+const EMERGENCY_KEY = "Control+Alt+Shift+Escape";   // reserved: no config remaps it (puts the default back)
 
-// O que o usuario digitou na barra -> URL, ou null se nao pode abrir.
-function resolve(entrada, modeloBusca) {
-  const t = String(entrada || "").trim();
+// What the user typed in the bar -> URL, or null if it cannot be opened.
+function resolve(input, searchTemplate) {
+  const t = String(input || "").trim();
   if (!t) return null;
   if (t === "about:blank") return t;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[\w.-]+:\d+(\/|$)/.test(t)) {   // tem esquema (e nao e "host:porta")
-    try { const u = new URL(t); return SEGURO.has(u.protocol) ? u.href : null; } catch { return null; }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[\w.-]+:\d+(\/|$)/.test(t)) {   // has a scheme (and is not "host:port")
+    try { const u = new URL(t); return SAFE.has(u.protocol) ? u.href : null; } catch { return null; }
   }
   if (!/\s/.test(t) && (/^localhost(:\d+)?(\/|$)/i.test(t) || /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$|\?|#)/.test(t))) {
-    const local = /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(t);
-    try { return new URL((local ? "http://" : "https://") + t).href; } catch { return null; }
+    const localPart = /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(t);
+    try { return new URL((localPart ? "http://" : "https://") + t).href; } catch { return null; }
   }
-  return String(modeloBusca || "https://duckduckgo.com/?q=%s").replace("%s", encodeURIComponent(t));
+  return String(searchTemplate || "https://duckduckgo.com/?q=%s").replace("%s", encodeURIComponent(t));
 }
 
-// Navegacao permitida dentro de uma aba (file:, javascript:, data: e afins ficam de fora).
-function permitida(url) {
-  try { const u = new URL(url); return SEGURO.has(u.protocol) || url === "about:blank"; } catch { return false; }
+// Navigation allowed inside a tab (file:, javascript:, data: and the like are left out).
+function isAllowed(url) {
+  try { const u = new URL(url); return SAFE.has(u.protocol) || url === "about:blank"; } catch { return false; }
 }
 
-// Valida os arquivos de config. Devolve {ok, erro}. Aceitador de tecla: formato do Electron.
-// Fonte unica das acoes de tecla: o validador, o menu e o guia do agente leem daqui (o autoteste confere que main.js implementa todas).
-const ACOES_DESC = {
-  "nova-aba": "abre uma aba em branco (vai para o endereço de início)",
-  "paleta-nova-aba": "abre a barra de comandos para abrir algo numa aba nova",
-  "paleta-endereco": "abre a barra de comandos para ir a um endereço na aba atual",
-  "foco-endereco": "o mesmo que paleta-endereco (nome antigo)",
-  "fechar-aba": "fecha a aba atual (uma aba fixa só dorme)",
-  "marcar-pagina": "marca ou desmarca a página atual nos marcadores (aparecem na barra de comandos)",
-  "gerenciar-plugins": "abre a lista de plugins instalados (ativar, desativar, atualizar, remover, revisar)",
-  "instalar-plugin": "abre a barra de comandos para instalar um plugin (pasta local ou https de git); a instalação sempre passa pela sua revisão",
-  "importar-dados": "abre a importação de favoritos e histórico de outro navegador (Chrome, Edge, Brave, Firefox, Arc); lê uma CÓPIA, mostra o que achou e só importa depois do seu OK",
-  "pedir-ao-agente": "abre a barra de comandos para descrever uma mudança no navegador; o seu agente de IA a faz (com foto antes e botão de desfazer)",
-  "configuracoes": "abre as configurações de segurança (a engrenagem): por padrão plugins, boosts e terminais propostos valem sem tela de aprovação; ali a pessoa liga \"Pedir minha aprovação\"",
-  "notas": "abre as notas: digite um texto e Enter para salvar uma nota (privada, só neste computador); a lista abaixo abre e remove as que já existem",
-  "abas-arquivadas": "abre o arquivo: abas soltas que ficaram paradas (ajustes.arquivar_apos_horas) e saíram da barra lateral; escolha uma para reabrir",
-  "boosts": "abre os Boosts: estilos (CSS) por site que o agente propõe em boosts.json; só valem depois de você revisar e aprovar",
-  "novo-terminal": "abre a lista de terminais (o shell do sistema, o Claude Code e os propostos em terminais.json); um terminal só abre depois de você aprovar o comando exato",
-  "fixar-aba": "fixa ou desafixa a aba atual (fixas viram favoritos e persistem)",
-  "dividir-tela": "divide a tela: a aba atual e outra lado a lado (abre a barra de comandos para escolher a outra)",
-  "sair-divisao": "volta a mostrar uma página só",
-  "buscar-na-pagina": "abre a busca dentro da página atual (Enter vai ao próximo resultado, Shift+Enter ao anterior, Esc fecha)",
-  "espaco-proximo": "vai para o próximo espaço",
-  "aba-proxima": "próxima aba do espaço", "aba-anterior": "aba anterior do espaço",
-  "recarregar": "recarrega a página", "voltar": "volta na história da aba", "avancar": "avança na história da aba",
-  "inspecionar-interface": "abre as ferramentas de desenvolvedor da INTERFACE do navegador (não de um site)",
+// Validates the config files. Returns {ok, error}. Key accelerator: Electron format.
+// Single source of the key actions: the validator, the menu and the agent guide read from here (the selftest checks that main.js implements all of them).
+const ACTION_DESCRIPTIONS = {
+  "new-tab": "opens a blank tab (goes to the home address)",
+  "palette-new-tab": "opens the command bar to open something in a new tab",
+  "palette-address": "opens the command bar to go to an address in the current tab",
+  "focus-address": "the same as palette-address (old name)",
+  "close-tab": "closes the current tab (a pinned tab only sleeps)",
+  "bookmark-page": "bookmarks or unbookmarks the current page (they show up in the command bar)",
+  "manage-plugins": "opens the list of installed plugins (enable, disable, update, remove, review)",
+  "install-plugin": "opens the command bar to install a plugin (local folder or git https); installing always goes through your review",
+  "import-data": "opens the import of bookmarks and history from another browser (Chrome, Edge, Brave, Firefox, Arc); reads a COPY, shows what it found and only imports after your OK",
+  "ask-agent": "opens the command bar to describe a change to the browser; your AI agent makes it (with a snapshot before and an undo button)",
+  "settings": "opens the security settings (the gear): by default plugins, boosts and proposed terminals take effect without an approval screen; there you can turn on \"Require my approval\"",
+  "notes": "opens the notes: type a text and press Enter to save a note (private, only on this computer); the list below opens and removes the existing ones",
+  "archived-tabs": "opens the archive: loose tabs that sat idle (settings.archive_after_hours) and left the sidebar; pick one to reopen",
+  "boosts": "opens the Boosts: per-site styles (CSS) that the agent proposes in boosts.json; they only apply after you review and approve",
+  "new-terminal": "opens the list of terminals (the system shell, Claude Code and those proposed in terminals.json); a terminal only opens after you approve the exact command",
+  "pin-tab": "pins or unpins the current tab (pinned tabs become favorites and persist)",
+  "split-screen": "splits the screen: the current tab and another side by side (opens the command bar to pick the other)",
+  "exit-split": "goes back to showing a single page",
+  "find-in-page": "opens find in the current page (Enter goes to the next result, Shift+Enter to the previous, Esc closes)",
+  "next-space": "goes to the next space",
+  "next-tab": "next tab in the space", "previous-tab": "previous tab in the space",
+  "reload": "reloads the page", "back": "goes back in the tab's history", "forward": "goes forward in the tab's history",
+  "inspect-interface": "opens the developer tools of the browser's INTERFACE (not of a site)",
 };
-const ACOES = Object.keys(ACOES_DESC);
-// Campos de ajustes.json: tambem fonte unica (validador, guia e JSON Schema). O autoteste confere que o validador aceita o padrao.
-const CAMPOS_AJUSTES = {
-  abas: { tipo: "string", valores: ["arc", "topo"], padrao: "arc", desc: '"arc" = barra lateral com favoritos e espaços; "topo" = clássico, endereço e abas no alto' },
-  tema: { tipo: "string", valores: ["escuro", "claro", "sistema"], padrao: "escuro", desc: '"sistema" segue o claro/escuro do computador; vale também para os sites (prefers-color-scheme)' },
-  busca: { tipo: "string", padrao: "https://duckduckgo.com/?q=%s", desc: "URL http(s) de busca; %s vira o que foi digitado" },
-  inicio: { tipo: "string", padrao: "https://duckduckgo.com", desc: "URL http(s) que a aba nova abre" },
-  dormir_apos_min: { tipo: "number", min: 0, max: 10080, padrao: 30, desc: "minutos parada até a aba dormir e liberar memória; 0 desliga" },
-  arquivar_apos_horas: { tipo: "number", min: 0, max: 8760, padrao: 0, desc: "horas parada até uma aba solta (não fixa) ir para o arquivo, de onde dá para reabrir; 0 desliga (padrão). Nada é apagado" },
-  historico: { tipo: "boolean", padrao: true, desc: "guardar o histórico de páginas neste computador (nunca sai daqui); false para de registrar (o que já existe fica até você limpar)" },
-  barra_de_titulo: { tipo: "string", valores: ["nativa", "propria"], padrao: "nativa", desc: 'Windows e Linux: "nativa" = barra do sistema (padrão); "propria" = os botões da janela ficam sobre a interface, como no Mac. **Ainda não foi testada nesses sistemas.** Vale ao reiniciar; no macOS é sempre integrada' },
-  sessao_por_espaco: { tipo: "boolean", padrao: true, desc: "cada espaço tem cookies e logins próprios (como perfis separados); false = todos os espaços compartilham a mesma sessão" },
+const ACTIONS = Object.keys(ACTION_DESCRIPTIONS);
+// Fields of settings.json: also a single source (validator, guide and JSON Schema). The selftest checks that the validator accepts the default.
+const SETTINGS_FIELDS = {
+  tab_layout: { kind: "string", values: ["arc", "top"], defaultValue: "arc", desc: '"arc" = sidebar with favorites and spaces; "top" = classic, address and tabs on top' },
+  theme: { kind: "string", values: ["dark", "light", "system"], defaultValue: "dark", desc: '"system" follows the computer\'s light/dark setting; also applies to sites (prefers-color-scheme)' },
+  search: { kind: "string", defaultValue: "https://duckduckgo.com/?q=%s", desc: "http(s) search URL; %s becomes what was typed" },
+  home: { kind: "string", defaultValue: "https://duckduckgo.com", desc: "http(s) URL that a new tab opens" },
+  sleep_after_min: { kind: "number", min: 0, max: 10080, defaultValue: 30, desc: "minutes idle until a tab sleeps and frees memory; 0 turns it off" },
+  archive_after_hours: { kind: "number", min: 0, max: 8760, defaultValue: 0, desc: "hours idle until a loose (unpinned) tab goes to the archive, from where it can be reopened; 0 turns it off (default). Nothing is deleted" },
+  history: { kind: "boolean", defaultValue: true, desc: "keep the page history on this computer (it never leaves here); false stops recording (what already exists stays until you clear it)" },
+  title_bar: { kind: "string", values: ["native", "custom"], defaultValue: "native", desc: 'Windows and Linux: "native" = system bar (default); "custom" = the window buttons sit over the interface, like on the Mac. **Not yet tested on those systems.** Takes effect on restart; on macOS it is always integrated' },
+  session_per_space: { kind: "boolean", defaultValue: true, desc: "each space has its own cookies and logins (like separate profiles); false = all spaces share the same session" },
 };
-function validaAjustes(a) {
-  if (!a || typeof a !== "object") return "ajustes.json precisa ser um objeto";
-  if (!CAMPOS_AJUSTES.abas.valores.includes(a.abas)) return 'ajustes.abas precisa ser "arc" ou "topo"';
-  if (typeof a.busca !== "string" || !a.busca.includes("%s") || !permitida(a.busca.replace("%s", "x"))) return "ajustes.busca precisa ser uma URL http(s) com %s";
-  if (!permitida(a.inicio)) return "ajustes.inicio precisa ser uma URL http(s)";
-  if (a.tema !== undefined && !CAMPOS_AJUSTES.tema.valores.includes(a.tema)) return 'ajustes.tema precisa ser "escuro", "claro" ou "sistema"';
-  if (a.barra_de_titulo !== undefined && !CAMPOS_AJUSTES.barra_de_titulo.valores.includes(a.barra_de_titulo)) return 'ajustes.barra_de_titulo precisa ser "nativa" ou "propria"';
-  if (a.historico !== undefined && typeof a.historico !== "boolean") return "ajustes.historico precisa ser true ou false";
-  if (a.sessao_por_espaco !== undefined && typeof a.sessao_por_espaco !== "boolean") return "ajustes.sessao_por_espaco precisa ser true ou false";
-  if (a.arquivar_apos_horas !== undefined && !(typeof a.arquivar_apos_horas === "number" && a.arquivar_apos_horas >= 0 && a.arquivar_apos_horas <= 8760)) return "ajustes.arquivar_apos_horas precisa ser um numero de horas entre 0 e 8760";
-  if (a.dormir_apos_min !== undefined && !(typeof a.dormir_apos_min === "number" && a.dormir_apos_min >= 0 && a.dormir_apos_min <= 10080)) return "ajustes.dormir_apos_min precisa ser um numero de minutos entre 0 (desligado) e 10080";
+function validateSettings(a) {
+  if (!a || typeof a !== "object") return "settings.json must be an object";
+  if (!SETTINGS_FIELDS.tab_layout.values.includes(a.tab_layout)) return 'settings.tab_layout must be "arc" or "top"';
+  if (typeof a.search !== "string" || !a.search.includes("%s") || !isAllowed(a.search.replace("%s", "x"))) return "settings.search must be an http(s) URL with %s";
+  if (!isAllowed(a.home)) return "settings.home must be an http(s) URL";
+  if (a.theme !== undefined && !SETTINGS_FIELDS.theme.values.includes(a.theme)) return 'settings.theme must be "dark", "light" or "system"';
+  if (a.title_bar !== undefined && !SETTINGS_FIELDS.title_bar.values.includes(a.title_bar)) return 'settings.title_bar must be "native" or "custom"';
+  if (a.history !== undefined && typeof a.history !== "boolean") return "settings.history must be true or false";
+  if (a.session_per_space !== undefined && typeof a.session_per_space !== "boolean") return "settings.session_per_space must be true or false";
+  if (a.archive_after_hours !== undefined && !(typeof a.archive_after_hours === "number" && a.archive_after_hours >= 0 && a.archive_after_hours <= 8760)) return "settings.archive_after_hours must be a number of hours between 0 and 8760";
+  if (a.sleep_after_min !== undefined && !(typeof a.sleep_after_min === "number" && a.sleep_after_min >= 0 && a.sleep_after_min <= 10080)) return "settings.sleep_after_min must be a number of minutes between 0 (off) and 10080";
   return null;
 }
-function validaTeclas(t) {
-  if (!t || typeof t !== "object" || Array.isArray(t)) return "teclas.json precisa ser um objeto { tecla: acao }";
+function validateKeys(t) {
+  if (!t || typeof t !== "object" || Array.isArray(t)) return "keys.json must be an object { key: action }";
   for (const [k, v] of Object.entries(t)) {
-    if (k.toLowerCase().replace(/\s/g, "") === TECLA_EMERGENCIA.toLowerCase()) return `${k} é a tecla de emergência e não pode ser remapeada`;
-    if (!ACOES.includes(v)) return `acao desconhecida em "${k}": ${v} (use: ${ACOES.join(", ")})`;
-    if (!/^(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super)(\+(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super))*\+[\w`\[\]\;',./=-]+$/i.test(k)) return `tecla invalida: ${k}`;
+    if (k.toLowerCase().replace(/\s/g, "") === EMERGENCY_KEY.toLowerCase()) return `${k} is the emergency key and cannot be remapped`;
+    if (!ACTIONS.includes(v)) return `unknown action in "${k}": ${v} (use: ${ACTIONS.join(", ")})`;
+    if (!/^(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super)(\+(CommandOrControl|CmdOrCtrl|Ctrl|Control|Alt|Shift|Cmd|Command|Super))*\+[\w`\[\]\;',./=-]+$/i.test(k)) return `invalid key: ${k}`;
   }
   return null;
 }
 
-// Estado que sobrevive ao fechar o navegador (espacos e abas fixas). Le de um arquivo que pode ter sido editado/corrompido: limpa tudo.
-const COR = /^#[0-9a-f]{6}$/i;
-const ESTADO_VERSAO = 1;   // suba ao mudar o formato de estado.json e escreva a migracao em limpaEstado
-// Arquivo gravado por uma versao MAIS NOVA do app: nao leia nem sobrescreva (o main o guarda de lado e comeca vazio).
-const estadoFuturo = d => !!d && Number.isInteger(d.versao) && d.versao > ESTADO_VERSAO;
-function limpaEstado(d) {
-  if (!d || !Array.isArray(d.espacos) || estadoFuturo(d) || (d.versao !== undefined && !Number.isInteger(d.versao))) return null;   // sem "versao" = formato 1 (anterior ao campo)
-  const espacos = d.espacos.filter(e => e && Number.isInteger(e.id) && typeof e.nome === "string" && COR.test(e.cor)).slice(0, 20).map(e => ({
-    id: e.id, nome: e.nome.slice(0, 40), cor: e.cor,
-    fixas: (Array.isArray(e.fixas) ? e.fixas : []).filter(f => f && permitida(f.url)).slice(0, 100).map(f => ({
-      url: f.url, titulo: String(f.titulo || "").slice(0, 200), favicon: /^https?:\/\//.test(f.favicon || "") ? f.favicon : "" })) }));
-  if (!espacos.length) return null;
-  return { versao: ESTADO_VERSAO, espacos, espacoAtivo: espacos.some(e => e.id === d.espacoAtivo) ? d.espacoAtivo : espacos[0].id };
+// State that survives closing the browser (spaces and pinned tabs). Reads from a file that may have been edited/corrupted: cleans everything.
+const COLOR = /^#[0-9a-f]{6}$/i;
+const STATE_VERSION = 1;   // bump it when the format of state.json changes and write the migration in cleanState
+// File written by a NEWER version of the app: do not read or overwrite it (main keeps it aside and starts empty).
+const futureState = d => !!d && Number.isInteger(d.version) && d.version > STATE_VERSION;
+function cleanState(d) {
+  if (!d || !Array.isArray(d.spaces) || futureState(d) || (d.version !== undefined && !Number.isInteger(d.version))) return null;   // without "version" = format 1 (before the field)
+  const spaces = d.spaces.filter(e => e && Number.isInteger(e.id) && typeof e.name === "string" && COLOR.test(e.color)).slice(0, 20).map(e => ({
+    id: e.id, name: e.name.slice(0, 40), color: e.color,
+    pinnedTabs: (Array.isArray(e.pinnedTabs) ? e.pinnedTabs : []).filter(f => f && isAllowed(f.url)).slice(0, 100).map(f => ({
+      url: f.url, title: String(f.title || "").slice(0, 200), favicon: /^https?:\/\//.test(f.favicon || "") ? f.favicon : "" })) }));
+  if (!spaces.length) return null;
+  return { version: STATE_VERSION, spaces, activeSpace: spaces.some(e => e.id === d.activeSpace) ? d.activeSpace : spaces[0].id };
 }
 
-// Confere os tres arquivos de uma pasta de config SEM abrir janela (o app usa o mesmo para `--check`). Devolve a lista de erros.
+// Checks the three files of a config folder WITHOUT opening a window (the app uses the same for `--check`). Returns the list of errors.
 const fs = require("node:fs"), path = require("node:path");
-function checaConfig(dir) {
-  const erros = [];
-  const le = (n, f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")); } catch (e) { erros.push(`${n}: ${e.code === "ENOENT" ? "arquivo não existe" : e.message}`); return undefined; } };
-  const a = le("ajustes.json"), t = le("teclas.json");
-  if (a !== undefined) { const e = validaAjustes(a); if (e) erros.push(`ajustes.json: ${e}`); }
-  if (t !== undefined) { const e = validaTeclas(t); if (e) erros.push(`teclas.json: ${e}`); }
-  if (!fs.existsSync(path.join(dir, "estilo.css"))) erros.push("estilo.css: arquivo não existe");
-  return erros;
+function checkConfig(dir) {
+  const errors = [];
+  const read = (n, f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")); } catch (e) { errors.push(`${n}: ${e.code === "ENOENT" ? "file does not exist" : e.message}`); return undefined; } };
+  const a = read("settings.json"), t = read("keys.json");
+  if (a !== undefined) { const e = validateSettings(a); if (e) errors.push(`settings.json: ${e}`); }
+  if (t !== undefined) { const e = validateKeys(t); if (e) errors.push(`keys.json: ${e}`); }
+  if (!fs.existsSync(path.join(dir, "style.css"))) errors.push("style.css: file does not exist");
+  return errors;
 }
-module.exports = { resolve, permitida, validaAjustes, validaTeclas, limpaEstado, estadoFuturo, ESTADO_VERSAO, checaConfig, ACOES, ACOES_DESC, CAMPOS_AJUSTES, TECLA_EMERGENCIA };
+module.exports = { resolve, isAllowed, validateSettings, validateKeys, cleanState, futureState, STATE_VERSION, checkConfig, ACTIONS, ACTION_DESCRIPTIONS, SETTINGS_FIELDS, EMERGENCY_KEY };

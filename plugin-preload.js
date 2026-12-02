@@ -1,17 +1,17 @@
-// Preload do contexto ISOLADO de um plugin (uma pagina oculta, em sandbox, sem Node, sem rede). E a unica ponte do plugin: `window.plugin`.
-// Cada chamada vai ao processo principal, que confere se o plugin tem a permissao aprovada. O plugin nunca e a barreira.
+// Preload of a plugin's ISOLATED context (a hidden page, sandboxed, no Node, no network). It is the plugin's only bridge: `window.plugin`.
+// Each call goes to the main process, which checks that the plugin has the approved permission. The plugin is never the barrier.
 const { contextBridge, ipcRenderer } = require("electron");
-let manipulador = null;
-ipcRenderer.on("plugin-executar", (_e, id) => {
-  Promise.resolve().then(() => manipulador && manipulador(String(id))).catch(e => ipcRenderer.send("plugin-erro", String((e && e.message) || e).slice(0, 200)));
+let handler = null;
+ipcRenderer.on("plugin-run", (_e, id) => {
+  Promise.resolve().then(() => handler && handler(String(id))).catch(e => ipcRenderer.send("plugin-error", String((e && e.message) || e).slice(0, 200)));
 });
-const chama = (nome, arg) => ipcRenderer.invoke("plugin-api", nome, arg);
+const call = (name, arg) => ipcRenderer.invoke("plugin-api", name, arg);
 contextBridge.exposeInMainWorld("plugin", {
-  aoComando: fn => { if (typeof fn === "function") manipulador = fn; },     // fn(idDoComando)
-  mensagem: texto => chama("mensagem", String(texto)),                       // mostra um aviso, sempre com o nome do plugin na frente
-  abas: {
-    ativa: () => chama("abas.ativa"),                                        // { titulo, url }   (abas.ler)
-    abrir: url => chama("abas.abrir", String(url)),                          // abre em aba nova  (abas.controlar)
-    navegar: url => chama("abas.navegar", String(url)),                      // leva a aba atual  (abas.controlar)
+  onCommand: fn => { if (typeof fn === "function") handler = fn; },     // fn(idDoComando)
+  message: text => call("message", String(text)),                       // shows a notice, always with the plugin's name in front
+  tabs: {
+    active: () => call("tabs.active"),                                        // { title, url }   (tabs.read)
+    open: url => call("tabs.open", String(url)),                          // opens in a new tab  (tabs.control)
+    navigate: url => call("tabs.navigate", String(url)),                      // takes the current tab  (tabs.control)
   },
 });

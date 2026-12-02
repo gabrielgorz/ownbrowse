@@ -1,83 +1,86 @@
-# Navegador (protótipo)
+# Navegador (prototype)
 
-Navegador em **Electron** (Chromium) para macOS e Windows, com a interface feita de arquivos que o agente edita: estilo, layout e teclas.
+A browser on **Electron** (Chromium) for macOS, Windows and Linux, whose interface is made of files that an AI agent edits: style, layout and keys.
 
 ```
 npm install
-npm start          # abre o navegador
-npm test           # lógica de URL e validação de config
-npm run medir      # mede disco e memória (1 aba, 6 abas, 6 com 5 dormindo) e confere que aba dormindo acorda; `-- --limite-mb 600` barra regressão no CI
-npm run empacotar  # app sem instalador, em dist/ (só os idiomas pt-BR e en-US)
-npm run instalador # gera o instalador do sistema em que você está (dmg no Mac; exe no Windows; AppImage/deb no Linux)
-npm run clonar-interface # copia a interface para ~/.config/navegador/interface (sua, nunca atualizada)
-npm run revisar-plugin -- <pasta ou https do git> # mostra a revisao de um plugin, sem instalar
-npm run importar -- [chrome|firefox|edge|brave|arquivo] # mostra o que importaria, sem importar nada
-npm run selftest   # abre, navega, troca estilo/layout, quebra a config de propósito, tira print e confere
+npm start          # opens the browser
+npm test           # URL logic and config validation
+npm run measure    # measures disk and memory (1 tab, 6 tabs, 6 with 5 sleeping) and checks that a sleeping tab wakes up; `-- --limit-mb 600` blocks regressions in CI
+npm run package    # app without an installer, in dist/ (only the pt-BR and en-US languages)
+npm run installer  # builds the installer for the system you are on (dmg on Mac; exe on Windows; AppImage/deb on Linux)
+npm run clone-interface # copies the interface to ~/.config/navegador/interface (yours, never updated)
+npm run review-plugin -- <folder or git https> # shows the review of a plugin, without installing
+npm run import -- [chrome|firefox|edge|brave|file] # shows what it would import, importing nothing
+npm run selftest   # opens, navigates, swaps style/layout, breaks the config on purpose, takes a screenshot and checks
 ```
 
-## O que tem
-Interface inspirada no Arc (sem o nome, o logotipo nem os ícones dele): barra lateral com o endereço atual, **favoritos** (abas fixas, em grade),
-abas com ícone do site, **espaços** coloridos (cada um com as suas abas; o fundo toma a cor do espaço), página como cartão arredondado e **barra de comandos**
-(`Cmd/Ctrl+T` nova aba, `Cmd/Ctrl+L` ir para: busca abas, abre endereços, cria espaço com "espaço Nome", e roda comandos). `Cmd/Ctrl+D` fixa a aba.
-Espaços e abas fixas persistem entre aberturas (`estado.json` na pasta de dados do app). Também: busca, voltar/avançar/recarregar, layout clássico `"topo"`,
-tema por CSS, teclas configuráveis, recarga automática da interface, faixa de erro quando um arquivo de config está inválido.
+## What it has
+An interface inspired by Arc (without its name, logo or icons): a sidebar with the current address, **favorites** (pinned tabs, in a grid),
+tabs with the site's icon, colored **spaces** (each with its own tabs; the background takes the space's color), the page as a rounded card and a **command bar**
+(`Cmd/Ctrl+T` new tab, `Cmd/Ctrl+L` go to: searches tabs, opens addresses, creates a space with "space Name", and runs commands). `Cmd/Ctrl+D` pins the tab.
+Spaces and pinned tabs persist between launches (`state.json` in the app's data folder). Also: search, back/forward/reload, the classic `"top"` layout,
+theming by CSS, configurable keys, automatic interface reload, a red strip when a config file is invalid.
 
-Uso diário: **histórico** local (aparece na barra de comandos; "Limpar o histórico" apaga), **downloads** com painel e nome de arquivo sanitizado, **busca na página** (`Cmd/Ctrl+F`),
-**divisão de tela** (`Cmd/Ctrl+Shift+D`), **tema** escuro, claro ou do sistema (`"tema"` em `ajustes.json`, vale também para os sites), **sessão separada por espaço** (cada espaço tem os seus logins)
-e permissões de sites pedidas a você (o que não for pedido é negado). **Marcadores** (estrela ao lado do endereço, `Cmd/Ctrl+Alt+D`; aparecem na barra de comandos), **reordenar abas arrastando** (soltar entre os favoritos fixa; soltar na lista desafixa) e **janela de permissões** na lateral (câmera, microfone, localização, notificações: permitir, negar ou lembrar por site; "Revogar" na barra de comandos).
-Ainda não: pastas de marcadores, impressão, janela anônima, e importar de outros navegadores.
+Daily use: local **history** (shows up in the command bar; "Clear the history" wipes it), **downloads** with a panel and a sanitized file name, **find in page** (`Cmd/Ctrl+F`),
+**split view** (`Cmd/Ctrl+Shift+D`), a dark, light or system **theme** (`"theme"` in `settings.json`, also applies to sites), a **separate session per space** (each space has its own logins)
+and site permissions asked of you (what is not asked is denied). **Bookmarks** (a star next to the address, `Cmd/Ctrl+Alt+D`; they show up in the command bar), **reordering tabs by dragging** (dropping among the favorites pins; dropping in the list unpins) and a **permissions prompt** in the sidebar (camera, microphone, location, notifications: allow, deny or remember per site; "Revoke" in the command bar).
+Not yet: bookmark folders, printing, an incognito window.
 
-No macOS a janela não tem barra de título (os três botões ficam sobre a barra lateral). No Windows/Linux fica a barra nativa: a personalizada ainda não foi testada lá.
+On macOS the window has no title bar (the three buttons sit over the sidebar). On Windows/Linux the native bar is used: the custom one has not been tested there yet.
 
-## Leveza (medido no macOS, Electron 45)
-Instalado 250 MB (quase tudo é o Chromium); instalador .dmg 113 MB. Memória com 6 abas: 942 MB; com 5 dormindo: 460 MB (-51%). Tirar idiomas economizou só 3 MB no Mac (o peso é o motor). O código do app em si é ~6 MB. Dormir aba é a única alavanca grande de memória.
+## Lightness (measured on macOS, Electron 45)
+250 MB installed (almost all of it is Chromium); a 113 MB .dmg installer. Memory with 6 tabs: 942 MB; with 5 sleeping: 460 MB (-51%). Dropping languages saved only 3 MB on the Mac (the weight is the engine). The app's own code is ~6 MB. Sleeping tabs is the only big memory lever.
 
-## O que NÃO tem (é protótipo)
-Favoritos, histórico, downloads, extensões, senhas, perfis, atualização automática, janela anônima. A sessão não persiste entre aberturas.
+## What it does NOT have (it is a prototype)
+Extensions, passwords, profiles, automatic updates, an incognito window. The session does not persist between launches.
 
 ## Windows
-Sem código específico de Mac. **Ainda não rodou em Windows**: foi desenvolvido e testado no macOS. Para empacotar `.exe`, adicione o
-`electron-builder` (`npx electron-builder --win`); não incluí para o protótipo não depender dele.
+No Mac-specific code. **It has not run on Windows yet**: it was developed and tested on macOS. To package an `.exe`, use
+`electron-builder` (`npx electron-builder --win`).
 
-## Configuração e agente
-A configuração do usuário mora em `~/.config/navegador` (`ajustes.json`, `teclas.json`, `estilo.css`), semeada de `defaults/`. A cada início o navegador escreve
-ali o **guia do agente** (`AGENTS.md`, `CLAUDE.md`, `schema/`, `referencia/`), gerado do que o código aceita, então nunca fica desatualizado. `npm run check` confere a
-config sem abrir janela; `Control+Alt+Shift+Escape` repõe o padrão.
+## Configuration and the agent
+The user's configuration lives in `~/.config/navegador` (`settings.json`, `keys.json`, `style.css`), seeded from `defaults/`. At every start the browser writes there
+the **agent guide** (`AGENTS.md`, `CLAUDE.md`, `schema/`, `reference/`), generated from what the code accepts, so it is never out of date. `npm run check` checks the
+config without opening a window; `Control+Alt+Shift+Escape` restores the default.
 
-## Tudo é seu, e atualização nenhuma desfaz
-O navegador é feito para a pessoa (ou a IA dela) mudar o que quiser: `estilo.css`, `ajustes.json` e `teclas.json` em `~/.config/navegador`, e, para mudar a **estrutura**,
-`navegador --clonar-interface` (`npm run clonar-interface`), que copia a interface para `interface/`. O que você cria ou clona **nunca é apagado, sobrescrito nem atualizado**: campos novos de
-ajuste valem com o padrão sem mexer no seu arquivo, atalhos novos só são listados, e se uma versão mudar a API da interface o navegador usa a padrão, avisa e **mantém o seu clone intacto**.
-Preferências para a IA vão em `minhas-instrucoes.md`. Detalhes em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 5.1.
+## Everything is yours, and no update undoes it
+The browser is made for the person (or their AI) to change whatever they want: `style.css`, `settings.json` and `keys.json` in `~/.config/navegador`, and, to change the **structure**,
+`navegador --clone-interface` (`npm run clone-interface`), which copies the interface into `interface/`. What you create or clone is **never deleted, overwritten or updated**: new
+settings fields take the default without touching your file, new shortcuts are only listed, and if a version changes the interface API the browser uses the default one, warns, and **keeps your clone intact**.
+Preferences for the AI go in `my-instructions.md`. Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 5.1.
 
-## Pedir uma mudança pelo "+"
-No navegador, abra o **"+"** (ou `Cmd/Ctrl+T`) e **digite o que você quer diferente**: aparece **"Pedir ao agente"** (ou `Cmd/Ctrl+Enter` para pedir direto). O seu agente de IA (hoje o **Claude Code**) faz a mudança nos arquivos da sua personalização.
-Na primeira vez você **aprova o comando exato**. Antes de cada pedido o navegador **tira uma foto**, depois mostra **o que mudou arquivo por arquivo** e deixa você **Desfazer** (nada é apagado). O agente só pode ler e editar arquivos, **não roda comandos**, e plugins que ele criar **só entram depois da sua revisão**.
-**Já rodou de verdade com o Claude Code numa sessão no macOS** (pedidos de estilo, cancelar, **Desfazer** e criar um plugin que você revisa e instala); o autoteste usa um agente de teste. Ainda não foi exercitado com o Claude Code real: usar o comando do plugin instalado e um pedido que o agente recuse por falta de capacidade. Limites em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 5.2.
+## Asking for a change through the "+"
+In the browser, open the **"+"** (or `Cmd/Ctrl+T`) and **type what you want different**: **"Ask the agent"** shows up (or `Cmd/Ctrl+Enter` to ask directly). Your AI agent (today **Claude Code**) makes the change in the files of your customization.
+The first time you **approve the exact command**. Before each request the browser **takes a snapshot**, then shows **what changed file by file** and lets you **Undo** (nothing is deleted). The agent can only read and edit files, **does not run commands**, and plugins it creates **only come in after your review**.
+**It already ran for real with Claude Code in a macOS session** (style requests, cancelling, **Undo** and creating a plugin that you review and install); the selftest uses a test agent. Not yet exercised with the real Claude Code: using an installed plugin's command, and a request the agent refuses for lack of capability. Limits in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 5.2.
 
-## Plugins (v0: temas e comandos)
-Um plugin é uma pasta (ou um repositório git `https`) com um `plugin.json`. Instale pela barra de comandos: **"Instalar plugin…"**, cole o endereço ou o caminho, e leia a revisão (permissões com nível, commit exato, arquivos).
-**Nada é instalado sem o seu "Instalar"** (o agente nunca instala). Com a trava de aprovação ligada na engrenagem, atualizar mostra o que mudou e pede aprovação de novo, e **editar um plugin depois de aprovado o desliga** até você revisar; no modo padrão (automático) isso vale direto. Remover move para `plugins/.removidos/`.
-O código de um comando roda isolado: **sem rede, sem arquivos, sem Node**. `navegador --revisar-plugin <origem>` mostra a revisão sem instalar. Modelos em `exemplos/plugins/`. Limites e riscos em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 6: em especial, **um tema (`interface.estilo`) pode disfarçar avisos da interface**, por isso a permissão é "alta".
+## Plugins (v0: themes and commands)
+A plugin is a folder (or an `https` git repository) with a `plugin.json`. Install it from the command bar: **"Install plugin…"**, paste the address or the path, and read the review (permissions with level, exact commit, files).
+**Nothing is installed without your "Install"** (the agent never installs). With the approval lock on in the gear, updating shows what changed and asks for approval again, and **editing a plugin after it was approved turns it off** until you review; in the default (automatic) mode this takes effect directly. Removing moves it to `plugins/.removed/`.
+A command's code runs isolated: **no network, no files, no Node**. `navegador --review-plugin <origin>` shows the review without installing. Templates in `examples/plugins/`. Limits and risks in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 6: in particular, **a theme (`interface.style`) can disguise interface notices**, which is why the permission is "high".
 
-## Importar de outro navegador
-Barra de comandos → **"Importar de outro navegador…"**: Chrome, Edge, Brave, Firefox e (tolerante) Arc. O navegador lê **uma cópia** (o original nunca é aberto nem alterado), mostra quantos favoritos e quantas páginas do histórico achou, e **só importa o que você marcar**.
-O que você já tem **nunca é apagado nem reordenado**, e importar duas vezes não duplica. Senhas não são importadas. `navegador --importar [chrome|firefox|edge|brave|<arquivo do Arc>]` só mostra o que acharia. **Ainda não foi testado num perfil real** (só em perfis sintéticos): se rodar, conte o que aconteceu. Detalhes e limites em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 7.
+## Importing from another browser
+Command bar → **"Import from another browser…"**: Chrome, Edge, Brave, Firefox and (tolerant) Arc. The browser reads **a copy** (the original is never opened or changed), shows how many bookmarks and history pages it found, and **only imports what you check**.
+What you already have is **never deleted or reordered**, and importing twice does not duplicate. Passwords are not imported. `navegador --import [chrome|firefox|edge|brave|<Arc file>]` only shows what it would find. **It has not been tested on a real profile yet** (only on synthetic ones): if you run it, tell us what happened. Details and limits in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 7.
 
 ## Terminal
-Barra de comandos → **"Novo terminal…"**: um terminal de verdade numa aba (shell do sistema, Claude Code se instalado, e os que o agente propuser em `terminais.json`). **Nada abre sem você aprovar o comando exato**; sites e plugins não abrem terminais. Testado só no macOS por enquanto (Windows e Linux dependem do CI). Detalhes em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 8.
+Command bar → **"New terminal…"**: a real terminal in a tab (the system shell, Claude Code if installed, and those the agent proposes in `terminals.json`). Sites and plugins do not open terminals. Tested only on macOS for now (Windows and Linux depend on CI). Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 8.
 
-## Aprovação e a engrenagem
-Por padrão o navegador **não pede aprovação** para plugins que você instala, boosts e terminais que o agente propõe: eles valem direto. Na engrenagem (Configurações) você liga **"Pedir minha aprovação"** e passa a revisar cada um antes. Essa escolha fica selada fora da pasta que o agente edita, então ele não consegue mudá-la. Em qualquer modo, **o agente nunca instala plugins nem abre terminais**: isso é sempre uma ação sua.
+## Approval and the gear
+By default the browser **does not ask for approval** for plugins you install, nor for boosts and terminals the agent proposes: they take effect directly. In the gear (Settings) you turn on **"Require my approval"** and start reviewing each one first. That choice is sealed outside the folder the agent edits, so it cannot change it. In either mode, **the agent never installs plugins nor opens terminals**: that is always your action.
 
 ## Extras
-- **Boosts:** estilos (CSS) por site que o agente propõe em `boosts.json`; valem assim que são salvos (com a trava ligada, só depois de você ler e ligar) e você os desliga em "Boosts: estilos por site…". Só CSS, nenhum código roda no site.
-- **Abas arquivadas:** com `arquivar_apos_horas` (desligado por padrão), abas soltas paradas saem da barra e ficam recuperáveis ("Abas arquivadas…").
-- **Notas:** "Notas…" na barra de comandos: digite e Enter. Ficam em arquivos `.md` privados no seu computador.
-- **Painéis de plugin:** uma página do plugin numa aba isolada, sem rede (exemplo em `exemplos/plugins/painel-relogio/`).
+- **Boosts:** per-site styles (CSS) that the agent proposes in `boosts.json`; they take effect as soon as they are saved (with the lock on, only after you read and turn them on) and you turn them off in "Boosts: per-site styles…". CSS only, no code runs on the site.
+- **Archived tabs:** with `archive_after_hours` (off by default), idle loose tabs leave the bar and stay recoverable ("Archived tabs…").
+- **Notes:** "Notes…" in the command bar: type and press Enter. They live in private `.md` files on your computer.
+- **Plugin panels:** a page of the plugin in an isolated tab, with no network (example in `examples/plugins/clock-panel/`).
 
-## Arquitetura e contribuição
-Leia [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md): como funciona hoje, o modelo de segurança, a proposta de plugins por git, o roteiro e as decisões em aberto.
+## Language
+The code, identifiers, file formats and docs are in English, so anyone can contribute. The interface starts in English.
 
-## Estrutura
-`main.js` (janela, abas, menu, vigia da config) · `preload.js` (ponte) · `url.js` (regras puras, validação, fonte única de ações e campos) · `guia.js` (gera o guia do agente) · `shell/` (interface) · `defaults/` (config padrão)
+## Architecture and contributing
+Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): how it works today, the security model, the git plugins proposal, the roadmap and the open decisions.
+
+## Structure
+`main.js` (window, tabs, menu, config watcher) · `preload.js` (bridge) · `url.js` (pure rules, validation, single source of actions and fields) · `guide.js` (generates the agent guide) · `shell/` (interface) · `defaults/` (default config)

@@ -1,0 +1,8 @@
+/* Graphite Theme: only swaps variables. The person's own style.css comes after and always wins. */
+:root {
+  --background: #17181b;
+  --palette-surface: #1f2125;
+  --accent: #8ab4ff;
+  --radius: 8px;
+  --plugin-graphite: yes;   /* marker: only exists while this plugin is active */
+}

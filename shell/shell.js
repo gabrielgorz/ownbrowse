@@ -1,451 +1,451 @@
-// Interface do navegador. Fala com o processo principal so por `window.nav` (preload.js). Sem innerHTML: so DOM.
+// Browser interface. Talks to the main process only through `window.nav` (preload.js). No innerHTML: DOM only.
 const $ = s => document.querySelector(s);
-const el = (tag, props = {}, ...filhos) => {
+const el = (tag, props = {}, ...children) => {
   const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) k.includes("-") ? e.setAttribute(k, v) : (e[k] = v);   // data-* e aria-* sao ATRIBUTOS; o resto, propriedades
-  e.append(...filhos.filter(Boolean)); return e;
+  for (const [k, v] of Object.entries(props)) k.includes("-") ? e.setAttribute(k, v) : (e[k] = v);   // data-* and aria-* are ATTRIBUTES; the rest, properties
+  e.append(...children.filter(Boolean)); return e;
 };
 const SVG = "http://www.w3.org/2000/svg";
-const ICONES = { voltar: "M15 5l-7 7 7 7", avancar: "M9 5l7 7-7 7", recarregar: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", mais: "M12 5v14M5 12h14", fechar: "M6 6l12 12M18 6L6 18",
-  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14", cima: "M6 15l6-6 6 6", baixo: "M6 9l6 6 6-6", terminal: "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5", engrenagem: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM19.4 13a7.6 7.6 0 0 0 0-2l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.3.9 2-3.4z", faisca: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z", estrela: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
-const icone = nome => { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(SVG, "path"); p.setAttribute("d", ICONES[nome]); s.append(p); return s; };
-let E = { abas: [], ativa: null, espaco: null, espacos: [] };   // ultimo estado vindo do processo principal
+const ICONS = { back: "M15 5l-7 7 7 7", forward: "M9 5l7 7-7 7", reload: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", plus: "M12 5v14M5 12h14", close: "M6 6l12 12M18 6L6 18",
+  pin: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", padlock: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", space: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", clock: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", download: "M12 4v12M7 11l5 5 5-5M5 20h14", up: "M6 15l6-6 6 6", down: "M6 9l6 6 6-6", terminal: "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5", gear: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM19.4 13a7.6 7.6 0 0 0 0-2l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.3.9 2-3.4z", spark: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z", star: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
+const icon = name => { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(SVG, "path"); p.setAttribute("d", ICONS[name]); s.append(p); return s; };
+let E = { tabs: [], active: null, space: null, spaces: [] };   // last state coming from the main process
 
-const dominio = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
-function favicon(a) {   // icone do site; sem ele, uma bolinha com a inicial
-  if (a.tipo === "painel") return el("span", { className: "favicon icone-terminal" }, icone("espaco"));   // painel de plugin: icone proprio
-  if (a.tipo === "terminal") return el("span", { className: "favicon icone-terminal" }, icone("terminal"));   // aba de terminal: icone proprio, nunca o que o programa pedir
-  if ((a.favicon || "").startsWith("data:image/")) { const i = el("img", { className: "favicon", src: a.favicon, alt: "" }); i.onerror = () => i.replaceWith(inicial(a)); return i; }
-  return inicial(a);
+const domain = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+function favicon(a) {   // the site's icon; without it, a little dot with the initial
+  if (a.kind === "panel") return el("span", { className: "favicon terminal-icon" }, icon("space"));   // plugin panel: its own icon
+  if (a.kind === "terminal") return el("span", { className: "favicon terminal-icon" }, icon("terminal"));   // terminal tab: its own icon, never what the program asks for
+  if ((a.favicon || "").startsWith("data:image/")) { const i = el("img", { className: "favicon", src: a.favicon, alt: "" }); i.onerror = () => i.replaceWith(initial(a)); return i; }
+  return initial(a);
 }
-const inicial = a => el("span", { className: "favicon", textContent: (dominio(a.url) || a.titulo || "?")[0].toUpperCase() });
+const initial = a => el("span", { className: "favicon", textContent: (domain(a.url) || a.title || "?")[0].toUpperCase() });
 
-let arrastando = null, adiado = null;   // id da aba sendo arrastada; estado que chegou durante o arrasto (refazer o DOM cancelaria o arrasto)
-const limpaArrasto = () => { arrastando = null; document.body.classList.remove("arrastando"); document.querySelectorAll(".alvo-soltar").forEach(x => x.classList.remove("alvo-soltar")); if (adiado) { const e = adiado; adiado = null; desenha(e); } };
-function arrastavel(elem, a, fixa) {
+let dragging = null, deferred = null;   // id of the tab being dragged; state that arrived during the drag (rebuilding the DOM would cancel the drag)
+const clearDrag = () => { dragging = null; document.body.classList.remove("dragging"); document.querySelectorAll(".drop-target").forEach(x => x.classList.remove("drop-target")); if (deferred) { const e = deferred; deferred = null; render(e); } };
+function draggable(elem, a, pinned) {
   elem.draggable = true;
-  elem.addEventListener("dragstart", ev => { arrastando = a.id; document.body.classList.add("arrastando"); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", String(a.id)); });
-  elem.addEventListener("dragend", limpaArrasto);
-  elem.addEventListener("dragover", ev => { if (arrastando === null || arrastando === a.id) return; ev.preventDefault(); ev.stopPropagation(); elem.classList.add("alvo-soltar"); });
-  elem.addEventListener("dragleave", () => elem.classList.remove("alvo-soltar"));
-  elem.addEventListener("drop", ev => { ev.preventDefault(); ev.stopPropagation(); const id = arrastando; limpaArrasto(); if (id !== null && id !== a.id) nav.moverAba(id, a.id, fixa); });   // soltar sobre uma aba: vai para antes dela, e no grupo dela
+  elem.addEventListener("dragstart", ev => { dragging = a.id; document.body.classList.add("dragging"); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", String(a.id)); });
+  elem.addEventListener("dragend", clearDrag);
+  elem.addEventListener("dragover", ev => { if (dragging === null || dragging === a.id) return; ev.preventDefault(); ev.stopPropagation(); elem.classList.add("drop-target"); });
+  elem.addEventListener("dragleave", () => elem.classList.remove("drop-target"));
+  elem.addEventListener("drop", ev => { ev.preventDefault(); ev.stopPropagation(); const id = dragging; clearDrag(); if (id !== null && id !== a.id) nav.reorderTab(id, a.id, pinned); });   // drop on a tab: goes before it, and into its group
 }
-for (const [sel, fixa] of [["#favoritos", true], ["#abas", false]]) {   // soltar na area vazia: vai para o fim do grupo
-  $(sel).addEventListener("dragover", ev => { if (arrastando !== null) ev.preventDefault(); });
-  $(sel).addEventListener("drop", ev => { ev.preventDefault(); const id = arrastando; limpaArrasto(); if (id !== null) nav.moverAba(id, null, fixa); });
+for (const [selected, pinned] of [["#favorites", true], ["#tabs", false]]) {   // drop on the empty area: goes to the end of the group
+  $(selected).addEventListener("dragover", ev => { if (dragging !== null) ev.preventDefault(); });
+  $(selected).addEventListener("drop", ev => { ev.preventDefault(); const id = dragging; clearDrag(); if (id !== null) nav.reorderTab(id, null, pinned); });
 }
-function desenha(e) {
+function render(e) {
   E = e;
-  if (arrastando !== null) { adiado = e; return; }
-  if (abaDaBusca !== null && abaDaBusca !== e.ativa && !$("#busca-pagina").hidden) fechaBusca();
-  abaDaBusca = e.ativa;
-  const esp = e.espacos.find(x => x.id === e.espaco) || e.espacos[0];
-  if (esp) document.documentElement.style.setProperty("--cor-espaco", esp.cor);
-  const doEspaco = e.abas.filter(a => a.espaco === e.espaco);
-  const ativaAba = e.abas.find(a => a.id === e.ativa);
+  if (dragging !== null) { deferred = e; return; }
+  if (searchTabOf !== null && searchTabOf !== e.active && !$("#find-bar").hidden) closeSearch();
+  searchTabOf = e.active;
+  const space = e.spaces.find(x => x.id === e.space) || e.spaces[0];
+  if (space) document.documentElement.style.setProperty("--space-color", space.color);
+  const inSpace = e.tabs.filter(a => a.space === e.space);
+  const currentTab = e.tabs.find(a => a.id === e.active);
 
-  // endereco atual (o "pill"): so o dominio, como no Arc; clicar abre a barra de comandos
+  // current address (the "pill"): only the domain, like in Arc; clicking opens the command bar
   for (const id of ["#pill", "#pill2"]) {
-    const ehTerm = ativaAba?.tipo === "terminal" || ativaAba?.tipo === "painel";
-    const t = ativaAba?.tipo === "painel" ? `Painel · ${ativaAba.titulo}` : ehTerm ? `Terminal: ${ativaAba.titulo}` : ativaAba && ativaAba.url !== "about:blank" ? dominio(ativaAba.url) || ativaAba.url : "Pesquise ou digite um endereço";
-    $(id).replaceChildren(icone(ehTerm ? "terminal" : ativaAba?.url.startsWith("https:") ? "cadeado" : "busca"), el("span", { className: "pill-texto" + (ehTerm || (ativaAba && ativaAba.url !== "about:blank") ? "" : " vazio"), textContent: t }));
-    $(id).title = ativaAba?.url || "";
+    const isTerm = currentTab?.kind === "terminal" || currentTab?.kind === "panel";
+    const t = currentTab?.kind === "panel" ? `Panel · ${currentTab.title}` : isTerm ? `Terminal: ${currentTab.title}` : currentTab && currentTab.url !== "about:blank" ? domain(currentTab.url) || currentTab.url : "Search or type an address";
+    $(id).replaceChildren(icon(isTerm ? "terminal" : currentTab?.url.startsWith("https:") ? "padlock" : "search"), el("span", { className: "pill-text" + (isTerm || (currentTab && currentTab.url !== "about:blank") ? "" : " empty"), textContent: t }));
+    $(id).title = currentTab?.url || "";
   }
-  for (const id of ["#estrela", "#estrela2"]) { $(id).replaceChildren(icone("estrela")); $(id).classList.toggle("marcado", !!ativaAba?.marcado); $(id).title = ativaAba?.marcado ? "Remover dos marcadores" : "Marcar esta página"; }
-  // favoritos = abas fixas do espaco
-  const comArrasto = (elem, a, fixa) => { arrastavel(elem, a, fixa); return elem; };
-  $("#favoritos").replaceChildren(...doEspaco.filter(a => a.fixa).map(a => comArrasto(el("button", { "data-id": a.id, className: "fav" + (a.id === e.ativa ? " ativa" : "") + (a.dormindo ? " dormindo" : ""), title: a.titulo || a.url,
-    onclick: () => nav.ativarAba(a.id), oncontextmenu: ev => { ev.preventDefault(); nav.fixar(a.id); } }, favicon(a), a.carregando && el("span", { className: "gira" })), a, true)));
-  // abas soltas do espaco
-  const linhas = doEspaco.filter(a => !a.fixa).map(a => comArrasto(el("div", { "data-id": a.id, className: "aba" + (a.id === e.ativa ? " ativa" : "") + (e.divisao && e.divisao.includes(a.id) && a.id !== e.ativa ? " lado" : "") + (a.dormindo ? " dormindo" : ""), title: (a.dormindo ? "Dormindo (sem memória usada) · " : "") + a.url, onclick: () => nav.ativarAba(a.id) },
-    a.carregando ? el("span", { className: "gira" }) : favicon(a),
-    el("span", { className: "titulo", textContent: a.titulo || a.url }),
-    el("span", { className: "acoes" },
-      el("button", { title: "Fixar aba", "aria-label": "Fixar aba", onclick: ev => { ev.stopPropagation(); nav.fixar(a.id); } }, icone("fixar")),
-      el("button", { title: "Fechar aba", "aria-label": "Fechar aba", onclick: ev => { ev.stopPropagation(); nav.fecharAba(a.id); } }, icone("fechar")))), a, false));
-  $("#abas").replaceChildren(el("button", { className: "nova-aba-linha", onclick: () => abrePaleta("nova") }, icone("mais"), "Nova aba"), ...linhas);
-  // rodape: espacos
-  $("#rodape").replaceChildren(...e.espacos.map(x => el("button", { className: "espaco-ponto" + (x.id === e.espaco ? " ativo" : ""), title: x.nome, style: `--c:${x.cor}`, onclick: () => nav.ativarEspaco(x.id) }, el("span"))),
-    el("button", { className: "icone", title: "Novo espaço", "aria-label": "Novo espaço", onclick: () => abrePaleta("nova", "Espaço ") }, icone("espaco")),
-    el("button", { id: "btn-downloads", className: "icone" + (D.some(d => d.estado === "baixando") ? " ativo" : ""), title: "Downloads", "aria-label": "Downloads", style: D.length ? "" : "display:none", onclick: () => { $("#painel-downloads").hidden = !$("#painel-downloads").hidden; } }, icone("baixar")),
-    esp && el("span", { className: "rodape-nome", textContent: esp.nome }));
-  if (!$("#paleta").hidden) desenhaLista();
+  for (const id of ["#star", "#star2"]) { $(id).replaceChildren(icon("star")); $(id).classList.toggle("bookmarked", !!currentTab?.isBookmarked); $(id).title = currentTab?.isBookmarked ? "Remove from bookmarks" : "Bookmark this page"; }
+  // favorites = the space's pinned tabs
+  const withDrag = (elem, a, pinned) => { draggable(elem, a, pinned); return elem; };
+  $("#favorites").replaceChildren(...inSpace.filter(a => a.pinned).map(a => withDrag(el("button", { "data-id": a.id, className: "fav" + (a.id === e.active ? " active" : "") + (a.sleeping ? " sleeping" : ""), title: a.title || a.url,
+    onclick: () => nav.selectTab(a.id), oncontextmenu: ev => { ev.preventDefault(); nav.pin(a.id); } }, favicon(a), a.loading && el("span", { className: "spin" })), a, true)));
+  // the space's loose tabs
+  const lines = inSpace.filter(a => !a.pinned).map(a => withDrag(el("div", { "data-id": a.id, className: "tab" + (a.id === e.active ? " active" : "") + (e.splitView && e.splitView.includes(a.id) && a.id !== e.active ? " side" : "") + (a.sleeping ? " sleeping" : ""), title: (a.sleeping ? "Sleeping (no memory used) · " : "") + a.url, onclick: () => nav.selectTab(a.id) },
+    a.loading ? el("span", { className: "spin" }) : favicon(a),
+    el("span", { className: "title", textContent: a.title || a.url }),
+    el("span", { className: "actions" },
+      el("button", { title: "Pin tab", "aria-label": "Pin tab", onclick: ev => { ev.stopPropagation(); nav.pin(a.id); } }, icon("pin")),
+      el("button", { title: "Close tab", "aria-label": "Close tab", onclick: ev => { ev.stopPropagation(); nav.closeTabAction(a.id); } }, icon("close")))), a, false));
+  $("#tabs").replaceChildren(el("button", { className: "new-tab-row", onclick: () => openPalette("new") }, icon("plus"), "New tab"), ...lines);
+  // footer: spaces
+  $("#footer").replaceChildren(...e.spaces.map(x => el("button", { className: "space-dot" + (x.id === e.space ? " active" : ""), title: x.name, style: `--c:${x.color}`, onclick: () => nav.selectSpace(x.id) }, el("span"))),
+    el("button", { className: "icon", title: "New space", "aria-label": "New space", onclick: () => openPalette("new", "Space ") }, icon("space")),
+    el("button", { id: "btn-downloads", className: "icon" + (D.some(d => d.state === "baixando") ? " active" : ""), title: "Downloads", "aria-label": "Downloads", style: D.length ? "" : "display:none", onclick: () => { $("#downloads-panel").hidden = !$("#downloads-panel").hidden; } }, icon("download")),
+    space && el("span", { className: "footer-name", textContent: space.name }));
+  if (!$("#palette").hidden) renderList();
 }
-// ---------------------------------------------------------------- plugins: aviso e revisao (a decisao e SEMPRE de uma pessoa, aqui)
-let avisoTimer = null;
-function mostraAviso(quem, texto) {   // sempre com o nome do plugin na frente: um plugin nao pode se passar pelo navegador
-  const t = String(texto ?? "").trim(); if (!t) return;   // nunca mostra "undefined" nem um aviso vazio
-  const a = $("#aviso-plugin"); a.textContent = `[${quem}] ${t}`; a.hidden = false;
-  clearTimeout(avisoTimer); avisoTimer = setTimeout(() => { a.hidden = true; }, Math.min(20000, 5000 + t.length * 70));   // aviso longo fica mais tempo
+// ---------------------------------------------------------------- plugins: notice and review (the decision is ALWAYS a person's, here)
+let noticeTimer = null;
+function showNotice(who, text) {   // always with the plugin's name in front: a plugin cannot pass itself off as the browser
+  const t = String(text ?? "").trim(); if (!t) return;   // never shows "undefined" nor an empty notice
+  const a = $("#notice"); a.textContent = `[${who}] ${t}`; a.hidden = false;
+  clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { a.hidden = true; }, Math.min(20000, 5000 + t.length * 70));   // a long notice stays longer
 }
-nav.aoMensagemPlugin(m => mostraAviso(String(m.plugin).slice(0, 60), String(m.texto)));
-let revisaoId = null, revisaoTipo = "plugin";
-const NIVEL_ROTULO = { baixo: "baixo", medio: "médio", alto: "ALTO", critico: "CRÍTICO" };
-function restauraBotoes() { $("#revisao-sim").hidden = false; $("#revisao-nao").hidden = false; $("#revisao-nao").textContent = "Cancelar"; }
-function abreRevisaoImportar(res) {
-  if (!res.ok) { mostraAviso("Importar", res.erro); return; }
-  restauraBotoes();
-  const r = res.revisao, corpo = $("#revisao-corpo"); revisaoId = r.id; revisaoTipo = "importar";
-  $("#revisao-titulo").textContent = `Importar de ${r.fonte.nome}`;
-  const opcao = (idc, rot, n, amostra) => el("div", { className: "rev-bloco" }, el("label", { className: "rev-opcao" }, el("input", { type: "checkbox", id: idc, checked: n > 0, disabled: n === 0 }), el("b", { textContent: ` ${rot}: ${n}` })),
-    ...amostra.map(x => el("div", { className: "rev-item", textContent: x })));
-  corpo.replaceChildren(
-    opcao("imp-marc", "Favoritos (viram marcadores, com a pasta de origem)", r.marcadores.n, r.marcadores.amostra),
-    opcao("imp-hist", "Histórico (as páginas mais recentes)", r.historico.n, r.historico.amostra),
-    r.avisos.length ? el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: "Avisos" }), ...r.avisos.map(x => el("div", { className: "rev-item", textContent: x }))) : null,
-    el("p", { className: "rev-nota", textContent: "Foi lida só uma CÓPIA: nada foi alterado no outro navegador. Nada será apagado aqui: o que você já tem fica como está e só entra o que é novo. Senhas não são importadas. Os dados ficam só neste computador." }));
-  $("#revisao-sim").textContent = "Importar"; $("#revisao-sim").disabled = r.marcadores.n + r.historico.n === 0;
-  $("#revisao").hidden = false; nav.paleta(true);
-  $("#revisao-nao").focus();
+nav.onPluginMessage(m => showNotice(String(m.plugin).slice(0, 60), String(m.text)));
+let reviewId = null, reviewType = "plugin";
+const LEVEL_LABEL = { low: "low", medium: "medium", high: "HIGH", critical: "CRITICAL" };
+function restoreButtons() { $("#review-yes").hidden = false; $("#review-no").hidden = false; $("#review-no").textContent = "Cancel"; }
+function openImportReview(res) {
+  if (!res.ok) { showNotice("Import", res.error); return; }
+  restoreButtons();
+  const r = res.review, body = $("#review-body"); reviewId = r.id; reviewType = "import";
+  $("#review-title").textContent = `Import from ${r.source.name}`;
+  const option = (idc, label, n, sample) => el("div", { className: "rev-block" }, el("label", { className: "rev-option" }, el("input", { type: "checkbox", id: idc, checked: n > 0, disabled: n === 0 }), el("b", { textContent: ` ${label}: ${n}` })),
+    ...sample.map(x => el("div", { className: "rev-item", textContent: x })));
+  body.replaceChildren(
+    option("imp-marc", "Favorites (become bookmarks, with the folder they came from)", r.bookmarks.n, r.bookmarks.sample),
+    option("imp-hist", "History (the most recent pages)", r.history.n, r.history.sample),
+    r.warnings.length ? el("div", { className: "rev-block rev-alert" }, el("b", { textContent: "Warnings" }), ...r.warnings.map(x => el("div", { className: "rev-item", textContent: x }))) : null,
+    el("p", { className: "rev-note", textContent: "Only a COPY was read: nothing was changed in the other browser. Nothing will be deleted here: what you already have stays as it is and only what is new gets in. Passwords are not imported. The data stays only on this computer." }));
+  $("#review-yes").textContent = "Import"; $("#review-yes").disabled = r.bookmarks.n + r.history.n === 0;
+  $("#review").hidden = false; nav.palette(true);
+  $("#review-no").focus();
 }
-function abreRevisao(res) {
-  if (res.ok && res.instalado) { mostraAviso("Plugin", mensagemInstalado(res.instalado)); return; }   // modo automatico: instalou sem a tela de revisao
-  if (!res.ok) { mostraAviso("Plugin", res.erro); return; }
-  restauraBotoes();
-  const r = res.revisao, m = r.manifesto, corpo = $("#revisao-corpo");
-  revisaoId = r.id; revisaoTipo = "plugin";
-  $("#revisao-titulo").textContent = r.tipo === "atualizacao" ? `Atualizar «${m.nome}» ${r.diff?.versao.de} → ${m.versao}` : r.tipo === "igual" ? `«${m.nome}» já está instalado e idêntico` : `Instalar «${m.nome}» ${m.versao}`;
-  const linha = (rot, v, mono) => el("div", { className: "rev-linha" }, el("span", { className: "rev-rot", textContent: rot }), el("span", { className: mono ? "rev-mono" : "", textContent: v }));
-  const lista = (titulo, itens, classe) => itens.length ? el("div", { className: "rev-bloco " + (classe || "") }, el("b", { textContent: titulo }), ...itens.map(x => el("div", { className: "rev-item", textContent: x }))) : null;
-  corpo.replaceChildren(
-    m.descricao ? el("p", { textContent: m.descricao }) : null,
-    linha("Autor", m.autor || "(não informado)"), linha("Licença", m.licenca || "(não informada)"), linha("Origem", r.origem, true),
-    linha("Commit", r.commit || "(pasta local, sem git)", true),
-    linha("Arquivos", `${r.arquivos.n} arquivos, ${Math.max(1, Math.round(r.arquivos.bytes / 1024))} KB (código JS: ${Math.round(r.arquivos.js / 1024)} KB)`),
-    el("div", { className: "rev-bloco" }, el("b", { textContent: "Este plugin poderá:" }),
-      ...(r.permissoes.length ? r.permissoes.map(p => el("div", { className: "rev-perm nivel-" + p.nivel }, el("span", { className: "rev-nivel", textContent: NIVEL_ROTULO[p.nivel] }), el("span", { textContent: p.texto }))) : [el("div", { className: "rev-item", textContent: "nada além de existir (sem permissões)" })])),
-    r.diff ? lista("Permissões NOVAS desde a sua aprovação", r.diff.permissoesNovas, "rev-alerta") : null,
-    r.diff ? lista("Arquivos novos", r.diff.adicionados) : null, r.diff ? lista("Arquivos alterados", r.diff.alterados, "rev-alerta") : null, r.diff ? lista("Arquivos removidos", r.diff.removidos) : null,
-    lista("Avisos", r.avisos, "rev-alerta"),
-    !r.diff ? lista("Arquivos", r.lista.concat(r.arquivos.n > r.lista.length ? [`… e mais ${r.arquivos.n - r.lista.length}`] : [])) : null,
-    el("p", { className: "rev-nota", textContent: "Nada foi instalado ainda. Só instale se você confia em quem escreveu isto: um plugin com permissões altas pode ver o que você faz no navegador." }));
-  $("#revisao-sim").textContent = r.tipo === "atualizacao" ? "Atualizar" : "Instalar"; $("#revisao-sim").disabled = r.tipo === "igual";
-  $("#revisao").hidden = false; nav.paleta(true);   // esconde a pagina (a view nativa cobriria esta tela)
-  $("#revisao-nao").focus();
+function openReview(res) {
+  if (res.ok && res.installedInfo) { showNotice("Plugin", installedMessage(res.installedInfo)); return; }   // automatic mode: installed without the review screen
+  if (!res.ok) { showNotice("Plugin", res.error); return; }
+  restoreButtons();
+  const r = res.review, m = r.manifest, body = $("#review-body");
+  reviewId = r.id; reviewType = "plugin";
+  $("#review-title").textContent = r.kind === "update" ? `Update «${m.name}» ${r.diff?.version.from} → ${m.version}` : r.kind === "same" ? `«${m.name}» is already installed and identical` : `Install «${m.name}» ${m.version}`;
+  const line = (label, v, mono) => el("div", { className: "rev-row" }, el("span", { className: "rev-label", textContent: label }), el("span", { className: mono ? "rev-mono" : "", textContent: v }));
+  const list = (title, items, cls) => items.length ? el("div", { className: "rev-block " + (cls || "") }, el("b", { textContent: title }), ...items.map(x => el("div", { className: "rev-item", textContent: x }))) : null;
+  body.replaceChildren(
+    m.description ? el("p", { textContent: m.description }) : null,
+    line("Author", m.author || "(not provided)"), line("License", m.license || "(not provided)"), line("Origin", r.origin, true),
+    line("Commit", r.commit || "(local folder, no git)", true),
+    line("Files", `${r.files.n} files, ${Math.max(1, Math.round(r.files.bytes / 1024))} KB (JS code: ${Math.round(r.files.js / 1024)} KB)`),
+    el("div", { className: "rev-block" }, el("b", { textContent: "This plugin will be able to:" }),
+      ...(r.permissions.length ? r.permissions.map(p => el("div", { className: "rev-perm level-" + p.level }, el("span", { className: "rev-level", textContent: LEVEL_LABEL[p.level] }), el("span", { textContent: p.text }))) : [el("div", { className: "rev-item", textContent: "nothing beyond existing (no permissions)" })])),
+    r.diff ? list("NEW permissions since your approval", r.diff.newPermissions, "rev-alerta") : null,
+    r.diff ? list("New files", r.diff.added) : null, r.diff ? list("Changed files", r.diff.changed, "rev-alerta") : null, r.diff ? list("Removed files", r.diff.removedList) : null,
+    list("Warnings", r.warnings, "rev-alerta"),
+    !r.diff ? list("Files", r.list.concat(r.files.n > r.list.length ? [`… and ${r.files.n - r.list.length} more`] : [])) : null,
+    el("p", { className: "rev-note", textContent: "Nothing was installed yet. Only install it if you trust whoever wrote it: a plugin with high permissions can see what you do in the browser." }));
+  $("#review-yes").textContent = r.kind === "update" ? "Update" : "Install"; $("#review-yes").disabled = r.kind === "same";
+  $("#review").hidden = false; nav.palette(true);   // hides the page (the native view would cover this screen)
+  $("#review-no").focus();
 }
-// ---- pedir uma mudanca ao agente (aprovar o comando, acompanhar, ver o resultado e, se quiser, DESFAZER)
-let agenteTexto = "", agenteMudanca = null, agenteAprovId = null, relogioAgente = null;
-function abreOverlay(titulo, nos, sim, nao) {
-  $("#revisao-titulo").textContent = titulo; $("#revisao-corpo").replaceChildren(...nos.filter(Boolean));
-  $("#revisao-sim").hidden = !sim; if (sim) { $("#revisao-sim").textContent = sim; $("#revisao-sim").disabled = false; }
-  $("#revisao-nao").hidden = !nao; if (nao) $("#revisao-nao").textContent = nao;
-  $("#revisao").hidden = false; nav.paleta(true); (nao ? $("#revisao-nao") : $("#revisao-sim")).focus();
+// ---- ask the agent for a change (approve the command, follow along, see the result and, if you want, UNDO)
+let agentText = "", agentChange = null, agentApprovalId = null, agentClock = null;
+function openOverlay(title, nodes, confirm, deny) {
+  $("#review-title").textContent = title; $("#review-body").replaceChildren(...nodes.filter(Boolean));
+  $("#review-yes").hidden = !confirm; if (confirm) { $("#review-yes").textContent = confirm; $("#review-yes").disabled = false; }
+  $("#review-no").hidden = !deny; if (deny) $("#review-no").textContent = deny;
+  $("#review").hidden = false; nav.palette(true); (deny ? $("#review-no") : $("#review-yes")).focus();
 }
-// O que a pessoa precisa saber depois de instalar: O QUE foi instalado, COMO usar e ONDE esta (um aviso so "instalado" deixava a pessoa sem saber onde procurar).
-function mensagemInstalado(x) {
-  const uso = (x.comandos || []).length ? ` Para usar, abra o + e digite: ${x.comandos.map(c => `«${c}»`).join(", ")}.` : x.tema ? " O tema já está valendo." : "";
-  return `${x.nome || "plugin"} ${x.versao || ""} instalado.${uso} Arquivos em ${x.pasta || "(pasta de plugins)"}. Para ver ou remover: + > Gerenciar plugins.`.replace(/\s+/g, " ");
+// What the person needs to know after installing: WHAT was installed, HOW to use it and WHERE it is (a bare "installed" notice left the person not knowing where to look).
+function installedMessage(x) {
+  const usage = (x.commands || []).length ? ` To use it, open the + and type: ${x.commands.map(c => `«${c}»`).join(", ")}.` : x.theme ? " The theme is already in effect." : "";
+  return `${x.name || "plugin"} ${x.version || ""} installed.${usage} Files in ${x.folder || "(plugins folder)"}. To see or remove: + > Manage plugins.`.replace(/\s+/g, " ");
 }
-function fechaOverlayAgente() { clearInterval(relogioAgente); $("#revisao").hidden = true; restauraBotoes(); nav.paleta(false); revisaoTipo = "plugin"; }
-async function pedeAgente(texto) {
-  agenteTexto = texto; revisaoTipo = "agente-trabalhando"; const t0 = Date.now();
-  const contador = el("div", { className: "rev-nota", textContent: "0 s" });
-  abreOverlay("O agente está trabalhando…", [el("p", { textContent: `Pedido: ${texto}` }), el("p", { className: "rev-nota", textContent: "Ele lê o AGENTS.md e edita a sua configuração. Costuma levar de 10 a 60 segundos. Cada mudança é fotografada antes, e você poderá desfazer." }), contador], null, "Cancelar");
-  clearInterval(relogioAgente); relogioAgente = setInterval(() => { contador.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 1000);
-  const r = await nav.agentePedir(texto); clearInterval(relogioAgente);
-  if (r.precisaAprovar) { const p = await nav.agentePreparar(); if (!p.ok) { fechaOverlayAgente(); mostraAviso("Agente", p.erro); return; } return abreAprovacaoAgente(p.revisao); }
-  if (!r.ok && r.erro) { fechaOverlayAgente(); mostraAviso("Agente", r.erro); return; }          // recusado antes de rodar (pedido invalido, ja ha um pedido...)
-  if (r.motivo === "cancelado" && !r.podeDesfazer) { fechaOverlayAgente(); mostraAviso("Agente", "pedido cancelado; nada foi alterado"); return; }   // cancelou: so um aviso, sem tela de resultado
-  mostraResultadoAgente(r);                                                                        // rodou: mostra o que o agente disse, o motivo da falha e o que mudou
+function closeAgentOverlay() { clearInterval(agentClock); $("#review").hidden = true; restoreButtons(); nav.palette(false); reviewType = "plugin"; }
+async function askAgent(text) {
+  agentText = text; reviewType = "agent-working"; const t0 = Date.now();
+  const counter = el("div", { className: "rev-note", textContent: "0 s" });
+  openOverlay("The agent is working…", [el("p", { textContent: `Request: ${text}` }), el("p", { className: "rev-note", textContent: "It reads AGENTS.md and edits your configuration. It usually takes 10 to 60 seconds. Every change is photographed first, and you will be able to undo it." }), counter], null, "Cancel");
+  clearInterval(agentClock); agentClock = setInterval(() => { counter.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 1000);
+  const r = await nav.agentAsk(text); clearInterval(agentClock);
+  if (r.needsApproval) { const p = await nav.agentPrepare(); if (!p.ok) { closeAgentOverlay(); showNotice("Agent", p.error); return; } return openAgentApproval(p.review); }
+  if (!r.ok && r.error) { closeAgentOverlay(); showNotice("Agent", r.error); return; }          // refused before running (invalid request, there is already a request...)
+  if (r.reason === "cancelled" && !r.canUndo) { closeAgentOverlay(); showNotice("Agent", "request cancelled; nothing was changed"); return; }   // cancelled: only a notice, no result screen
+  showAgentResult(r);                                                                        // ran: shows what the agent said, the reason for the failure and what changed
 }
-function abreAprovacaoAgente(rev) {
-  agenteAprovId = rev.id; revisaoTipo = "agente-aprovacao";
-  abreOverlay(`Usar o ${rev.agente} para mudar o navegador?`, [
-    el("p", { textContent: "Para fazer o seu pedido, o navegador vai rodar o programa abaixo na sua pasta de configuração. É a primeira vez, então a decisão é sua." }),
-    el("div", { className: "rev-bloco" }, el("b", { textContent: "Comando exato" }), el("div", { className: "rev-item", textContent: rev.comando })),
-    el("div", { className: "rev-bloco" }, el("b", { textContent: "O que ele poderá fazer" }),
-      el("div", { className: "rev-item", textContent: "ler e editar arquivos só dentro de " + rev.pasta }), el("div", { className: "rev-item", textContent: "NÃO poderá rodar comandos nem instalar plugins por conta própria" }), el("div", { className: "rev-item", textContent: "usa a sua conta do " + rev.agente + " (conta no seu uso)" })),
-    el("p", { className: "rev-nota", textContent: "Antes de cada pedido o navegador tira uma foto da sua personalização, mostra o que mudou depois e deixa você desfazer. Se alguém alterar esta aprovação fora do navegador, ela deixa de valer." })], "Aprovar e continuar", "Cancelar");
+function openAgentApproval(rev) {
+  agentApprovalId = rev.id; reviewType = "agent-approval";
+  openOverlay(`Use ${rev.agent} to change the browser?`, [
+    el("p", { textContent: "To make your request, the browser will run the program below in your configuration folder. This is the first time, so the decision is yours." }),
+    el("div", { className: "rev-block" }, el("b", { textContent: "Exact command" }), el("div", { className: "rev-item", textContent: rev.command })),
+    el("div", { className: "rev-block" }, el("b", { textContent: "What it will be able to do" }),
+      el("div", { className: "rev-item", textContent: "read and edit files only inside " + rev.folder }), el("div", { className: "rev-item", textContent: "will NOT be able to run commands or install plugins on its own" }), el("div", { className: "rev-item", textContent: "uses your account on " + rev.agent + " (account in your use)" })),
+    el("p", { className: "rev-note", textContent: "Before each request the browser takes a snapshot of your customization, shows what changed afterwards and lets you undo it. If someone changes this approval outside the browser, it stops being valid." })], "Approve and continue", "Cancel");
 }
-function mostraResultadoAgente(r) {
-  agenteMudanca = r.podeDesfazer ? r.id : null; revisaoTipo = "agente-resultado";
-  const lista = (t, itens) => itens.length ? el("div", { className: "rev-bloco" }, el("b", { textContent: t }), ...itens.map(x => el("div", { className: "rev-item", textContent: x }))) : null;
-  abreOverlay(r.falhou && !r.podeDesfazer ? "O agente não conseguiu" : r.falhou ? "O agente terminou com problema" : "Pronto", [
-    r.motivo ? el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: r.motivo })) : null,
-    r.saida ? el("div", { className: "rev-bloco" }, el("div", { className: "rev-pre", textContent: r.saida })) : null,
-    lista("Arquivos novos", r.diff.adicionados), lista("Arquivos alterados", r.diff.alterados), lista("Arquivos removidos", r.diff.removidos),
-    ...r.plugins.map(p => el("div", { className: "rev-bloco" }, el("b", { textContent: `Plugin novo: ${p.id}` }), el("div", { className: "rev-nota", textContent: "Ainda NÃO está instalado. Revise as permissões antes." }),
-      el("button", { className: "rev-botao", textContent: "Revisar e instalar…", onclick: () => { fechaOverlayAgente(); nav.instalarPlugin(p.caminho).then(abreRevisao); } }))),
-    !r.podeDesfazer && !r.falhou ? el("p", { className: "rev-nota", textContent: "Nada foi alterado." }) : null], r.podeDesfazer ? "Manter" : "Fechar", r.podeDesfazer ? "Desfazer" : null);
+function showAgentResult(r) {
+  agentChange = r.canUndo ? r.id : null; reviewType = "agent-result";
+  const list = (t, items) => items.length ? el("div", { className: "rev-block" }, el("b", { textContent: t }), ...items.map(x => el("div", { className: "rev-item", textContent: x }))) : null;
+  openOverlay(r.failed && !r.canUndo ? "The agent could not" : r.failed ? "The agent finished with a problem" : "Pronto", [
+    r.reason ? el("div", { className: "rev-block rev-alert" }, el("b", { textContent: r.reason })) : null,
+    r.output ? el("div", { className: "rev-block" }, el("div", { className: "rev-pre", textContent: r.output })) : null,
+    list("New files", r.diff.added), list("Changed files", r.diff.changed), list("Removed files", r.diff.removedList),
+    ...r.plugins.map(p => el("div", { className: "rev-block" }, el("b", { textContent: `New plugin: ${p.id}` }), el("div", { className: "rev-note", textContent: "It is NOT installed yet. Review the permissions first." }),
+      el("button", { className: "rev-button", textContent: "Review and install…", onclick: () => { closeAgentOverlay(); nav.installPlugin(p.pathStr).then(openReview); } }))),
+    !r.canUndo && !r.failed ? el("p", { className: "rev-note", textContent: "Nothing was changed." }) : null], r.canUndo ? "Keep" : "Close", r.canUndo ? "Undo" : null);
 }
-async function abreConfiguracoes() {   // a engrenagem: a trava de aprovacao e SUA (fica selada fora da pasta que o agente edita)
-  const atual = await nav.segurancaLer(); pedirAprov = atual.pedirAprovacao; revisaoTipo = "config";
-  const caixa = el("input", { type: "checkbox", id: "cfg-pedir" }); caixa.checked = pedirAprov;
-  abreOverlay("Configurações", [
-    el("label", { className: "rev-linha", style: "display:flex;gap:10px;align-items:flex-start;cursor:pointer" }, caixa, el("span", {}, el("b", { textContent: "Pedir minha aprovação antes de ligar plugins, boosts e terminais propostos" }),
-      el("div", { className: "rev-nota", textContent: pedirAprov ? "Ligado: você vê e aprova cada plugin, boost e terminal antes de valerem." : "Desligado (padrão): plugins que você instala, boosts e terminais que o agente propõe valem sem tela de aprovação." }))),
-    el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: "Se deixar desligado" }), el("div", { className: "rev-nota", textContent: "Um plugin, boost ou terminal escrito pelo agente de IA (ou por outra pessoa) passa a valer sem você ler. Instalar um plugin continua sendo uma ação sua, e o agente nunca instala nada. Esta escolha fica guardada fora da pasta que o agente edita: ele não consegue mudá-la." }))], "Salvar", "Cancelar");
+async function openSettings() {   // the gear: the approval lock is YOURS (kept sealed outside the folder the agent edits)
+  const current = await nav.securityRead(); requireApprovalState = current.requireApproval; reviewType = "config";
+  const box = el("input", { type: "checkbox", id: "cfg-ask" }); box.checked = requireApprovalState;
+  openOverlay("Settings", [
+    el("label", { className: "rev-row", style: "display:flex;gap:10px;align-items:flex-start;cursor:pointer" }, box, el("span", {}, el("b", { textContent: "Require my approval before turning on plugins, boosts and proposed terminals" }),
+      el("div", { className: "rev-note", textContent: requireApprovalState ? "On: you see and approve each plugin, boost and terminal before it takes effect." : "Off (default): plugins you install, and boosts and terminals the agent proposes, take effect without an approval screen." }))),
+    el("div", { className: "rev-block rev-alert" }, el("b", { textContent: "If you leave it off" }), el("div", { className: "rev-note", textContent: "A plugin, boost or terminal written by the AI agent (or by someone else) starts taking effect without you reading it. Installing a plugin is still your action, and the agent never installs anything. This choice is kept outside the folder the agent edits: it cannot change it." }))], "Save", "Cancel");
 }
-function abreNota(n) {   // leitura; o texto e sempre mostrado como texto (nunca como HTML)
-  revisaoId = n.nome; revisaoTipo = "nota-ver";
-  abreOverlay(n.titulo, [el("pre", { className: "rev-pre", textContent: n.texto }), el("p", { className: "rev-nota", textContent: "Fica só neste computador. Apagar move a nota para a pasta .removidas, sem destruí-la." })], "Apagar a nota", "Fechar");   // o foco nasce em "Fechar" e Esc fecha: apagar exige clicar de proposito
+function openNote(n) {   // reading; the text is always shown as text (never as HTML)
+  reviewId = n.name; reviewType = "note-view";
+  openOverlay(n.title, [el("pre", { className: "rev-pre", textContent: n.text }), el("p", { className: "rev-note", textContent: "Stays only on this computer. Deleting moves the note to the .removed folder, without destroying it." })], "Delete the note", "Close");   // focus starts on "Close" and Esc closes: deleting requires a deliberate click
 }
-function abreAprovacaoBoost(res) {
-  if (!res.ok) { mostraAviso("Boost", res.erro); return; }
-  const r = res.revisao; revisaoId = r.id; revisaoTipo = "boost-aprovacao";
-  abreOverlay(`Ligar o boost «${r.nome}»?`, [
-    el("p", { textContent: "Um boost aplica um estilo (CSS) às páginas dos sites abaixo. Só CSS: nenhum código roda nelas. Fica ligado só para este CSS e estes sites exatos; se o agente mudar qualquer coisa, volta a pedir revisão." }),
-    el("div", { className: "rev-bloco" }, el("b", { textContent: "Sites" }), ...r.sites.map(s => el("div", { className: "rev-item", textContent: s }))),
-    el("div", { className: "rev-bloco" }, el("b", { textContent: `CSS (${r.linhas} linha${r.linhas > 1 ? "s" : ""})` }), el("pre", { className: "rev-pre", textContent: r.css })),
-    el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: "Cuidado" }), el("div", { className: "rev-nota", textContent: "Estilo também pode esconder ou disfarçar partes de um site (por exemplo um aviso ou um botão). Confira o CSS antes de ligar." }))], "Ligar", "Cancelar");
+function openBoostApproval(res) {
+  if (!res.ok) { showNotice("Boost", res.error); return; }
+  const r = res.review; reviewId = r.id; reviewType = "boost-approval";
+  openOverlay(`Turn on the boost «${r.name}»?`, [
+    el("p", { textContent: "A boost applies a style (CSS) to the pages of the sites below. CSS only: no code runs on them. It stays on only for this CSS and these exact sites; if the agent changes anything, it asks for review again." }),
+    el("div", { className: "rev-block" }, el("b", { textContent: "Sites" }), ...r.sites.map(s => el("div", { className: "rev-item", textContent: s }))),
+    el("div", { className: "rev-block" }, el("b", { textContent: `CSS (${r.lines} line${r.lines > 1 ? "s" : ""})` }), el("pre", { className: "rev-pre", textContent: r.css })),
+    el("div", { className: "rev-block rev-alert" }, el("b", { textContent: "Cuidado" }), el("div", { className: "rev-note", textContent: "A style can also hide or disguise parts of a site (for example a notice or a button). Check the CSS before turning it on." }))], "Turn on", "Cancel");
 }
-function abreAprovacaoTerminal(res) {
-  if (!res.ok) { mostraAviso("Terminal", res.erro); return; }
-  const r = res.revisao; revisaoId = r.id; revisaoTipo = "terminal-aprovacao";
-  abreOverlay(`Aprovar o terminal «${r.nome}»?`, [
-    el("p", { textContent: "Um terminal só abre depois de você aprovar o comando exato. Esta decisão é sua e fica guardada fora da pasta que o agente de IA pode editar." }),
-    el("div", { className: "rev-bloco" }, el("b", { textContent: "Comando exato" }), el("div", { className: "rev-item", textContent: r.comando }), el("div", { className: "rev-item", textContent: `Pasta inicial: ${r.cwd}` })),
-    r.origem === "terminais.json" ? el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: "Proposto em terminais.json" }), el("div", { className: "rev-nota", textContent: "Esse arquivo pode ter sido escrito pelo seu agente de IA. Confira o comando acima antes de aprovar." })) : null,
-    el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: "Cuidado" }), el("div", { className: "rev-nota", textContent: "Um terminal pode fazer tudo o que você faz no computador: ler e apagar arquivos, ler senhas guardadas, instalar programas. Aprove só programas em que você confia. Sites e plugins não conseguem abrir terminais." })),
-    r.viaShellDeLogin ? el("p", { className: "rev-nota", textContent: "Iniciado pelo shell de login, para o programa achar o mesmo PATH do seu terminal. Os argumentos são passados direto, sem interpretação de shell." }) : null], "Aprovar e abrir", "Cancelar");
+function openTerminalApproval(res) {
+  if (!res.ok) { showNotice("Terminal", res.error); return; }
+  const r = res.review; reviewId = r.id; reviewType = "terminal-approval";
+  openOverlay(`Approve the terminal «${r.name}»?`, [
+    el("p", { textContent: "A terminal only opens after you approve the exact command. This decision is yours and is kept outside the folder the AI agent can edit." }),
+    el("div", { className: "rev-block" }, el("b", { textContent: "Exact command" }), el("div", { className: "rev-item", textContent: r.command }), el("div", { className: "rev-item", textContent: `Initial folder: ${r.cwd}` })),
+    r.origin === "terminals.json" ? el("div", { className: "rev-block rev-alert" }, el("b", { textContent: "Proposed in terminals.json" }), el("div", { className: "rev-note", textContent: "That file may have been written by your AI agent. Check the command above before approving." })) : null,
+    el("div", { className: "rev-block rev-alert" }, el("b", { textContent: "Cuidado" }), el("div", { className: "rev-note", textContent: "A terminal can do everything you do on the computer: read and delete files, read stored passwords, install programs. Approve only programs you trust. Sites and plugins cannot open terminals." })),
+    r.viaLoginShell ? el("p", { className: "rev-note", textContent: "Started by the login shell, so the program finds the same PATH as your terminal. The arguments are passed straight through, with no shell interpretation." }) : null], "Approve and open", "Cancel");
 }
-function fechaRevisao(aceitar) {
-  if (revisaoTipo === "agente-trabalhando") { nav.agenteCancelar(); return; }   // a tela fica ate o resultado chegar
-  if (revisaoTipo === "config") {
-    const valor = $("#cfg-pedir").checked; fechaOverlayAgente();
-    if (aceitar) nav.segurancaGravar(valor).then(x => { if (x.ok) pedirAprov = x.pedirAprovacao; mostraAviso("Configurações", x.ok ? (x.pedirAprovacao ? "agora o navegador pede a sua aprovação" : "aprovação automática ligada (padrão)") : x.erro); });
+function closeReview(accept) {
+  if (reviewType === "agent-working") { nav.agentCancel(); return; }   // the screen stays until the result arrives
+  if (reviewType === "config") {
+    const value = $("#cfg-ask").checked; closeAgentOverlay();
+    if (accept) nav.securitySave(value).then(x => { if (x.ok) requireApprovalState = x.requireApproval; showNotice("Settings", x.ok ? (x.requireApproval ? "now the browser asks for your approval" : "automatic approval on (default)") : x.error); });
     return;
   }
-  if (revisaoTipo === "nota-ver") {
-    const nome = revisaoId; fechaOverlayAgente();
-    if (aceitar) nav.notasRemover(nome).then(x => mostraAviso("Notas", x.ok ? "nota removida (está em notas/.removidas)" : x.erro));
+  if (reviewType === "note-view") {
+    const name = reviewId; closeAgentOverlay();
+    if (accept) nav.notesRemove(name).then(x => showNotice("Notes", x.ok ? "note removed (it is in notes/.removed)" : x.error));
     return;
   }
-  if (revisaoTipo === "boost-aprovacao") {
-    const id = revisaoId; fechaOverlayAgente();
-    if (aceitar) nav.boostsAprovar(id).then(x => mostraAviso("Boost", x.ok ? "boost ligado" : x.erro));
+  if (reviewType === "boost-approval") {
+    const id = reviewId; closeAgentOverlay();
+    if (accept) nav.boostsApprove(id).then(x => showNotice("Boost", x.ok ? "boost turned on" : x.error));
     return;
   }
-  if (revisaoTipo === "terminal-aprovacao") {
-    if (!aceitar) { fechaOverlayAgente(); return; }
-    const id = revisaoId;
-    nav.terminalAprovar(id).then(x => { if (!x.ok) { fechaOverlayAgente(); mostraAviso("Terminal", x.erro); return; } fechaOverlayAgente(); nav.terminalAbrir(x.perfilId).then(y => { if (!y.ok) mostraAviso("Terminal", y.erro); }); });
+  if (reviewType === "terminal-approval") {
+    if (!accept) { closeAgentOverlay(); return; }
+    const id = reviewId;
+    nav.terminalApprove(id).then(x => { if (!x.ok) { closeAgentOverlay(); showNotice("Terminal", x.error); return; } closeAgentOverlay(); nav.terminalOpen(x.profileId).then(y => { if (!y.ok) showNotice("Terminal", y.error); }); });
     return;
   }
-  if (revisaoTipo === "agente-aprovacao") {
-    if (!aceitar) { fechaOverlayAgente(); return; }
-    nav.agenteAprovar(agenteAprovId).then(x => { if (x.ok) pedeAgente(agenteTexto); else { fechaOverlayAgente(); mostraAviso("Agente", x.erro); } });
+  if (reviewType === "agent-approval") {
+    if (!accept) { closeAgentOverlay(); return; }
+    nav.agentApprove(agentApprovalId).then(x => { if (x.ok) askAgent(agentText); else { closeAgentOverlay(); showNotice("Agent", x.error); } });
     return;
   }
-  if (revisaoTipo === "agente-resultado") { const id = agenteMudanca; fechaOverlayAgente(); if (!aceitar && id) nav.agenteDesfazer(id).then(x => mostraAviso("Agente", x.ok ? "mudança desfeita" : x.erro)); return; }
-  const id = revisaoId, tipo = revisaoTipo, escolha = { marcadores: $("#imp-marc")?.checked === true, historico: $("#imp-hist")?.checked === true };
-  revisaoId = null; $("#revisao").hidden = true; nav.paleta(false);
-  if (tipo === "importar") {
-    if (!aceitar) { nav.importarDescartar(id); return; }
-    nav.importarAplicar(id, escolha).then(x => {
-      if (!x.ok) { mostraAviso("Importar", x.erro); return; }
-      const m = x.resultado.marcadores, h = x.resultado.historico;
-      mostraAviso("Importar", [m ? `${m.adicionados} marcadores novos` : null, h ? `${h.adicionados} páginas novas no histórico` : null].filter(Boolean).join(", ") || "nada foi escolhido");
+  if (reviewType === "agent-result") { const id = agentChange; closeAgentOverlay(); if (!accept && id) nav.agentUndo(id).then(x => showNotice("Agent", x.ok ? "change undone" : x.error)); return; }
+  const id = reviewId, kind = reviewType, choice = { bookmarks: $("#imp-marc")?.checked === true, history: $("#imp-hist")?.checked === true };
+  reviewId = null; $("#review").hidden = true; nav.palette(false);
+  if (kind === "import") {
+    if (!accept) { nav.importDiscard(id); return; }
+    nav.importApply(id, choice).then(x => {
+      if (!x.ok) { showNotice("Import", x.error); return; }
+      const m = x.result.bookmarks, h = x.result.history;
+      showNotice("Import", [m ? `${m.added} new bookmarks` : null, h ? `${h.added} new pages in the history` : null].filter(Boolean).join(", ") || "nothing was chosen");
     });
     return;
   }
-  nav.decidirPlugin(id, aceitar).then(x => { if (!x.ok) mostraAviso("Plugin", x.erro); else if (aceitar) mostraAviso("Plugin", mensagemInstalado(x)); });
+  nav.decidePlugin(id, accept).then(x => { if (!x.ok) showNotice("Plugin", x.error); else if (accept) showNotice("Plugin", installedMessage(x)); });
 }
-$("#revisao-sim").onclick = () => fechaRevisao(true);
-$("#revisao-nao").onclick = () => fechaRevisao(false);
-$("#revisao").addEventListener("keydown", ev => { if (ev.key === "Escape") { ev.preventDefault(); fechaRevisao(revisaoTipo === "agente-resultado"); } });   // Esc nunca desfaz: no resultado, Esc = manter
+$("#review-yes").onclick = () => closeReview(true);
+$("#review-no").onclick = () => closeReview(false);
+$("#review").addEventListener("keydown", ev => { if (ev.key === "Escape") { ev.preventDefault(); closeReview(reviewType === "agent-result"); } });   // Esc never undoes: on the result, Esc = keep
 
-// ---------------------------------------------------------------- pedido de permissao de um site (camera, localizacao...). Fica na lateral: a pagina nao o cobre.
-let pedidoId = null;
-nav.aoPedirPermissao(p => { pedidoId = p ? p.id : null; $("#permissao").hidden = !p; if (p) { $("#permissao-texto").textContent = p.texto; $("#permissao-lembrar").checked = true; } });
-$("#permissao-ok").onclick = () => nav.responderPermissao(pedidoId, true, $("#permissao-lembrar").checked);
-$("#permissao-nao").onclick = () => nav.responderPermissao(pedidoId, false, $("#permissao-lembrar").checked);
+// ---------------------------------------------------------------- a site's permission request (camera, location...). Sits in the sidebar: the page does not cover it.
+let requestId = null;
+nav.onPermissionRequest(p => { requestId = p ? p.id : null; $("#permission").hidden = !p; if (p) { $("#permission-text").textContent = p.text; $("#permission-remember").checked = true; } });
+$("#permission-allow").onclick = () => nav.answerPermission(requestId, true, $("#permission-remember").checked);
+$("#permission-deny").onclick = () => nav.answerPermission(requestId, false, $("#permission-remember").checked);
 
-// ---------------------------------------------------------------- busca na pagina (a barra fica na lateral: a pagina continua visivel)
-const abreBusca = () => { $("#busca-pagina").hidden = false; $("#busca-q").focus(); $("#busca-q").select(); if ($("#busca-q").value) nav.buscarNaPagina($("#busca-q").value, "nova"); };
-const fechaBusca = () => { $("#busca-pagina").hidden = true; $("#busca-n").textContent = ""; nav.buscarNaPaginaFim(); };
-$("#busca-q").addEventListener("input", () => { if (!$("#busca-q").value) $("#busca-n").textContent = ""; nav.buscarNaPagina($("#busca-q").value, "nova"); });
-$("#busca-q").addEventListener("keydown", ev => {
-  if (ev.key === "Escape") { ev.preventDefault(); fechaBusca(); }
-  else if (ev.key === "Enter") { ev.preventDefault(); nav.buscarNaPagina($("#busca-q").value, ev.shiftKey ? "tras" : "frente"); }
+// ---------------------------------------------------------------- find in page (the bar sits in the sidebar: the page stays visible)
+const openSearch = () => { $("#find-bar").hidden = false; $("#find-input").focus(); $("#find-input").select(); if ($("#find-input").value) nav.findInPageAction($("#find-input").value, "new"); };
+const closeSearch = () => { $("#find-bar").hidden = true; $("#find-count").textContent = ""; nav.findInPageEnd(); };
+$("#find-input").addEventListener("input", () => { if (!$("#find-input").value) $("#find-count").textContent = ""; nav.findInPageAction($("#find-input").value, "new"); });
+$("#find-input").addEventListener("keydown", ev => {
+  if (ev.key === "Escape") { ev.preventDefault(); closeSearch(); }
+  else if (ev.key === "Enter") { ev.preventDefault(); nav.findInPageAction($("#find-input").value, ev.shiftKey ? "back" : "forward"); }
 });
-$("#busca-ant").onclick = () => nav.buscarNaPagina($("#busca-q").value, "tras");
-$("#busca-prox").onclick = () => nav.buscarNaPagina($("#busca-q").value, "frente");
-$("#busca-fechar").onclick = fechaBusca;
-$("#busca-ant").replaceChildren(icone("cima")); $("#busca-prox").replaceChildren(icone("baixo")); $("#busca-fechar").replaceChildren(icone("fechar"));
-nav.aoAbrirBusca(abreBusca);
-nav.aoResultadoBusca(r => { $("#busca-n").textContent = r.total ? `${r.ativo}/${r.total}` : ($("#busca-q").value ? "0" : ""); });
-let abaDaBusca = null;   // trocar de aba fecha a busca (a pesquisa era da outra pagina)
+$("#find-prev").onclick = () => nav.findInPageAction($("#find-input").value, "back");
+$("#find-next").onclick = () => nav.findInPageAction($("#find-input").value, "forward");
+$("#find-close").onclick = closeSearch;
+$("#find-prev").replaceChildren(icon("up")); $("#find-next").replaceChildren(icon("down")); $("#find-close").replaceChildren(icon("close"));
+nav.onOpenSearch(openSearch);
+nav.onSearchResult(r => { $("#find-count").textContent = r.total ? `${r.enabled}/${r.total}` : ($("#find-input").value ? "0" : ""); });
+let searchTabOf = null;   // switching tabs closes the search (the search was for the other page)
 
 // ---------------------------------------------------------------- downloads
 let D = [];
 const mb = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
-function desenhaDownloads(lista) {
-  D = lista;
-  $("#painel-downloads").replaceChildren(...D.map(d => el("div", { className: "download " + d.estado, title: d.estado === "concluido" ? "Mostrar na pasta" : d.nome,
-    onclick: () => d.estado === "concluido" ? nav.mostrarDownload(d.id) : d.estado === "baixando" && nav.cancelarDownload(d.id) },
-    el("div", { className: "download-nome", textContent: d.nome }),
-    el("div", { className: "download-info", textContent: d.estado === "baixando" ? `${mb(d.recebido)}${d.total ? " de " + mb(d.total) : ""} · clique para cancelar` : d.estado === "concluido" ? `${mb(d.recebido)} · clique para mostrar na pasta` : d.estado === "cancelado" ? "cancelado" : "falhou" }),
-    d.estado === "baixando" && d.total ? el("div", { className: "barra" }, el("div", { style: `width:${Math.round(100 * d.recebido / d.total)}%` })) : null)));
-  desenha(E);   // atualiza o botao do rodape
+function renderDownloads(list) {
+  D = list;
+  $("#downloads-panel").replaceChildren(...D.map(d => el("div", { className: "download " + d.state, title: d.state === "concluido" ? "Show in folder" : d.name,
+    onclick: () => d.state === "concluido" ? nav.showDownload(d.id) : d.state === "baixando" && nav.cancelDownload(d.id) },
+    el("div", { className: "download-name", textContent: d.name }),
+    el("div", { className: "download-info", textContent: d.state === "baixando" ? `${mb(d.received)}${d.total ? " of " + mb(d.total) : ""} · click to cancel` : d.state === "concluido" ? `${mb(d.received)} · click to show in folder` : d.state === "cancelled" ? "cancelled" : "failed" }),
+    d.state === "baixando" && d.total ? el("div", { className: "bar" }, el("div", { style: `width:${Math.round(100 * d.received / d.total)}%` })) : null)));
+  render(E);   // updates the footer button
 }
-function aplicaConfig({ ajustes, css, erros }) {
-  if (ajustes) document.body.dataset.abas = ajustes.abas;
-  $("#estilo-usuario").textContent = css || "";
-  const x = $("#erro"); x.hidden = !(erros && erros.length); x.textContent = (erros || []).join("\n");
-  medeArea();   // mudar layout muda onde a pagina da aba deve ser desenhada
+function applyConfig({ settings, css, errors }) {
+  if (settings) document.body.dataset.tabLayout = settings.tab_layout;
+  $("#user-style").textContent = css || "";
+  const x = $("#error"); x.hidden = !(errors && errors.length); x.textContent = (errors || []).join("\n");
+  measureArea();   // changing the layout changes where the tab's page must be drawn
 }
-// O processo principal desenha a pagina por cima de #conteudo: diga a ele onde esse retangulo esta.
-// (DOMRect nao atravessa a ponte segura: perde os campos. Por isso vai um objeto simples.)
-// (Sem requestAnimationFrame: ele fica parado com a janela coberta, e getBoundingClientRect ja forca o layout.)
-function medeArea() { const r = $("#conteudo").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
+// The main process draws the page on top of #content: tell it where that rectangle is.
+// (DOMRect does not cross the secure bridge: it loses the fields. That is why a plain object goes.)
+// (Without requestAnimationFrame: it stands still with the window covered, and getBoundingClientRect already forces the layout.)
+function measureArea() { const r = $("#content").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
 
-// ---------------------------------------------------------------- barra de comandos
-let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], paineisPlugin = [], listaPlugins = [], fontesImportar = [], termLista = { itens: [], recusados: [] }, boostLista = { itens: [], recusados: [] }, arquivoLista = [], notasLista = [], pedirAprov = false;   // sugestoes = historico que casa com o que foi digitado
-let pedido = 0;
-function buscaSugestoes() { nav.segurancaLer().then(r => { pedirAprov = r.pedirAprovacao; }); nav.notasLista().then(r => { notasLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.arquivoLista().then(r => { arquivoLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.boostsLista().then(r => { boostLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.terminalLista().then(r => { termLista = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "importar") nav.importarFontes().then(r => { fontesImportar = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.paineisPlugins().then(r => { paineisPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
-function abrePaleta(m, prefixo = "") {
-  modo = m;
-  const a = E.abas.find(x => x.id === E.ativa);
-  $("#paleta").hidden = false;
-  nav.paleta(true);   // esconde a pagina (a view nativa cobriria esta tela)
-  $("#paleta-q").placeholder = m === "dividir" ? "Escolha a outra página ou digite um endereço" : m === "plugin-instalar" ? "Cole o endereço https do git ou o caminho da pasta do plugin" : m === "notas" ? "Digite uma nota e Enter para salvar (ou escolha uma para abrir)" : m === "arquivo" ? "Abas arquivadas: escolha uma para reabrir" : m === "boosts" ? "Boosts: estilos por site" : m === "terminais" ? "Escolha um terminal" : m === "agente" ? "Descreva o que você quer mudar no navegador" : m === "importar" ? "Escolha de onde importar" : m === "importar-arquivo" ? "Caminho completo do arquivo do Arc (.md ou .json)" : m === "plugins" ? "Filtrar plugins" : "Pesquise, digite um endereço ou um comando";
-  $("#paleta-q").value = prefixo || (m === "atual" && a && a.url !== "about:blank" ? a.url : "");
-  sel = 0; sugestoes = []; desenhaLista(); buscaSugestoes();
-  $("#paleta-q").focus(); $("#paleta-q").select();
+// ---------------------------------------------------------------- command bar
+let mode = "new", selected = 0, items = [], suggestions = [], favs = [], sitePerm = { host: "", n: 0 }, pluginCmds = [], pluginPanels = [], pluginList = [], importSources = [], termList = { items: [], refused: [] }, boostList = { items: [], refused: [] }, archiveList = [], notesListState = [], requireApprovalState = false;   // suggestions = history that matches what was typed
+let request = 0;
+function fetchSuggestions() { nav.securityRead().then(r => { requireApprovalState = r.requireApproval; }); nav.notesListState().then(r => { notesListState = r; if (!$("#palette").hidden) renderList(); }); nav.archiveList().then(r => { archiveList = r; if (!$("#palette").hidden) renderList(); }); nav.boostsGetList().then(r => { boostList = r; if (!$("#palette").hidden) renderList(); }); nav.terminalList().then(r => { termList = r; if (!$("#palette").hidden) renderList(); }); if (mode === "import") nav.importDiscover().then(r => { importSources = r; if (!$("#palette").hidden) renderList(); }); nav.pluginCommands().then(r => { pluginCmds = r; if (!$("#palette").hidden) renderList(); }); nav.listPluginPanels().then(r => { pluginPanels = r; if (!$("#palette").hidden) renderList(); }); if (mode === "plugins") nav.listPlugins().then(r => { pluginList = r; if (!$("#palette").hidden) renderList(); }); { const q = $("#palette-input").value.trim(), n = request + 1; nav.bookmarks(q).then(r => { if (n >= request && !$("#palette").hidden) { favs = r; renderList(); } }); } nav.sitePermissions().then(r => { sitePerm = r; if (!$("#palette").hidden) renderList(); }); const q = $("#palette-input").value.trim(), n = ++request; nav.history(q).then(r => { if (n === request && !$("#palette").hidden) { suggestions = r; renderList(); } }); }
+function openPalette(m, prefix = "") {
+  mode = m;
+  const a = E.tabs.find(x => x.id === E.active);
+  $("#palette").hidden = false;
+  nav.palette(true);   // hides the page (the native view would cover this screen)
+  $("#palette-input").placeholder = m === "split" ? "Pick the other page or type an address" : m === "plugin-install" ? "Paste the git https address or the path of the plugin folder" : m === "notes" ? "Type a note and press Enter to save (or pick one to open)" : m === "file" ? "Archived tabs: pick one to reopen" : m === "boosts" ? "Boosts: per-site styles" : m === "terminals" ? "Pick a terminal" : m === "agent" ? "Describe what you want to change in the browser" : m === "import" ? "Choose where to import from" : m === "import-file" ? "Full path of the Arc file (.md or .json)" : m === "plugins" ? "Filtrar plugins" : "Search, type an address or a command";
+  $("#palette-input").value = prefix || (m === "current" && a && a.url !== "about:blank" ? a.url : "");
+  selected = 0; suggestions = []; renderList(); fetchSuggestions();
+  $("#palette-input").focus(); $("#palette-input").select();
 }
-function fechaPaleta() { $("#paleta").hidden = true; nav.paleta(false); }
-function calculaItens() {
-  const q = $("#paleta-q").value.trim(), ql = q.toLowerCase(), r = [];
-  const ativaAba = E.abas.find(x => x.id === E.ativa);
-  const espNome = (E.espacos.find(x => x.id === E.espaco) || {}).nome;
-  if (modo === "notas") {   // texto digitado vira nota (Enter); a lista abaixo busca e abre as existentes
-    const pag = E.abas.find(a => a.id === E.ativa);
+function closePalette() { $("#palette").hidden = true; nav.palette(false); }
+function computeItems() {
+  const q = $("#palette-input").value.trim(), ql = q.toLowerCase(), r = [];
+  const currentTab = E.tabs.find(x => x.id === E.active);
+  const spaceName = (E.spaces.find(x => x.id === E.space) || {}).name;
+  if (mode === "notes") {   // typed text becomes a note (Enter); the list below searches and opens the existing ones
+    const pag = E.tabs.find(a => a.id === E.active);
     if (q) {
-      r.push({ rot: `Salvar nota: «${q.length > 60 ? q.slice(0, 60) + "…" : q}»`, dica: "Enter", nota: true, f: () => nav.notasCriar(q).then(x => mostraAviso("Notas", x.ok ? "nota salva" : x.erro)) });
-      if (pag && /^https?:/.test(pag.url)) r.push({ rot: "Salvar nota com a página atual", dica: dominio(pag.url), nota: true, f: () => nav.notasCriar(q, { url: pag.url, titulo: pag.titulo }).then(x => mostraAviso("Notas", x.ok ? "nota salva com o endereço da página" : x.erro)) });
+      r.push({ label: `Save note: «${q.length > 60 ? q.slice(0, 60) + "…" : q}»`, hint: "Enter", note: true, f: () => nav.notesCreate(q).then(x => showNotice("Notes", x.ok ? "note saved" : x.error)) });
+      if (pag && /^https?:/.test(pag.url)) r.push({ label: "Save note with the current page", hint: domain(pag.url), note: true, f: () => nav.notesCreate(q, { url: pag.url, title: pag.title }).then(x => showNotice("Notes", x.ok ? "note saved with the page address" : x.error)) });
     }
-    for (const n of notasLista.filter(n => !q || `${n.titulo}\n${n.texto}`.toLowerCase().includes(ql)).slice(0, 30)) r.push({ rot: n.titulo, dica: n.nome.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2}).*/, "$3/$2/$1 $4:$5"), nota: true, f: () => abreNota(n) });
-    if (!r.length) r.push({ rot: "Nenhuma nota ainda: digite um texto e Enter", dica: "", info: true, f: () => {} });
+    for (const n of notesListState.filter(n => !q || `${n.title}\n${n.text}`.toLowerCase().includes(ql)).slice(0, 30)) r.push({ label: n.title, hint: n.name.replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2}).*/, "$3/$2/$1 $4:$5"), note: true, f: () => openNote(n) });
+    if (!r.length) r.push({ label: "No notes yet: type a text and press Enter", hint: "", info: true, f: () => {} });
     return r;
   }
-  if (modo === "arquivo") {
-    for (const x of arquivoLista.filter(x => !q || `${x.titulo} ${x.url}`.toLowerCase().includes(ql)).slice(0, 50)) r.push({ rot: x.titulo, dica: `${dominio(x.url) || x.url} · ${new Date(x.em).toLocaleDateString("pt-BR")}`, arq: true, f: () => nav.arquivoReabrir(x.url, x.em).then(y => { if (!y.ok) mostraAviso("Arquivo", y.erro); }) });
-    if (arquivoLista.length) r.push({ rot: "Esvaziar o arquivo", dica: `${arquivoLista.length} aba(s); só tira da lista, nada mais`, info: false, f: () => nav.arquivoLimpar().then(() => mostraAviso("Arquivo", "arquivo esvaziado")) });
-    else r.push({ rot: "Nenhuma aba arquivada. Para arquivar abas paradas, peça ao agente (faísca) para ligar ajustes.arquivar_apos_horas", dica: "", info: true, f: () => {} });
+  if (mode === "file") {
+    for (const x of archiveList.filter(x => !q || `${x.title} ${x.url}`.toLowerCase().includes(ql)).slice(0, 50)) r.push({ label: x.title, hint: `${domain(x.url) || x.url} · ${new Date(x.at).toLocaleDateString("pt-BR")}`, filePath: true, f: () => nav.archiveReopen(x.url, x.at).then(y => { if (!y.ok) showNotice("Archive", y.error); }) });
+    if (archiveList.length) r.push({ label: "Empty the archive", hint: `${archiveList.length} tab(s); it only removes them from the list, nothing else`, info: false, f: () => nav.archiveClear().then(() => showNotice("Archive", "archive emptied")) });
+    else r.push({ label: "No archived tabs. To archive idle tabs, ask the agent (spark) to turn on settings.archive_after_hours", hint: "", info: true, f: () => {} });
     return r;
   }
-  if (modo === "boosts") {   // CSS por site: o agente propoe em boosts.json, so vale depois da SUA revisao
-    for (const b of boostLista.itens.filter(x => !q || x.nome.toLowerCase().includes(ql) || x.sites.some(s => s.includes(ql)))) {
+  if (mode === "boosts") {   // CSS per site: the agent proposes it in boosts.json, it only applies after YOUR review
+    for (const b of boostList.items.filter(x => !q || x.name.toLowerCase().includes(ql) || x.sites.some(s => s.includes(ql)))) {
       const sites = b.sites.join(", ");
-      if (b.estado === "automatico") { r.push({ rot: `Desligar «${b.nome}»`, dica: `ligado · ${sites}`, boost: true, f: () => nav.boostsLigar(b.nome, false).then(x => mostraAviso("Boost", x.ok ? `«${b.nome}» desligado` : x.erro)) }); continue; }
-      if (b.estado === "desligado") { r.push({ rot: `Ligar «${b.nome}»`, dica: `desligado · ${sites}`, boost: true, f: () => nav.boostsLigar(b.nome, true).then(x => mostraAviso("Boost", x.ok ? `«${b.nome}» ligado` : x.erro)) }); continue; }
-      if (b.estado === "aprovado" || b.estado === "orfao") r.push({ rot: `Desligar «${b.nome}»`, dica: `${b.estado === "orfao" ? "ligado (não está mais em boosts.json) · " : "ligado · "}${sites}`, boost: true, f: () => nav.boostsRevogar(b.id).then(() => mostraAviso("Boost", `«${b.nome}» desligado`)) });
-      else r.push({ rot: `${b.estado === "mudou" ? "O boost mudou: revisar e ligar" : "Revisar e ligar"} «${b.nome}»…`, dica: sites, boost: true, f: () => nav.boostsPreparar(b.nome).then(abreAprovacaoBoost) });
+      if (b.state === "automatic") { r.push({ label: `Turn off «${b.name}»`, hint: `on · ${sites}`, boost: true, f: () => nav.boostsToggle(b.name, false).then(x => showNotice("Boost", x.ok ? `«${b.name}» turned off` : x.error)) }); continue; }
+      if (b.state === "disabled") { r.push({ label: `Turn on «${b.name}»`, hint: `off · ${sites}`, boost: true, f: () => nav.boostsToggle(b.name, true).then(x => showNotice("Boost", x.ok ? `«${b.name}» turned on` : x.error)) }); continue; }
+      if (b.state === "approved" || b.state === "orphan") r.push({ label: `Turn off «${b.name}»`, hint: `${b.state === "orphan" ? "on (no longer in boosts.json) · " : "on · "}${sites}`, boost: true, f: () => nav.boostsRevoke(b.id).then(() => showNotice("Boost", `«${b.name}» turned off`)) });
+      else r.push({ label: `${b.state === "changed" ? "The boost changed: review and turn on" : "Review and turn on"} «${b.name}»…`, hint: sites, boost: true, f: () => nav.boostsPrepare(b.name).then(openBoostApproval) });
     }
-    for (const x of boostLista.recusados) r.push({ rot: `boosts.json: ${x.nome ? "«" + x.nome + "»: " : ""}${x.motivo}`, dica: "recusado", info: true, f: () => {} });
-    if (!r.length) r.push({ rot: "Nenhum boost ainda: peça ao agente (faísca), por exemplo «um boost que deixa o exemplo.com em modo leitura»", dica: "", info: true, f: () => {} });
+    for (const x of boostList.refused) r.push({ label: `boosts.json: ${x.name ? "«" + x.name + "»: " : ""}${x.reason}`, hint: "refused", info: true, f: () => {} });
+    if (!r.length) r.push({ label: "No boosts yet: ask the agent (spark), for example «a boost that puts example.com in reading mode»", hint: "", info: true, f: () => {} });
     return r;
   }
-  if (modo === "terminais") {   // aprovados abrem; os outros precisam da SUA aprovacao do comando exato antes
-    for (const t of termLista.itens.filter(x => !q || x.nome.toLowerCase().includes(ql))) {
-      if (termLista.automatico && t.estado !== "aprovado") { r.push({ rot: `Abrir terminal «${t.nome}»`, dica: t.origem === "terminais.json" ? "proposto em terminais.json" : "do navegador", term: true, f: () => nav.terminalAbrirDireto(t.chave).then(x => { if (!x.ok) mostraAviso("Terminal", x.erro); }) }); continue; }
-      if (t.estado === "aprovado") { r.push({ rot: `Abrir terminal «${t.nome}»`, dica: t.abertos ? `${t.abertos} aberto(s)` : "aprovado", term: true, f: () => nav.terminalAbrir(t.perfilId).then(x => { if (!x.ok) mostraAviso("Terminal", x.erro); }) });
-        r.push({ rot: `   Revogar a aprovação de «${t.nome}»`, dica: "", f: () => nav.terminalRevogar(t.perfilId).then(() => mostraAviso("Terminal", `aprovação de «${t.nome}» revogada`)) }); }
-      else r.push({ rot: `${t.estado === "mudou" ? "O comando mudou: revisar e aprovar" : "Revisar e aprovar"} «${t.nome}»…`, dica: t.origem === "terminais.json" ? "proposto em terminais.json" : "do navegador", term: true, f: () => nav.terminalPreparar(t.chave).then(abreAprovacaoTerminal) });
+  if (mode === "terminals") {   // approved ones open; the others need YOUR approval of the exact command first
+    for (const t of termList.items.filter(x => !q || x.name.toLowerCase().includes(ql))) {
+      if (termList.automatic && t.state !== "approved") { r.push({ label: `Open terminal «${t.name}»`, hint: t.origin === "terminals.json" ? "proposed in terminals.json" : "from the browser", term: true, f: () => nav.terminalOpenDirect(t.key).then(x => { if (!x.ok) showNotice("Terminal", x.error); }) }); continue; }
+      if (t.state === "approved") { r.push({ label: `Open terminal «${t.name}»`, hint: t.openCount ? `${t.openCount} open` : "approved", term: true, f: () => nav.terminalOpen(t.profileId).then(x => { if (!x.ok) showNotice("Terminal", x.error); }) });
+        r.push({ label: `   Revoke the approval of «${t.name}»`, hint: "", f: () => nav.terminalRevoke(t.profileId).then(() => showNotice("Terminal", `approval of «${t.name}» revoked`)) }); }
+      else r.push({ label: `${t.state === "changed" ? "The command changed: review and approve" : "Review and approve"} «${t.name}»…`, hint: t.origin === "terminals.json" ? "proposed in terminals.json" : "from the browser", term: true, f: () => nav.terminalPrepare(t.key).then(openTerminalApproval) });
     }
-    for (const x of termLista.recusados) r.push({ rot: `terminais.json: ${x.nome ? "«" + x.nome + "»: " : ""}${x.motivo}`, dica: "recusado", info: true, f: () => {} });
+    for (const x of termList.refused) r.push({ label: `terminals.json: ${x.name ? "«" + x.name + "»: " : ""}${x.reason}`, hint: "refused", info: true, f: () => {} });
     return r;
   }
-  if (modo === "agente") { if (q) r.push({ rot: `Pedir ao agente: «${q}»`, dica: "Enter", agente: true, f: () => pedeAgente(q) }); return r; }
-  if (modo === "importar") {   // lista so o que EXISTE (nada foi lido ainda); ler uma fonte so acontece ao escolhê-la, e mesmo assim nada e importado antes do seu OK
-    for (const f of fontesImportar.filter(x => !q || x.nome.toLowerCase().includes(ql))) r.push({ rot: `Ler favoritos e histórico de ${f.nome}`, dica: "só lê uma cópia", f: () => nav.importarLer(f.id).then(abreRevisaoImportar) });
-    if (!q || "arc".includes(ql)) r.push({ rot: "Importar do Arc, escolhendo o arquivo…", dica: "Arc Data Export.md ou StorableSidebar.json", f: () => abrePaleta("importar-arquivo") });
-    if (!fontesImportar.length) r.push({ rot: "Nenhum navegador encontrado nos lugares de sempre", dica: "", info: true, f: () => {} });
+  if (mode === "agent") { if (q) r.push({ label: `Ask the agent: «${q}»`, hint: "Enter", agent: true, f: () => askAgent(q) }); return r; }
+  if (mode === "import") {   // lists only what EXISTS (nothing has been read yet); reading a source only happens when you pick it, and even then nothing is imported before your OK
+    for (const f of importSources.filter(x => !q || x.name.toLowerCase().includes(ql))) r.push({ label: `Read bookmarks and history from ${f.name}`, hint: "only reads a copy", f: () => nav.importRead(f.id).then(openImportReview) });
+    if (!q || "arc".includes(ql)) r.push({ label: "Import from Arc, choosing the file…", hint: "Arc Data Export.md or StorableSidebar.json", f: () => openPalette("import-file") });
+    if (!importSources.length) r.push({ label: "No browser found in the usual places", hint: "", info: true, f: () => {} });
     return r;
   }
-  if (modo === "importar-arquivo") {
-    if (q) r.push({ rot: `Ler «${q}»`, dica: "Enter · nada é importado ainda", f: () => nav.importarLer({ arquivo: q }).then(abreRevisaoImportar) });
+  if (mode === "import-file") {
+    if (q) r.push({ label: `Read «${q}»`, hint: "Enter · nothing is imported yet", f: () => nav.importRead({ file: q }).then(openImportReview) });
     return r;
   }
-  if (modo === "plugin-instalar") {   // a revisao (permissoes, commit, arquivos) vem ANTES de qualquer instalacao
-    if (q) r.push({ rot: `Revisar o plugin «${q}»`, dica: "Enter · nada é instalado ainda", f: () => nav.instalarPlugin(q).then(abreRevisao) });
+  if (mode === "plugin-install") {   // the review (permissions, commit, files) comes BEFORE any installation
+    if (q) r.push({ label: `Review the plugin «${q}»`, hint: "Enter · nothing is installed yet", f: () => nav.installPlugin(q).then(openReview) });
     return r;
   }
-  if (modo === "plugins") {
-    for (const p of listaPlugins.filter(x => !q || `${x.nome} ${x.id}`.toLowerCase().includes(ql))) {
-      const estado = p.status === "ok" ? (p.ativo ? "ativo" : "desativado") : p.status === "alterado" ? "ALTERADO: desligado até você revisar" : p.status;
-      r.push({ rot: `${p.nome} ${p.versao}`, dica: `${estado} · ${p.permissoes.map(x => x.nome).join(", ") || "sem permissões"}`, info: true, f: () => {} });
-      if ((p.comandos || []).length) r.push({ rot: `   Comandos: ${p.comandos.join(" · ")}`, dica: "abra o + e digite o nome", info: true, f: () => {} });
-      if (p.pasta) r.push({ rot: `   Pasta: ${p.pasta}`, dica: "", info: true, f: () => {} });
-      if (p.status === "alterado") r.push({ rot: `   Revisar as mudanças de «${p.nome}»`, dica: "Enter", f: () => nav.acaoPlugin(p.id, "revisar").then(abreRevisao) });
-      else if (p.status === "ok") r.push({ rot: `   ${p.ativo ? "Desativar" : "Ativar"} «${p.nome}»`, dica: "", f: () => nav.acaoPlugin(p.id, p.ativo ? "desativar" : "ativar") });
-      if (p.origem && p.status !== "ausente") r.push({ rot: `   Atualizar «${p.nome}» (revisa o que mudou)`, dica: p.origem.slice(0, 40), f: () => nav.acaoPlugin(p.id, "atualizar").then(abreRevisao) });
-      r.push({ rot: `   Remover «${p.nome}»`, dica: "vai para plugins/.removidos", f: () => nav.acaoPlugin(p.id, "remover").then(x => { if (!x.ok) mostraAviso("Plugin", x.erro); }) });
+  if (mode === "plugins") {
+    for (const p of pluginList.filter(x => !q || `${x.name} ${x.id}`.toLowerCase().includes(ql))) {
+      const state = p.status === "ok" ? (p.enabled ? "active" : "disabled") : p.status === "modified" ? "MODIFIED: turned off until you review" : p.status;
+      r.push({ label: `${p.name} ${p.version}`, hint: `${state} · ${p.permissions.map(x => x.name).join(", ") || "no permissions"}`, info: true, f: () => {} });
+      if ((p.commands || []).length) r.push({ label: `   Commands: ${p.commands.join(" · ")}`, hint: "open the + and type the name", info: true, f: () => {} });
+      if (p.folder) r.push({ label: `   Folder: ${p.folder}`, hint: "", info: true, f: () => {} });
+      if (p.status === "modified") r.push({ label: `   Review the changes to «${p.name}»`, hint: "Enter", f: () => nav.pluginAction(p.id, "review").then(openReview) });
+      else if (p.status === "ok") r.push({ label: `   ${p.enabled ? "Disable" : "Enable"} «${p.name}»`, hint: "", f: () => nav.pluginAction(p.id, p.enabled ? "disable" : "enable") });
+      if (p.origin && p.status !== "missing") r.push({ label: `   Update «${p.name}» (reviews what changed)`, hint: p.origin.slice(0, 40), f: () => nav.pluginAction(p.id, "update").then(openReview) });
+      r.push({ label: `   Uninstall «${p.name}»`, hint: "goes to plugins/.removed", f: () => nav.pluginAction(p.id, "uninstall").then(x => { if (!x.ok) showNotice("Plugin", x.error); }) });
     }
-    if (!listaPlugins.length) r.push({ rot: "Nenhum plugin instalado", dica: "", info: true, f: () => {} });
+    if (!pluginList.length) r.push({ label: "No plugins installed", hint: "", info: true, f: () => {} });
     return r;
   }
-  if (modo === "dividir") {   // escolher a segunda pagina da divisao de tela
-    if (q) r.push({ rot: `Abrir «${q}» ao lado`, dica: "Enter", f: () => nav.abrir(q, "dividir") });
-    for (const a of E.abas.filter(x => x.id !== E.ativa && x.espaco === E.espaco && (!q || `${x.titulo} ${x.url}`.toLowerCase().includes(ql))).slice(0, 8)) r.push({ rot: `Dividir com ${a.titulo || a.url}`, dica: "aba", ab: a, f: () => nav.dividir(a.id) });
+  if (mode === "split") {   // pick the second page of the split view
+    if (q) r.push({ label: `Open «${q}» to the side`, hint: "Enter", f: () => nav.open(q, "split") });
+    for (const a of E.tabs.filter(x => x.id !== E.active && x.space === E.space && (!q || `${x.title} ${x.url}`.toLowerCase().includes(ql))).slice(0, 8)) r.push({ label: `Split with ${a.title || a.url}`, hint: "tab", tabItem: a, f: () => nav.split(a.id) });
     return r;
   }
-  const ehNovoEspaco = /^espa[cç]o\s/i.test(q);
-  if (ehNovoEspaco) r.push({ rot: `Criar espaço «${q.replace(/^espa[cç]o\s+/i, "")}»`, dica: "Enter", f: () => nav.criarEspaco(q.replace(/^espa[cç]o\s+/i, "")) });
-  else if (q) r.push({ rot: `${modo === "atual" ? "Ir para" : "Abrir"} «${q}»`, dica: "Enter", f: () => nav.abrir(q, modo) });
-  if (q.length >= 3 && !ehNovoEspaco) r.push({ rot: `Pedir ao agente: «${q}»`, dica: "muda o navegador · ⌘/Ctrl+Enter", agente: true, f: () => pedeAgente(q) });   // o "+" tambem serve para pedir uma mudanca
-  const abas = E.abas.filter(a => a.id !== E.ativa && (!q || `${a.titulo} ${a.url}`.toLowerCase().includes(ql)));
-  for (const a of abas.slice(0, 6)) r.push({ rot: a.titulo || a.url, dica: (E.espacos.find(x => x.id === a.espaco)?.nome === espNome ? "" : (E.espacos.find(x => x.id === a.espaco) || {}).nome) || "aba", ab: a, f: () => nav.ativarAba(a.id) });
-  const abertas = new Set(E.abas.map(a => a.url));
-  for (const m of favs.filter(m => !abertas.has(m.url)).slice(0, 4)) r.push({ rot: m.titulo || m.url, dica: "marcador · " + (m.pasta || dominio(m.url)), fav: true, f: () => nav.abrir(m.url, modo) });
-  const nosFavs = new Set(favs.map(m => m.url));
-  for (const h of sugestoes.filter(h => !abertas.has(h.url) && !nosFavs.has(h.url)).slice(0, 5)) r.push({ rot: h.titulo || h.url, dica: dominio(h.url), hist: true, f: () => nav.abrir(h.url, modo) });
-  for (const p of paineisPlugin.filter(p => !q || `${p.titulo} ${p.pluginNome}`.toLowerCase().includes(ql))) r.push({ rot: `Painel: ${p.titulo}`, dica: `plugin · ${p.pluginNome}`, plug: true, f: () => nav.abrirPainelPlugin(p.plugin, p.id).then(x => { if (!x.ok) mostraAviso(p.pluginNome, x.erro); }) });
-  for (const c of cmdsPlugin.filter(c => !q || c.titulo.toLowerCase().includes(ql))) r.push({ rot: c.titulo, dica: `plugin · ${c.pluginNome}`, plug: true, f: () => nav.executarComando(c.plugin, c.id).then(x => { if (!x.ok) mostraAviso(c.pluginNome, x.erro); }) });
-  const acoes = [
-    { rot: "Configurações de segurança…", f: () => abreConfiguracoes() },
-    { rot: "Notas…", f: () => abrePaleta("notas") },
-    { rot: "Abas arquivadas…", f: () => abrePaleta("arquivo") },
-    { rot: "Boosts: estilos por site…", f: () => abrePaleta("boosts") },
-    { rot: "Novo terminal…", f: () => abrePaleta("terminais") },
-    { rot: "Pedir uma mudança ao agente…", f: () => abrePaleta("agente") },
-    { rot: "Importar de outro navegador…", f: () => abrePaleta("importar") },
-    { rot: "Instalar plugin…", f: () => abrePaleta("plugin-instalar") },
-    { rot: "Gerenciar plugins…", f: () => abrePaleta("plugins") },
-    { rot: "Nova aba", f: () => nav.novaAba() },
-    { rot: ativaAba?.marcado ? "Remover esta página dos marcadores" : "Marcar esta página", f: () => nav.marcarPagina() },
-    { rot: "Limpar o histórico", f: () => nav.limparHistorico() },
-    ...(permSite.n ? [{ rot: `Revogar as permissões de ${permSite.host}`, f: () => nav.revogarPermissoes() }] : []),
-    { rot: "Dividir a tela…", f: () => abrePaleta("dividir") },
-    ...(E.divisao ? [{ rot: "Sair da divisão de tela", f: () => nav.sairDivisao() }] : []),
-    { rot: ativaAba?.fixa ? "Desafixar esta aba" : "Fixar esta aba", f: () => ativaAba && nav.fixar(ativaAba.id) },
-    { rot: "Fechar esta aba", f: () => ativaAba && nav.fecharAba(ativaAba.id) },
-    { rot: "Recarregar", f: () => nav.acao("recarregar") },
-    { rot: "Inspecionar a interface do navegador", f: () => nav.acao("inspecionar-interface") },
+  const isNewSpace = /^space\s/i.test(q);
+  if (isNewSpace) r.push({ label: `Create space «${q.replace(/^space\s+/i, "")}»`, hint: "Enter", f: () => nav.newSpace(q.replace(/^space\s+/i, "")) });
+  else if (q) r.push({ label: `${mode === "current" ? "Go to" : "Open"} «${q}»`, hint: "Enter", f: () => nav.open(q, mode) });
+  if (q.length >= 3 && !isNewSpace) r.push({ label: `Ask the agent: «${q}»`, hint: "changes the browser · ⌘/Ctrl+Enter", agent: true, f: () => askAgent(q) });   // the "+" also works for asking for a change
+  const tabs = E.tabs.filter(a => a.id !== E.active && (!q || `${a.title} ${a.url}`.toLowerCase().includes(ql)));
+  for (const a of tabs.slice(0, 6)) r.push({ label: a.title || a.url, hint: (E.spaces.find(x => x.id === a.space)?.name === spaceName ? "" : (E.spaces.find(x => x.id === a.space) || {}).name) || "tab", tabItem: a, f: () => nav.selectTab(a.id) });
+  const openOnes = new Set(E.tabs.map(a => a.url));
+  for (const m of favs.filter(m => !openOnes.has(m.url)).slice(0, 4)) r.push({ label: m.title || m.url, hint: "bookmark · " + (m.folder || domain(m.url)), fav: true, f: () => nav.open(m.url, mode) });
+  const favNodes = new Set(favs.map(m => m.url));
+  for (const h of suggestions.filter(h => !openOnes.has(h.url) && !favNodes.has(h.url)).slice(0, 5)) r.push({ label: h.title || h.url, hint: domain(h.url), hist: true, f: () => nav.open(h.url, mode) });
+  for (const p of pluginPanels.filter(p => !q || `${p.title} ${p.pluginName}`.toLowerCase().includes(ql))) r.push({ label: `Panel: ${p.title}`, hint: `plugin · ${p.pluginName}`, isPlugin: true, f: () => nav.openPluginPanel(p.plugin, p.id).then(x => { if (!x.ok) showNotice(p.pluginName, x.error); }) });
+  for (const c of pluginCmds.filter(c => !q || c.title.toLowerCase().includes(ql))) r.push({ label: c.title, hint: `plugin · ${c.pluginName}`, isPlugin: true, f: () => nav.runCommand(c.plugin, c.id).then(x => { if (!x.ok) showNotice(c.pluginName, x.error); }) });
+  const actions = [
+    { label: "Security settings…", f: () => openSettings() },
+    { label: "Notes…", f: () => openPalette("notes") },
+    { label: "Archived tabs…", f: () => openPalette("file") },
+    { label: "Boosts: per-site styles…", f: () => openPalette("boosts") },
+    { label: "New terminal…", f: () => openPalette("terminals") },
+    { label: "Ask the agent for a change…", f: () => openPalette("agent") },
+    { label: "Import from another browser…", f: () => openPalette("import") },
+    { label: "Install plugin…", f: () => openPalette("plugin-install") },
+    { label: "Manage plugins…", f: () => openPalette("plugins") },
+    { label: "New tab", f: () => nav.newTab() },
+    { label: currentTab?.isBookmarked ? "Remove this page from bookmarks" : "Bookmark this page", f: () => nav.bookmarkPage() },
+    { label: "Clear the history", f: () => nav.clearHistory() },
+    ...(sitePerm.n ? [{ label: `Revoke the permissions of ${sitePerm.host}`, f: () => nav.revokePermissions() }] : []),
+    { label: "Split the screen…", f: () => openPalette("split") },
+    ...(E.splitView ? [{ label: "Exit split view", f: () => nav.exitSplitView() }] : []),
+    { label: currentTab?.pinned ? "Unpin this tab" : "Pin this tab", f: () => currentTab && nav.pin(currentTab.id) },
+    { label: "Close this tab", f: () => currentTab && nav.closeTabAction(currentTab.id) },
+    { label: "Reload", f: () => nav.action("reload") },
+    { label: "Inspect the browser interface", f: () => nav.action("inspect-interface") },
   ];
-  for (const x of acoes) if (q && x.rot.toLowerCase().includes(ql)) r.push({ ...x, dica: "comando" });
-  if (!q) for (const x of acoes.slice(0, 3)) r.push({ ...x, dica: "comando" });
+  for (const x of actions) if (q && x.label.toLowerCase().includes(ql)) r.push({ ...x, hint: "command" });
+  if (!q) for (const x of actions.slice(0, 3)) r.push({ ...x, hint: "command" });
   return r;
 }
-function desenhaLista() {
-  itens = calculaItens();
-  sel = Math.min(sel, Math.max(0, itens.length - 1));
-  $("#paleta-lista").replaceChildren(...itens.map((it, i) => el("li", { className: i === sel ? "sel" : "", onmousemove: () => { if (sel !== i) { sel = i; desenhaLista(); } }, onclick: () => executa(i) },
-    it.ab ? favicon(it.ab) : icone(it.rot.startsWith("Criar espaço") ? "espaco" : it.nota ? "mais" : it.arq ? "relogio" : it.boost ? "faisca" : it.term ? "terminal" : it.agente ? "faisca" : it.plug ? "mais" : it.fav ? "estrela" : it.hist ? "relogio" : it.dica === "comando" ? "mais" : "busca"),
-    el("span", { className: "rotulo", textContent: it.rot }), el("span", { className: "dica", textContent: it.dica || "" }))));
+function renderList() {
+  items = computeItems();
+  selected = Math.min(selected, Math.max(0, items.length - 1));
+  $("#palette-list").replaceChildren(...items.map((it, i) => el("li", { className: i === selected ? "sel" : "", onmousemove: () => { if (selected !== i) { selected = i; renderList(); } }, onclick: () => run(i) },
+    it.tabItem ? favicon(it.tabItem) : icon(it.label.startsWith("Create space") ? "space" : it.note ? "plus" : it.filePath ? "clock" : it.boost ? "spark" : it.term ? "terminal" : it.agent ? "spark" : it.isPlugin ? "plus" : it.fav ? "star" : it.hist ? "clock" : it.hint === "command" ? "plus" : "search"),
+    el("span", { className: "label", textContent: it.label }), el("span", { className: "hint", textContent: it.hint || "" }))));
 }
-function executa(i) { const it = itens[i]; if (!it) return; fechaPaleta(); it.f(); }
-$("#paleta-q").addEventListener("input", () => { sel = 0; desenhaLista(); buscaSugestoes(); });
-$("#paleta-q").addEventListener("keydown", ev => {
-  if (ev.key === "Escape") { ev.preventDefault(); fechaPaleta(); }
-  else if (ev.key === "ArrowDown") { ev.preventDefault(); sel = (sel + 1) % Math.max(1, itens.length); desenhaLista(); }
-  else if (ev.key === "ArrowUp") { ev.preventDefault(); sel = (sel - 1 + itens.length) % Math.max(1, itens.length); desenhaLista(); }
-  else if (ev.key === "Enter") { ev.preventDefault(); const aq = (ev.metaKey || ev.ctrlKey) ? itens.findIndex(x => x.agente) : -1; executa(aq >= 0 ? aq : sel); }   // Cmd/Ctrl+Enter: pede ao agente direto
+function run(i) { const it = items[i]; if (!it) return; closePalette(); it.f(); }
+$("#palette-input").addEventListener("input", () => { selected = 0; renderList(); fetchSuggestions(); });
+$("#palette-input").addEventListener("keydown", ev => {
+  if (ev.key === "Escape") { ev.preventDefault(); closePalette(); }
+  else if (ev.key === "ArrowDown") { ev.preventDefault(); selected = (selected + 1) % Math.max(1, items.length); renderList(); }
+  else if (ev.key === "ArrowUp") { ev.preventDefault(); selected = (selected - 1 + items.length) % Math.max(1, items.length); renderList(); }
+  else if (ev.key === "Enter") { ev.preventDefault(); const archiveMod = (ev.metaKey || ev.ctrlKey) ? items.findIndex(x => x.agent) : -1; run(archiveMod >= 0 ? archiveMod : selected); }   // Cmd/Ctrl+Enter: asks the agent directly
 });
-$("#paleta").addEventListener("mousedown", ev => { if (ev.target === $("#paleta")) fechaPaleta(); });   // clicar fora fecha
+$("#palette").addEventListener("mousedown", ev => { if (ev.target === $("#palette")) closePalette(); });   // clicking outside closes
 
 // ---------------------------------------------------------------- ligacoes
-for (const [id, nome] of [["#voltar", "voltar"], ["#avancar", "avancar"], ["#recarregar", "recarregar"], ["#voltar2", "voltar"], ["#avancar2", "avancar"], ["#recarregar2", "recarregar"]]) {
-  $(id).replaceChildren(icone(nome)); $(id).onclick = () => nav.acao(nome);
+for (const [id, name] of [["#back", "back"], ["#forward", "forward"], ["#reload", "reload"], ["#back2", "back"], ["#forward2", "forward"], ["#reload2", "reload"]]) {
+  $(id).replaceChildren(icon(name)); $(id).onclick = () => nav.action(name);
 }
-for (const [id, ic, modo] of [["#terminal", "terminal", "terminais"], ["#terminal2", "terminal", "terminais"], ["#editar", "faisca", "agente"], ["#editar2", "faisca", "agente"], ["#config", "engrenagem", "config"], ["#config2", "engrenagem", "config"]]) { $(id).replaceChildren(icone(ic)); $(id).onclick = () => modo === "config" ? abreConfiguracoes() : abrePaleta(modo); }
-$("#pill").onclick = $("#pill2").onclick = () => abrePaleta("atual");
-$("#estrela").onclick = $("#estrela2").onclick = () => nav.marcarPagina();
-new ResizeObserver(medeArea).observe($("#conteudo"));
-nav.aoMudarAbas(desenha);
-nav.aoMudarConfig(aplicaConfig);
-nav.aoMudarDownloads(desenhaDownloads);
-nav.aoAbrirPaleta(m => abrePaleta(m));
-nav.aoAbrirConfiguracoes(() => abreConfiguracoes());
-nav.pronto().then(r => { if (r.plataforma === "darwin") document.body.classList.add("mac"); if (r.tituloProprio) document.body.classList.add("titulo-proprio"); aplicaConfig(r); });
+for (const [id, ic, mode] of [["#terminal", "terminal", "terminals"], ["#terminal2", "terminal", "terminals"], ["#edit", "spark", "agent"], ["#edit2", "spark", "agent"], ["#config", "gear", "config"], ["#config2", "gear", "config"]]) { $(id).replaceChildren(icon(ic)); $(id).onclick = () => mode === "config" ? openSettings() : openPalette(mode); }
+$("#pill").onclick = $("#pill2").onclick = () => openPalette("current");
+$("#star").onclick = $("#star2").onclick = () => nav.bookmarkPage();
+new ResizeObserver(measureArea).observe($("#content"));
+nav.onTabsChanged(render);
+nav.onConfigChanged(applyConfig);
+nav.onDownloadsChanged(renderDownloads);
+nav.onOpenPalette(m => openPalette(m));
+nav.onOpenSettings(() => openSettings());
+nav.ready().then(r => { if (r.platform === "darwin") document.body.classList.add("mac"); if (r.customTitle) document.body.classList.add("custom-title"); applyConfig(r); });

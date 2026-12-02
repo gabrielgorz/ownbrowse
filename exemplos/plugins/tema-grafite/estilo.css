@@ -1,8 +1,0 @@
-/* Tema Grafite: so troca variaveis. O estilo.css da PESSOA vem depois e sempre vence. */
-:root {
-  --fundo: #17181b;
-  --superficie-paleta: #1f2125;
-  --cor-destaque: #8ab4ff;
-  --raio: 8px;
-  --plugin-grafite: sim;   /* marcador: so existe com este plugin ativo */
-}

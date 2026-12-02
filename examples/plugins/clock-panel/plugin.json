@@ -1,0 +1,19 @@
+{
+  "api": 0,
+  "id": "clock-panel",
+  "name": "Clock Panel",
+  "version": "1.0.0",
+  "description": "An example panel: a page from the plugin itself that shows the time, in an isolated tab.",
+  "author": "Example",
+  "license": "MIT",
+  "permissions": [
+    "panels"
+  ],
+  "panels": [
+    {
+      "id": "clock",
+      "title": "Clock",
+      "file": "clock.html"
+    }
+  ]
+}

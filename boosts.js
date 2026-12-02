@@ -1,73 +1,73 @@
-// Boosts: CSS por site, regras PURAS (validar propostas, casar o site, achar o aprovado), testadas com `npm test`.
-// boosts.json fica na pasta que o agente de IA escreve: e PROPOSTA, dado nao confiavel. So vira estilo numa pagina depois de a pessoa aprovar
-// o CSS exato para os sites exatos (aprovacao selada fora dessa pasta, em boostshost.js). So CSS: nenhum JavaScript roda na pagina.
+// Boosts: CSS per site, PURE rules (validate proposals, match the site, find the approved one), tested with `npm test`.
+// boosts.json lives in the folder the AI agent writes to: it is a PROPOSAL, untrusted data. It only becomes style on a page after the person approves
+// the exact CSS for the exact sites (approval sealed outside that folder, in boostshost.js). CSS only: no JavaScript runs on the page.
 const crypto = require("node:crypto");
-const { canonico } = require("./selos.js");
+const { canonical } = require("./seals.js");
 
 const MAX_BOOSTS = 30, MAX_SITES = 10, MAX_CSS = 20000;
-const CONTROLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;            // \n \r \t sao permitidos no CSS
-const HOST_NOME = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;      // exemplo.com ou *.exemplo.com (sem esquema, porta nem caminho)
-const HOST_LOCAL = /^(localhost|(\d{1,3}\.){3}\d{1,3})$/;                                // para quem desenvolve: localhost ou um IPv4 exato (sem coringa)
-const HOST = { test: h => HOST_NOME.test(h) || HOST_LOCAL.test(h) };
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;            // \n \r \t are allowed in CSS
+const HOSTNAME_RE = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;      // example.com or *.example.com (no scheme, port or path)
+const LOCAL_HOST = /^(localhost|(\d{1,3}\.){3}\d{1,3})$/;                                // for developers: localhost or an exact IPv4 (no wildcard)
+const HOST = { test: h => HOSTNAME_RE.test(h) || LOCAL_HOST.test(h) };
 
-// O CSS pode ler/enviar dados da pagina sem JavaScript (url(...) em seletor de atributo) e carregar mais CSS (@import): fica so o que e visual e local.
-const PROIBIDO_NO_CSS = [
-  [/@import/i, "@import (carrega CSS de fora)"],
-  [/url\s*\(\s*(?!["']?data:image\/)/i, "url() que não seja uma imagem data: (pode enviar dados da página para fora)"],
+// CSS can read/send page data without JavaScript (url(...) in an attribute selector) and load more CSS (@import): only what is visual and local stays.
+const FORBIDDEN_IN_CSS = [
+  [/@import/i, "@import (loads CSS from outside)"],
+  [/url\s*\(\s*(?!["']?data:image\/)/i, "url() that is not a data: image (it can send page data outside)"],
   [/image-set\s*\(|-webkit-image-set/i, "image-set()"],
   [/@font-face/i, "@font-face"],
-  [/expression\s*\(|behavior\s*:|-moz-binding|javascript:/i, "script em CSS"],
-  [/<\/?style|<\/?script|<!--/i, "marcação HTML dentro do CSS"],
+  [/expression\s*\(|behavior\s*:|-moz-binding|javascript:/i, "script in CSS"],
+  [/<\/?style|<\/?script|<!--/i, "HTML markup inside the CSS"],
 ];
-const semComentarios = css => css.replace(/\/\*[\s\S]*?\*\//g, " ");          // o filtro olha o CSS sem comentarios (e o CSS inteiro tambem: um comentario nao esconde nada)
-// CSS pode escrever "u\72l(" (escape): qualquer barra invertida fora de um valor de content e recusada de vez.
-const TEM_ESCAPE = /\\/;
+const withoutComments = css => css.replace(/\/\*[\s\S]*?\*\//g, " ");          // the filter looks at the CSS without comments (and at the whole CSS too: a comment hides nothing)
+// CSS can write "u\72l(" (escape): any backslash outside a content value is refused outright.
+const HAS_ESCAPE = /\\/;
 
-function validaProposta(p) {
-  if (!p || typeof p !== "object" || Array.isArray(p)) return { erro: "cada boost precisa ser um objeto" };
-  const nome = typeof p.nome === "string" ? p.nome.trim() : "";
-  if (!nome || nome.length > 40 || CONTROLE.test(nome) || /[\r\n]/.test(nome)) return { erro: '"nome" precisa ter de 1 a 40 caracteres, em uma linha' };
+function validateProposal(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return { error: "each boost must be an object" };
+  const name = typeof p.name === "string" ? p.name.trim() : "";
+  if (!name || name.length > 40 || CONTROL_CHARS.test(name) || /[\r\n]/.test(name)) return { error: '"name" must have 1 to 40 characters, on one line' };
   const sites = p.sites;
-  if (!Array.isArray(sites) || !sites.length || sites.length > MAX_SITES) return { erro: `"sites" de «${nome}» precisa ser uma lista de 1 a ${MAX_SITES} sites` };
-  const limpos = [];
+  if (!Array.isArray(sites) || !sites.length || sites.length > MAX_SITES) return { error: `"sites" of «${name}» must be a list of 1 to ${MAX_SITES} sites` };
+  const cleaned = [];
   for (const s of sites) {
     const h = typeof s === "string" ? s.trim().toLowerCase() : "";
-    if (!HOST.test(h)) return { erro: `site inválido em «${nome}»: use exemplo.com ou *.exemplo.com (sem https://, porta nem caminho)` };
-    if (!limpos.includes(h)) limpos.push(h);
+    if (!HOST.test(h)) return { error: `invalid site in «${name}»: use example.com or *.example.com (no https://, port or path)` };
+    if (!cleaned.includes(h)) cleaned.push(h);
   }
   const css = p.css;
-  if (typeof css !== "string" || !css.trim() || css.length > MAX_CSS || CONTROLE.test(css)) return { erro: `"css" de «${nome}» precisa ser um texto de até ${MAX_CSS} caracteres` };
-  if (TEM_ESCAPE.test(css)) return { erro: `"css" de «${nome}» tem uma barra invertida (\\): não é aceita, porque esconde palavras proibidas` };
-  const visivel = semComentarios(css);
-  for (const [re, nomeRegra] of PROIBIDO_NO_CSS) if (re.test(visivel) || re.test(css)) return { erro: `"css" de «${nome}» usa ${nomeRegra}: só CSS visual e local é aceito` };
-  return { boost: { nome, sites: limpos, css } };
+  if (typeof css !== "string" || !css.trim() || css.length > MAX_CSS || CONTROL_CHARS.test(css)) return { error: `"css" of «${name}» must be a text of up to ${MAX_CSS} characters` };
+  if (HAS_ESCAPE.test(css)) return { error: `"css" of «${name}» has a backslash (\\): it is not accepted, because it hides forbidden words` };
+  const visible = withoutComments(css);
+  for (const [re, ruleName] of FORBIDDEN_IN_CSS) if (re.test(visible) || re.test(css)) return { error: `"css" of «${name}» uses ${ruleName}: only visual, local CSS is accepted` };
+  return { boost: { name, sites: cleaned, css } };
 }
-function limpaPropostas(json) {
-  const lista = Array.isArray(json) ? json : (json && Array.isArray(json.boosts) ? json.boosts : null);
-  if (!lista) return { validos: [], recusados: json === undefined || json === null ? [] : [{ motivo: "boosts.json precisa ser uma lista de boosts" }] };
-  const validos = [], recusados = [], nomes = new Set();
-  for (const p of lista.slice(0, MAX_BOOSTS * 2)) {
-    const r = validaProposta(p);
-    if (r.erro) { recusados.push({ nome: typeof p?.nome === "string" ? p.nome.slice(0, 40) : undefined, motivo: r.erro }); continue; }
-    if (nomes.has(r.boost.nome.toLowerCase())) { recusados.push({ nome: r.boost.nome, motivo: "nome repetido" }); continue; }
-    if (validos.length >= MAX_BOOSTS) { recusados.push({ nome: r.boost.nome, motivo: `mais de ${MAX_BOOSTS} boosts` }); continue; }
-    nomes.add(r.boost.nome.toLowerCase()); validos.push(r.boost);
+function cleanProposals(json) {
+  const list = Array.isArray(json) ? json : (json && Array.isArray(json.boosts) ? json.boosts : null);
+  if (!list) return { valid: [], refused: json === undefined || json === null ? [] : [{ reason: "boosts.json must be a list of boosts" }] };
+  const valid = [], refused = [], names = new Set();
+  for (const p of list.slice(0, MAX_BOOSTS * 2)) {
+    const r = validateProposal(p);
+    if (r.error) { refused.push({ name: typeof p?.name === "string" ? p.name.slice(0, 40) : undefined, reason: r.error }); continue; }
+    if (names.has(r.boost.name.toLowerCase())) { refused.push({ name: r.boost.name, reason: "repeated name" }); continue; }
+    if (valid.length >= MAX_BOOSTS) { refused.push({ name: r.boost.name, reason: `more than ${MAX_BOOSTS} boosts` }); continue; }
+    names.add(r.boost.name.toLowerCase()); valid.push(r.boost);
   }
-  return { validos, recusados };
+  return { valid, refused };
 }
 
-const idDe = ({ sites, css }) => crypto.createHash("sha256").update(canonico({ sites, css })).digest("hex").slice(0, 16);
-// "exemplo.com" casa so ele; "*.exemplo.com" casa os subdominios (nao o proprio exemplo.com: liste os dois se quiser).
-function casaSite(padrao, host) {
+const idOf = ({ sites, css }) => crypto.createHash("sha256").update(canonical({ sites, css })).digest("hex").slice(0, 16);
+// "example.com" matches only itself; "*.example.com" matches subdomains (not example.com itself: list both if you want).
+function matchSite(defaultValue, host) {
   host = String(host || "").toLowerCase().replace(/\.$/, "");
-  return padrao.startsWith("*.") ? host.endsWith(padrao.slice(1)) && host.length > padrao.length - 1 : host === padrao;
+  return defaultValue.startsWith("*.") ? host.endsWith(defaultValue.slice(1)) && host.length > defaultValue.length - 1 : host === defaultValue;
 }
-const hostDe = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.hostname : null; } catch { return null; } };
-const cssParaUrl = (aprovados, url) => { const h = hostDe(url); return h ? aprovados.filter(b => b.sites.some(s => casaSite(s, h))).map(b => b.css).join("\n") : ""; };
-// Compara uma proposta com o aprovado: "aprovado" | "mudou" (mesmo nome, outro CSS ou outros sites) | "nova".
-function estadoDaProposta(aprovados, proposta) {
-  const igual = aprovados.find(a => a.nome === proposta.nome && a.id === idDe(proposta));
-  if (igual) return { estado: "aprovado", boost: igual };
-  return aprovados.some(a => a.nome.toLowerCase() === proposta.nome.toLowerCase()) ? { estado: "mudou" } : { estado: "nova" };
+const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.hostname : null; } catch { return null; } };
+const cssForUrl = (approvedList, url) => { const h = hostOf(url); return h ? approvedList.filter(b => b.sites.some(s => matchSite(s, h))).map(b => b.css).join("\n") : ""; };
+// Compares a proposal with the approved one: "approved" | "changed" (same name, other CSS or other sites) | "new".
+function proposalState(approvedList, proposal) {
+  const same = approvedList.find(a => a.name === proposal.name && a.id === idOf(proposal));
+  if (same) return { state: "approved", boost: same };
+  return approvedList.some(a => a.name.toLowerCase() === proposal.name.toLowerCase()) ? { state: "changed" } : { state: "new" };
 }
-module.exports = { MAX_BOOSTS, MAX_SITES, MAX_CSS, validaProposta, limpaPropostas, idDe, casaSite, hostDe, cssParaUrl, estadoDaProposta };
+module.exports = { MAX_BOOSTS, MAX_SITES, MAX_CSS, validateProposal, cleanProposals, idOf, matchSite, hostOf, cssForUrl, proposalState };

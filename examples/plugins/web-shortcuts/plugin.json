@@ -1,0 +1,25 @@
+{
+  "api": 0,
+  "id": "web-shortcuts",
+  "name": "Web Shortcuts",
+  "version": "1.0.0",
+  "description": "Two example commands: open Hacker News and show the title and address of the current tab.",
+  "author": "Example",
+  "license": "MIT",
+  "permissions": [
+    "commands",
+    "tabs.read",
+    "tabs.control"
+  ],
+  "code": "commands.js",
+  "commands": [
+    {
+      "id": "open-hn",
+      "title": "Open Hacker News"
+    },
+    {
+      "id": "tab-title",
+      "title": "Show this tab's title and address"
+    }
+  ]
+}

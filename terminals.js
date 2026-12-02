@@ -1,0 +1,68 @@
+// Terminal profiles: PURE rules (validate proposals, compare with the approved one, build the command without a shell), tested with `npm test`.
+// A "proposal" comes from terminals.json, which the AI agent can write: it is UNTRUSTED data. It only becomes a terminal after the person approves
+// the exact command, and the approval is sealed outside the folder the agent writes to (terminalhost.js).
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { canonical } = require("./seals.js");
+
+const MAX_PROFILES = 20, MAX_OPEN = 8, MAX_ARGS = 40;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+// The command is a PROGRAM (name or path), never a shell line: no quotes, semicolons, pipes, redirections, expansions.
+const FORBIDDEN_IN_COMMAND = /["'`;&|$<>()*?!{}\[\]#\\]/;
+
+function validateProposal(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return { error: "each terminal must be an object" };
+  const name = typeof p.name === "string" ? p.name.trim() : "";
+  if (!name || name.length > 40 || CONTROL_CHARS.test(name)) return { error: '"name" must have 1 to 40 characters, no control characters' };
+  const command = typeof p.command === "string" ? p.command.trim() : "";
+  if (!command || command.length > 300 || CONTROL_CHARS.test(command)) return { error: `"command" of «${name}» must be a text of up to 300 characters` };
+  if (FORBIDDEN_IN_COMMAND.test(command.replace(/^[A-Za-z]:\\/, "C:/").replace(/\\/g, "/"))) return { error: `"command" of «${name}» is a program, not a shell line: no quotes, ; & | $ < > ( ) * ? ! { } [ ] #` };
+  const args = p.args === undefined ? [] : p.args;
+  if (!Array.isArray(args) || args.length > MAX_ARGS || args.some(a => typeof a !== "string" || a.length > 500 || CONTROL_CHARS.test(a))) return { error: `"args" of «${name}» must be a list of up to ${MAX_ARGS} texts (each up to 500 characters, no control characters)` };
+  const cwd = p.cwd === undefined ? "~" : p.cwd;
+  if (typeof cwd !== "string" || !cwd || cwd.length > 300 || CONTROL_CHARS.test(cwd) || !(cwd === "~" || cwd.startsWith("~/") || cwd.startsWith("~\\") || path.isAbsolute(cwd) || /^[A-Za-z]:[\\/]/.test(cwd))) return { error: `"cwd" of «${name}» must be ~, ~/folder or a full path` };
+  return { profile: { name, command, args: [...args], cwd } };
+}
+// Reads terminals.json (a list, or { terminals: [...] }): returns the valid ones and the reason for each refused one. Nothing here runs anything.
+function cleanProposals(json) {
+  const list = Array.isArray(json) ? json : (json && Array.isArray(json.terminals) ? json.terminals : null);
+  if (!list) return { valid: [], refused: json === undefined || json === null ? [] : [{ reason: "terminals.json must be a list of terminals" }] };
+  const valid = [], refused = [], names = new Set();
+  for (const p of list.slice(0, MAX_PROFILES * 2)) {
+    const r = validateProposal(p);
+    if (r.error) { refused.push({ name: typeof p?.name === "string" ? p.name.slice(0, 40) : undefined, reason: r.error }); continue; }
+    if (names.has(r.profile.name.toLowerCase())) { refused.push({ name: r.profile.name, reason: "repeated name" }); continue; }
+    if (valid.length >= MAX_PROFILES) { refused.push({ name: r.profile.name, reason: `more than ${MAX_PROFILES} terminals` }); continue; }
+    names.add(r.profile.name.toLowerCase()); valid.push(r.profile);
+  }
+  return { valid, refused };
+}
+
+// The identity of what was approved: what will be EXECUTED (resolved command, arguments, folder). Changing any one is another profile.
+const idOf = ({ command, args, cwd }) => crypto.createHash("sha256").update(canonical({ command, args, cwd })).digest("hex").slice(0, 16);
+// Compares a proposal with what the person already approved: "approved" | "changed" (same name, other command: must approve again) | "new".
+function proposalState(approvedList, proposal) {
+  const same = approvedList.find(a => a.proposed && a.proposed.command === proposal.command && canonical(a.proposed.args) === canonical(proposal.args) && a.proposed.cwd === proposal.cwd && a.name === proposal.name);
+  if (same) return { state: "approved", profile: same };
+  return approvedList.some(a => a.name.toLowerCase() === proposal.name.toLowerCase()) ? { state: "changed" } : { state: "new" };
+}
+function expandCwd(cwd, home) {
+  if (cwd === "~") return home;
+  if (cwd.startsWith("~/") || cwd.startsWith("~\\")) return path.join(home, cwd.slice(2));
+  return cwd;
+}
+// How the program is started. WITHOUT interpreting the command in a shell: the program and the arguments become argv ("$0" "$@"), never shell text.
+// On macOS/Linux uses the interactive LOGIN shell only to inherit the person's PATH (nvm, global npm): an app opened from Finder does not have it.
+function howToStart({ platform, shell, program, args, isShell }) {
+  if (platform === "win32") return { file: program, args };
+  if (isShell) return { file: program, args: ["-l", ...args] };
+  return { file: shell, args: ["-l", "-i", "-c", 'exec "$0" "$@"', program, ...args] };
+}
+function systemShell({ platform, env, exists }) {
+  if (platform === "win32") return env.ComSpec || "cmd.exe";
+  if (env.SHELL && path.isAbsolute(env.SHELL) && exists(env.SHELL)) return env.SHELL;
+  return platform === "darwin" ? "/bin/zsh" : "/bin/bash";
+}
+// The app's own suggestions (they do not depend on terminals.json): they still need approval.
+const builtins = ({ shell, hasClaude }) => [{ name: "System shell", command: shell, args: [], cwd: "~", isShell: true }, ...(hasClaude ? [{ name: "Claude Code", command: "claude", args: [], cwd: "~" }] : [])];
+module.exports = { MAX_PROFILES, MAX_OPEN, validateProposal, cleanProposals, idOf, proposalState, expandCwd, howToStart, systemShell, builtins };

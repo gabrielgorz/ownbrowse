@@ -1,134 +1,134 @@
-// Plugins: regras PURAS (manifesto, permissoes, caminhos, origem, hash, diff, lock), testadas com `npm test`.
-// Tudo que vem de um plugin e dado NAO confiavel: validado aqui antes de qualquer arquivo ser copiado ou codigo ser executado.
+// Plugins: PURE rules (manifest, permissions, paths, origin, hash, diff, lock), tested with `npm test`.
+// Everything that comes from a plugin is UNTRUSTED data: validated here before any file is copied or code is run.
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-const API_PLUGIN = 0;   // contrato dos plugins (manifesto e plugin.*); suba quando mudar de forma incompativel
-const LIMITE_ARQUIVOS = 200, LIMITE_BYTES = 5 * 1024 * 1024;
-const NIVEIS = ["baixo", "medio", "alto", "critico"];
+const API_PLUGIN = 0;   // plugin contract (manifest and plugin.*); bump it when it changes in an incompatible way
+const FILE_LIMIT = 200, BYTE_LIMIT = 5 * 1024 * 1024;
+const LEVELS = ["low", "medium", "high", "critical"];
 
-// Fonte unica das permissoes (o validador, a tela de revisao, o guia e o JSON Schema leem daqui).
-const PERMISSOES = {
-  comandos: { nivel: "baixo", texto: "adicionar comandos à barra de comandos e rodar código isolado (sem rede, sem arquivos) quando você os usar" },
-  "abas.ler": { nivel: "medio", texto: "ler o título e o endereço da aba que você está usando" },
-  "abas.controlar": { nivel: "medio", texto: "abrir páginas em abas novas e levar a aba atual a outro endereço" },
-  paineis: { nivel: "medio", texto: "abrir páginas do próprio plugin em abas isoladas (sem rede e sem acesso ao navegador); o texto delas pode imitar partes de um site" },
-  "interface.estilo": { nivel: "alto", texto: "mudar a aparência de TODA a interface do navegador, inclusive esconder ou disfarçar avisos e botões (como o pedido de permissão de um site)" },
+// Single source of the permissions (the validator, the review screen, the guide and the JSON Schema read from here).
+const PERMISSIONS = {
+  commands: { level: "low", text: "add commands to the command bar and run isolated code (no network, no files) when you use them" },
+  "tabs.read": { level: "medium", text: "read the title and address of the tab you are using" },
+  "tabs.control": { level: "medium", text: "open pages in new tabs and take the current tab to another address" },
+  panels: { level: "medium", text: "open pages from the plugin itself in isolated tabs (no network and no access to the browser); their text can imitate parts of a site" },
+  "interface.style": { level: "high", text: "change the look of ALL the browser's interface, including hiding or disguising notices and buttons (like a site's permission request)" },
 };
 
-const ID = /^[a-z0-9][a-z0-9-]{1,39}$/, ID_CMD = /^[a-z0-9][a-z0-9-]{0,39}$/, VERSAO = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
-const semControle = s => !/[\u0000-\u001f\u007f]/.test(s);
-const texto = (v, max) => typeof v === "string" && v.trim().length > 0 && v.length <= max && semControle(v) ? v.trim() : null;
+const ID = /^[a-z0-9][a-z0-9-]{1,39}$/, ID_CMD = /^[a-z0-9][a-z0-9-]{0,39}$/, VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+const noControlChars = s => !/[\u0000-\u001f\u007f]/.test(s);
+const text = (v, max) => typeof v === "string" && v.trim().length > 0 && v.length <= max && noControlChars(v) ? v.trim() : null;
 
-// Caminho relativo e portatil dentro da pasta do plugin: sem "..", sem barra inicial, sem barra invertida, so caracteres simples.
-function caminhoRelativoSeguro(rel, ext) {
+// Relative, portable path inside the plugin folder: no "..", no leading slash, no backslash, only simple characters.
+function safeRelativePath(rel, ext) {
   if (typeof rel !== "string" || !rel || rel.length > 100 || rel.startsWith("/") || rel.includes("\\") || !rel.endsWith(ext)) return null;
-  const partes = rel.split("/");
-  if (partes.some(p => !/^[A-Za-z0-9._-]+$/.test(p) || p === "." || p === ".." || p.startsWith(".git"))) return null;
-  return partes.join("/");
+  const parts = rel.split("/");
+  if (parts.some(p => !/^[A-Za-z0-9._-]+$/.test(p) || p === "." || p === ".." || p.startsWith(".git"))) return null;
+  return parts.join("/");
 }
-// Defesa em profundidade: mesmo um caminho "seguro" so vale se, resolvido, ficar DENTRO da base.
-function resolveDentro(base, rel) {
+// Defense in depth: even a "safe" path only counts if, once resolved, it stays INSIDE the base.
+function resolveInside(base, rel) {
   const b = path.resolve(base), p = path.resolve(b, rel);
   return p === b || p.startsWith(b + path.sep) ? p : null;
 }
 
-// Valida e LIMPA o manifesto: devolve { manifesto, avisos } ou { erro }. Campos desconhecidos sao descartados.
-function validaManifesto(m) {
-  if (!m || typeof m !== "object" || Array.isArray(m)) return { erro: "plugin.json precisa ser um objeto" };
-  if (m.api !== API_PLUGIN) return { erro: `"api" precisa ser ${API_PLUGIN} (este navegador só entende essa)` };
-  if (typeof m.id !== "string" || !ID.test(m.id)) return { erro: '"id" precisa ter 2 a 40 letras minúsculas, números ou hífen' };
-  const nome = texto(m.nome, 60); if (!nome) return { erro: '"nome" é obrigatório (até 60 caracteres)' };
-  if (typeof m.versao !== "string" || !VERSAO.test(m.versao) || m.versao.length > 40) return { erro: '"versao" precisa ser como 1.0.0' };
-  const out = { api: API_PLUGIN, id: m.id, nome, versao: m.versao };
-  for (const [k, max] of [["descricao", 300], ["autor", 80], ["licenca", 40]]) {
+// Validates and CLEANS the manifest: returns { manifest, warnings } or { error }. Unknown fields are discarded.
+function validateManifest(m) {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return { error: "plugin.json must be an object" };
+  if (m.api !== API_PLUGIN) return { error: `"api" must be ${API_PLUGIN} (this browser only understands that one)` };
+  if (typeof m.id !== "string" || !ID.test(m.id)) return { error: '"id" must have 2 to 40 lowercase letters, digits or hyphens' };
+  const name = text(m.name, 60); if (!name) return { error: '"name" is required (up to 60 characters)' };
+  if (typeof m.version !== "string" || !VERSION.test(m.version) || m.version.length > 40) return { error: '"version" must look like 1.0.0' };
+  const out = { api: API_PLUGIN, id: m.id, name, version: m.version };
+  for (const [k, max] of [["descricao", 300], ["author", 80], ["license", 40]]) {
     if (m[k] === undefined) continue;
-    const v = texto(m[k], max); if (!v) return { erro: `"${k}" precisa ser um texto de até ${max} caracteres` };
+    const v = text(m[k], max); if (!v) return { error: `"${k}" must be a text of up to ${max} characters` };
     out[k] = v;
   }
-  if (!Array.isArray(m.permissoes) || m.permissoes.length > 10) return { erro: '"permissoes" precisa ser uma lista (pode ser vazia)' };
-  for (const p of m.permissoes) if (typeof p !== "string" || !(p in PERMISSOES)) return { erro: `permissão desconhecida: ${JSON.stringify(p)} (use: ${Object.keys(PERMISSOES).join(", ")})` };
-  out.permissoes = [...new Set(m.permissoes)];
-  if (m.estilo !== undefined) { const e = caminhoRelativoSeguro(m.estilo, ".css"); if (!e) return { erro: '"estilo" precisa ser um caminho simples terminado em .css, dentro do plugin' }; out.estilo = e; }
-  if (m.codigo !== undefined) { const c = caminhoRelativoSeguro(m.codigo, ".js"); if (!c) return { erro: '"codigo" precisa ser um caminho simples terminado em .js, dentro do plugin' }; out.codigo = c; }
-  if (m.paineis !== undefined) {
-    if (!Array.isArray(m.paineis) || m.paineis.length > 5) return { erro: '"paineis" precisa ser uma lista de até 5' };
-    const ids = new Set(); out.paineis = [];
-    for (const p of m.paineis) {
-      const t = p && texto(p.titulo, 60), arq = p && caminhoRelativoSeguro(p.arquivo, ".html");
-      if (!p || typeof p.id !== "string" || !ID_CMD.test(p.id) || !t || ids.has(p.id) || !arq) return { erro: 'cada painel precisa de "id" único, "titulo" e "arquivo" (um .html simples, dentro do plugin)' };
-      ids.add(p.id); out.paineis.push({ id: p.id, titulo: t, arquivo: arq });
+  if (!Array.isArray(m.permissions) || m.permissions.length > 10) return { error: '"permissions" must be a list (it may be empty)' };
+  for (const p of m.permissions) if (typeof p !== "string" || !(p in PERMISSIONS)) return { error: `unknown permission: ${JSON.stringify(p)} (use: ${Object.keys(PERMISSIONS).join(", ")})` };
+  out.permissions = [...new Set(m.permissions)];
+  if (m.style !== undefined) { const e = safeRelativePath(m.style, ".css"); if (!e) return { error: '"style" must be a simple path ending in .css, inside the plugin' }; out.style = e; }
+  if (m.code !== undefined) { const c = safeRelativePath(m.code, ".js"); if (!c) return { error: '"code" must be a simple path ending in .js, inside the plugin' }; out.code = c; }
+  if (m.panels !== undefined) {
+    if (!Array.isArray(m.panels) || m.panels.length > 5) return { error: '"panels" must be a list of up to 5' };
+    const ids = new Set(); out.panels = [];
+    for (const p of m.panels) {
+      const t = p && text(p.title, 60), filePath = p && safeRelativePath(p.file, ".html");
+      if (!p || typeof p.id !== "string" || !ID_CMD.test(p.id) || !t || ids.has(p.id) || !filePath) return { error: 'each panel needs a unique "id", "title" and "file" (a simple .html, inside the plugin)' };
+      ids.add(p.id); out.panels.push({ id: p.id, title: t, file: filePath });
     }
   }
-  if (m.comandos !== undefined) {
-    if (!Array.isArray(m.comandos) || m.comandos.length > 20) return { erro: '"comandos" precisa ser uma lista de até 20' };
-    const ids = new Set(); out.comandos = [];
-    for (const c of m.comandos) {
-      const t = c && texto(c.titulo, 60);
-      if (!c || typeof c.id !== "string" || !ID_CMD.test(c.id) || !t || ids.has(c.id)) return { erro: 'cada comando precisa de "id" único (letras minúsculas, números, hífen) e "titulo"' };
-      ids.add(c.id); out.comandos.push({ id: c.id, titulo: t });
+  if (m.commands !== undefined) {
+    if (!Array.isArray(m.commands) || m.commands.length > 20) return { error: '"commands" must be a list of up to 20' };
+    const ids = new Set(); out.commands = [];
+    for (const c of m.commands) {
+      const t = c && text(c.title, 60);
+      if (!c || typeof c.id !== "string" || !ID_CMD.test(c.id) || !t || ids.has(c.id)) return { error: 'each command needs a unique "id" (lowercase letters, digits, hyphens) and "title"' };
+      ids.add(c.id); out.commands.push({ id: c.id, title: t });
     }
   }
-  // coerencia: o que o plugin usa precisa estar declarado (senao a API recusaria depois, de um jeito confuso)
-  if (out.estilo && !out.permissoes.includes("interface.estilo")) return { erro: 'usar "estilo" exige a permissão "interface.estilo"' };
-  if ((out.codigo || out.comandos?.length) && !out.permissoes.includes("comandos")) return { erro: 'usar "codigo" ou "comandos" exige a permissão "comandos"' };
-  if (out.paineis?.length && !out.permissoes.includes("paineis")) return { erro: 'usar "paineis" exige a permissão "paineis"' };
-  if (out.comandos?.length && !out.codigo) return { erro: '"comandos" exige "codigo" (o arquivo .js que os executa)' };
-  if (out.codigo && !out.comandos?.length) return { erro: '"codigo" sem "comandos": o código só roda quando um comando é usado' };
-  const avisos = [];
-  if (!out.licenca) avisos.push('não declara "licenca"');
-  if (!out.autor) avisos.push('não declara "autor"');
-  for (const p of out.permissoes) {
-    const usa = p === "interface.estilo" ? !!out.estilo : p === "comandos" ? !!out.codigo : p === "paineis" ? !!out.paineis?.length : true;   // abas.* so se sabe pelo codigo (nao lemos o JS aqui)
-    if (!usa) avisos.push(`pede "${p}" mas não declara o que a usa`);
+  // coherence: what the plugin uses must be declared (otherwise the API would refuse later, in a confusing way)
+  if (out.style && !out.permissions.includes("interface.style")) return { error: 'using "style" requires the "interface.style" permission' };
+  if ((out.code || out.commands?.length) && !out.permissions.includes("commands")) return { error: 'using "code" or "commands" requires the "commands" permission' };
+  if (out.panels?.length && !out.permissions.includes("panels")) return { error: 'using "panels" requires the "panels" permission' };
+  if (out.commands?.length && !out.code) return { error: '"commands" requires "code" (the .js file that runs them)' };
+  if (out.code && !out.commands?.length) return { error: '"code" without "commands": the code only runs when a command is used' };
+  const warnings = [];
+  if (!out.license) warnings.push('does not declare "license"');
+  if (!out.author) warnings.push('does not declare "author"');
+  for (const p of out.permissions) {
+    const uses = p === "interface.style" ? !!out.style : p === "commands" ? !!out.code : p === "panels" ? !!out.panels?.length : true;   // tabs.* can only be known from the code (we do not read the JS here)
+    if (!uses) warnings.push(`asks for "${p}" but does not declare what uses it`);
   }
-  return { manifesto: out, avisos };
+  return { manifest: out, warnings };
 }
 
-// De onde instalar: so uma pasta local ou um endereco https de git. Nada de ssh, git://, ext:: nem argumento disfarcado de URL.
-function origemValida(entrada, { permitirFile = false } = {}) {
-  const t = typeof entrada === "string" ? entrada.trim() : "";
+// Where to install from: only a local folder or a git https address. No ssh, git://, ext:: nor an argument disguised as a URL.
+function validOrigin(input, { allowFile = false } = {}) {
+  const t = typeof input === "string" ? input.trim() : "";
   if (!t || t.length > 500 || /[\s\u0000-\u001f]/.test(t) || t.startsWith("-")) return null;
-  if (path.isAbsolute(t)) return { tipo: "pasta", caminho: path.resolve(t) };
+  if (path.isAbsolute(t)) return { kind: "folder", pathStr: path.resolve(t) };
   let u; try { u = new URL(t); } catch { return null; }
-  if (u.protocol === "https:" && u.hostname && !u.username && !u.password) return { tipo: "git", url: u.href };
-  if (permitirFile && u.protocol === "file:") return { tipo: "git", url: u.href };   // so em teste
+  if (u.protocol === "https:" && u.hostname && !u.username && !u.password) return { kind: "git", url: u.href };
+  if (allowFile && u.protocol === "file:") return { kind: "git", url: u.href };   // test only
   return null;
 }
 
-const hashArquivo = buf => crypto.createHash("sha256").update(buf).digest("hex");
-// Impressao do conteudo inteiro: muda se QUALQUER arquivo mudar, sumir, aparecer ou for renomeado.
-function hashConteudo(entradas) {
+const hashFile = buf => crypto.createHash("sha256").update(buf).digest("hex");
+// Fingerprint of the whole content: changes if ANY file changes, disappears, appears or is renamed.
+function hashContent(inputs) {
   const h = crypto.createHash("sha256");
-  for (const e of [...entradas].sort((a, b) => a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0)) h.update(`${e.rel}\0${e.sha256}\n`);
+  for (const e of [...inputs].sort((a, b) => a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0)) h.update(`${e.rel}\0${e.sha256}\n`);
   return h.digest("hex");
 }
-const limitesOk = ({ n, bytes }) => n <= LIMITE_ARQUIVOS && bytes <= LIMITE_BYTES;
+const limitsOk = ({ n, bytes }) => n <= FILE_LIMIT && bytes <= BYTE_LIMIT;
 
-// O que mudou entre o que a pessoa aprovou e o que esta sendo oferecido (atualizacao ou arquivo editado).
-function diffPlugin(antes, depois) {
-  const a = antes.arquivos, b = depois.arquivos;
-  const adicionados = [...b.keys()].filter(k => !a.has(k)).sort(), removidos = [...a.keys()].filter(k => !b.has(k)).sort();
-  const alterados = [...b.keys()].filter(k => a.has(k) && a.get(k) !== b.get(k)).sort();
-  const pa = new Set(antes.manifesto.permissoes), pb = new Set(depois.manifesto.permissoes);
-  return { adicionados, removidos, alterados, permissoesNovas: [...pb].filter(p => !pa.has(p)), permissoesRemovidas: [...pa].filter(p => !pb.has(p)),
-    versao: { de: antes.manifesto.versao, para: depois.manifesto.versao } };
+// What changed between what the person approved and what is being offered (an update or an edited file).
+function diffPlugin(before, after) {
+  const a = before.files, b = after.files;
+  const added = [...b.keys()].filter(k => !a.has(k)).sort(), removedList = [...a.keys()].filter(k => !b.has(k)).sort();
+  const changed = [...b.keys()].filter(k => a.has(k) && a.get(k) !== b.get(k)).sort();
+  const pa = new Set(before.manifest.permissions), pb = new Set(after.manifest.permissions);
+  return { added, removedList, changed, newPermissions: [...pb].filter(p => !pa.has(p)), removedPermissions: [...pa].filter(p => !pb.has(p)),
+    version: { from: before.manifest.version, to: after.manifest.version } };
 }
-const nivelMaisAlto = perms => perms.reduce((m, p) => Math.max(m, NIVEIS.indexOf(PERMISSOES[p]?.nivel)), -1) < 0 ? "nenhum" : NIVEIS[perms.reduce((m, p) => Math.max(m, NIVEIS.indexOf(PERMISSOES[p]?.nivel)), -1)];
+const highestLevel = perms => perms.reduce((m, p) => Math.max(m, LEVELS.indexOf(PERMISSIONS[p]?.level)), -1) < 0 ? "none" : LEVELS[perms.reduce((m, p) => Math.max(m, LEVELS.indexOf(PERMISSIONS[p]?.level)), -1)];
 
-// plugins.lock.json: o que a pessoa APROVOU (permissoes e hash). Pode ter sido editado/corrompido: limpa tudo.
-const LOCK_VERSAO = 1;
-function limpaLock(d) {
+// plugins.lock.json: what the person APPROVED (permissions and hash). It may have been edited/corrupted: cleans everything.
+const LOCK_VERSION = 1;
+function cleanLock(d) {
   const plugins = {};
-  if (!d || typeof d !== "object" || (d.versao !== undefined && d.versao !== LOCK_VERSAO) || typeof d.plugins !== "object" || d.plugins === null) return { versao: LOCK_VERSAO, plugins };
+  if (!d || typeof d !== "object" || (d.version !== undefined && d.version !== LOCK_VERSION) || typeof d.plugins !== "object" || d.plugins === null) return { version: LOCK_VERSION, plugins };
   for (const [id, p] of Object.entries(d.plugins).slice(0, 200)) {
     if (!ID.test(id) || !p || typeof p !== "object" || !/^[0-9a-f]{64}$/.test(p.hash || "")) continue;
-    plugins[id] = { origem: typeof p.origem === "string" ? p.origem.slice(0, 500) : "", commit: /^[0-9a-f]{40}$/.test(p.commit || "") ? p.commit : null,
-      versao: typeof p.versao === "string" && VERSAO.test(p.versao) ? p.versao : "0.0.0", aprovadas: (Array.isArray(p.aprovadas) ? p.aprovadas : []).filter(x => x in PERMISSOES),
-      hash: p.hash, ativo: p.ativo !== false, instaladoEm: Number.isFinite(p.instaladoEm) ? p.instaladoEm : 0,
-      arquivos: Object.fromEntries(Object.entries(p.arquivos && typeof p.arquivos === "object" ? p.arquivos : {}).slice(0, LIMITE_ARQUIVOS).filter(([rel, h]) => typeof rel === "string" && rel.length <= 200 && /^[0-9a-f]{64}$/.test(h))) };
+    plugins[id] = { origin: typeof p.origin === "string" ? p.origin.slice(0, 500) : "", commit: /^[0-9a-f]{40}$/.test(p.commit || "") ? p.commit : null,
+      version: typeof p.version === "string" && VERSION.test(p.version) ? p.version : "0.0.0", approvedPermissions: (Array.isArray(p.approvedPermissions) ? p.approvedPermissions : []).filter(x => x in PERMISSIONS),
+      hash: p.hash, enabled: p.enabled !== false, installedAt: Number.isFinite(p.installedAt) ? p.installedAt : 0,
+      files: Object.fromEntries(Object.entries(p.files && typeof p.files === "object" ? p.files : {}).slice(0, FILE_LIMIT).filter(([rel, h]) => typeof rel === "string" && rel.length <= 200 && /^[0-9a-f]{64}$/.test(h))) };
   }
-  return { versao: LOCK_VERSAO, plugins };
+  return { version: LOCK_VERSION, plugins };
 }
-module.exports = { API_PLUGIN, PERMISSOES, NIVEIS, LIMITE_ARQUIVOS, LIMITE_BYTES, LOCK_VERSAO, caminhoRelativoSeguro, resolveDentro, validaManifesto, origemValida,
-  hashArquivo, hashConteudo, limitesOk, diffPlugin, nivelMaisAlto, limpaLock };
+module.exports = { API_PLUGIN, PERMISSIONS, LEVELS, FILE_LIMIT, BYTE_LIMIT, LOCK_VERSION, safeRelativePath, resolveInside, validateManifest, validOrigin,
+  hashFile, hashContent, limitsOk, diffPlugin, highestLevel, cleanLock };

@@ -1,70 +1,70 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src data:">
   <title>Navegador</title>
   <link rel="stylesheet" href="base.css">
-  <style id="estilo-usuario"></style>
+  <style id="user-style"></style>
 </head>
-<body data-abas="arc">
-  <div id="janela">
-    <aside id="lateral">
-      <div id="topo-lateral">
-        <button id="voltar" class="icone" title="Voltar" aria-label="Voltar"></button>
-        <button id="avancar" class="icone" title="Avançar" aria-label="Avançar"></button>
-        <button id="recarregar" class="icone" title="Recarregar" aria-label="Recarregar"></button>
-        <button id="terminal" class="icone" title="Novo terminal" aria-label="Novo terminal"></button>
-        <button id="config" class="icone" title="Configurações" aria-label="Configurações"></button>
-        <button id="editar" class="icone" title="Editar o navegador (pedir ao agente)" aria-label="Editar o navegador"></button>
+<body data-tab-layout="arc">
+  <div id="app">
+    <aside id="sidebar">
+      <div id="sidebar-top">
+        <button id="back" class="icon" title="Back" aria-label="Back"></button>
+        <button id="forward" class="icon" title="Forward" aria-label="Forward"></button>
+        <button id="reload" class="icon" title="Reload" aria-label="Reload"></button>
+        <button id="terminal" class="icon" title="New terminal" aria-label="New terminal"></button>
+        <button id="config" class="icon" title="Settings" aria-label="Settings"></button>
+        <button id="edit" class="icon" title="Edit the browser (ask the agent)" aria-label="Edit the browser"></button>
       </div>
-      <div id="linha-pill"><button id="pill" title="Abrir a barra de comandos (Ctrl/Cmd+L)"></button><button id="estrela" class="icone" title="Marcar esta página" aria-label="Marcar esta página"></button></div>
-      <div id="permissao" hidden role="alertdialog" aria-labelledby="permissao-texto">
-        <div id="permissao-texto"></div>
-        <label id="permissao-opcao"><input type="checkbox" id="permissao-lembrar" checked> Lembrar para este site</label>
-        <div id="permissao-botoes"><button id="permissao-ok">Permitir</button><button id="permissao-nao">Negar</button></div>
+      <div id="pill-row"><button id="pill" title="Open the command bar (Ctrl/Cmd+L)"></button><button id="star" class="icon" title="Bookmark this page" aria-label="Bookmark this page"></button></div>
+      <div id="permission" hidden role="alertdialog" aria-labelledby="permissao-texto">
+        <div id="permission-text"></div>
+        <label id="permission-option"><input type="checkbox" id="permission-remember" checked> Remember for this site</label>
+        <div id="permission-buttons"><button id="permission-allow">Allow</button><button id="permission-deny">Deny</button></div>
       </div>
-      <div id="busca-pagina" hidden>
-        <input id="busca-q" type="text" spellcheck="false" autocomplete="off" placeholder="Buscar na página" aria-label="Buscar na página">
-        <span id="busca-n"></span>
-        <button id="busca-ant" class="icone" title="Anterior (Shift+Enter)" aria-label="Resultado anterior"></button>
-        <button id="busca-prox" class="icone" title="Próximo (Enter)" aria-label="Próximo resultado"></button>
-        <button id="busca-fechar" class="icone" title="Fechar (Esc)" aria-label="Fechar busca"></button>
+      <div id="find-bar" hidden>
+        <input id="find-input" type="text" spellcheck="false" autocomplete="off" placeholder="Find in page" aria-label="Find in page">
+        <span id="find-count"></span>
+        <button id="find-prev" class="icon" title="Previous (Shift+Enter)" aria-label="Previous result"></button>
+        <button id="find-next" class="icon" title="Next (Enter)" aria-label="Next result"></button>
+        <button id="find-close" class="icon" title="Close (Esc)" aria-label="Close find"></button>
       </div>
-      <div id="favoritos"></div>
-      <div id="abas"></div>
-      <div id="painel-downloads" hidden></div>
-      <footer id="rodape"></footer>
+      <div id="favorites"></div>
+      <div id="tabs"></div>
+      <div id="downloads-panel" hidden></div>
+      <footer id="footer"></footer>
     </aside>
-    <div id="direita">
-      <header id="barra">
-        <button id="voltar2" class="icone" title="Voltar" aria-label="Voltar"></button>
-        <button id="avancar2" class="icone" title="Avançar" aria-label="Avançar"></button>
-        <button id="recarregar2" class="icone" title="Recarregar" aria-label="Recarregar"></button>
-        <button id="terminal2" class="icone" title="Novo terminal" aria-label="Novo terminal"></button>
-        <button id="config2" class="icone" title="Configurações" aria-label="Configurações"></button>
-        <button id="editar2" class="icone" title="Editar o navegador (pedir ao agente)" aria-label="Editar o navegador"></button>
-        <button id="pill2" title="Abrir a barra de comandos"></button>
-        <button id="estrela2" class="icone" title="Marcar esta página" aria-label="Marcar esta página"></button>
+    <div id="right">
+      <header id="bar">
+        <button id="back2" class="icon" title="Back" aria-label="Back"></button>
+        <button id="forward2" class="icon" title="Forward" aria-label="Forward"></button>
+        <button id="reload2" class="icon" title="Reload" aria-label="Reload"></button>
+        <button id="terminal2" class="icon" title="New terminal" aria-label="New terminal"></button>
+        <button id="config2" class="icon" title="Settings" aria-label="Settings"></button>
+        <button id="edit2" class="icon" title="Edit the browser (ask the agent)" aria-label="Edit the browser"></button>
+        <button id="pill2" title="Open the command bar"></button>
+        <button id="star2" class="icon" title="Bookmark this page" aria-label="Bookmark this page"></button>
       </header>
-      <div id="erro" hidden></div>
-      <main id="conteudo"></main>
+      <div id="error" hidden></div>
+      <main id="content"></main>
     </div>
   </div>
-  <div id="paleta" hidden>
-    <div id="paleta-caixa" role="dialog" aria-label="Barra de comandos">
-      <input id="paleta-q" type="text" spellcheck="false" autocomplete="off" placeholder="Pesquise, digite um endereço ou um comando" aria-label="Barra de comandos">
-      <ul id="paleta-lista"></ul>
+  <div id="palette" hidden>
+    <div id="palette-box" role="dialog" aria-label="Command bar">
+      <input id="palette-input" type="text" spellcheck="false" autocomplete="off" placeholder="Search, type an address or a command" aria-label="Command bar">
+      <ul id="palette-list"></ul>
     </div>
   </div>
-  <div id="revisao" hidden>
-    <div id="revisao-caixa" role="dialog" aria-modal="true" aria-labelledby="revisao-titulo">
-      <h2 id="revisao-titulo"></h2>
-      <div id="revisao-corpo"></div>
-      <div id="revisao-botoes"><button id="revisao-sim"></button><button id="revisao-nao">Cancelar</button></div>
+  <div id="review" hidden>
+    <div id="review-box" role="dialog" aria-modal="true" aria-labelledby="revisao-titulo">
+      <h2 id="review-title"></h2>
+      <div id="review-body"></div>
+      <div id="review-buttons"><button id="review-yes"></button><button id="review-no">Cancel</button></div>
     </div>
   </div>
-  <div id="aviso-plugin" hidden role="status"></div>
+  <div id="notice" hidden role="status"></div>
   <script src="shell.js"></script>
 </body>
 </html>

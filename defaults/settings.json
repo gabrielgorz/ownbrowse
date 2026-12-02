@@ -1,0 +1,11 @@
+{
+  "tab_layout": "arc",
+  "theme": "dark",
+  "title_bar": "native",
+  "search": "https://duckduckgo.com/?q=%s",
+  "home": "https://duckduckgo.com",
+  "sleep_after_min": 30,
+  "archive_after_hours": 0,
+  "history": true,
+  "session_per_space": true
+}

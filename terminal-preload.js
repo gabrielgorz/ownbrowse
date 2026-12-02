@@ -1,10 +1,10 @@
-// Preload da pagina do terminal: a UNICA ponte entre o xterm (uma pagina local, sem rede) e o pty que o processo principal mantem.
-// A pagina so enxerga o PROPRIO terminal: o main identifica quem chama pelo webContents e ignora qualquer outro.
+// Preload of the terminal page: the ONLY bridge between xterm (a local page, no network) and the pty the main process keeps.
+// The page only sees ITS OWN terminal: main identifies the caller by its webContents and ignores any other.
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("term", {
-  pronto: () => ipcRenderer.invoke("terminal-pronto"),                       // { titulo, buffer, saiu }
-  entrada: dados => ipcRenderer.send("terminal-entrada", String(dados)),     // o que a pessoa digitou
-  tamanho: (colunas, linhas) => ipcRenderer.send("terminal-tamanho", Number(colunas), Number(linhas)),
-  aoDados: fn => ipcRenderer.on("terminal-dados", (_e, d) => fn(String(d))),
-  aoSair: fn => ipcRenderer.on("terminal-saiu", (_e, codigo) => fn(codigo)),
+  ready: () => ipcRenderer.invoke("terminal-ready"),                       // { title, buffer, exited }
+  input: payload => ipcRenderer.send("terminal-input", String(payload)),     // what the person typed
+  size: (columns, lines) => ipcRenderer.send("terminal-size", Number(columns), Number(lines)),
+  onData: fn => ipcRenderer.on("terminal-data", (_e, d) => fn(String(d))),
+  onExit: fn => ipcRenderer.on("terminal-exited", (_e, code) => fn(code)),
 });

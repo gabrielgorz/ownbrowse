@@ -91,6 +91,7 @@ function interfaceInfo() {
 }
 const interfaceFile = () => currentInterface.use === "user" ? path.join(INTERFACE_DIR(), "index.html") : path.join(__dirname, "shell", "index.html");
 let sigInterface = "";   // signature of the interface/ folder at the last load: ONE single place, so the watcher does not reload a second time what was already reloaded
+// (the watcher below waits to reload the interface while the agent works or a box is open: reloading would erase the box)
 function loadInterface() { currentInterface = interfaceInfo(); sigInterface = interfaceSignature(); return win.loadFile(interfaceFile()); }
 function cloneInterface() {   // copies the default interface to the user's folder. Never overwrites.
   const dir = INTERFACE_DIR();
@@ -164,7 +165,7 @@ function watch() {
   // fs.watch loses events from time to time (macOS, Windows, synced folders): checking the dates every 1 s guarantees the edit always arrives
   sigInterface = interfaceSignature(); let sigPlugins = "";
   setInterval(() => { if (windowClosed) return; closeInvalidPanels(); if (plugins) { const np = dirSignature(plugins.DIR) + (fs.existsSync(plugins.LOCK_FILE) ? fs.statSync(plugins.LOCK_FILE).mtimeMs : ""); if (np !== sigPlugins) { sigPlugins = np; plugins.loadAll(); loadConfig(); plugins.reapprove(); } }   // editing an installed plugin TURNS IT OFF until the person reviews it (with the lock on); in automatic mode it comes back by itself
-    boosts?.check(); if (marks() !== seenMark) loadConfig(); const n = interfaceSignature(); if (n !== sigInterface) { sigInterface = n; loadInterface().then(() => loadConfig()).catch(() => {}); } }, 1000);   // editing, creating or deleting the user's interface reloads it
+    boosts?.check(); if (marks() !== seenMark) loadConfig(); const n = interfaceSignature(); if (n !== sigInterface && !palette && !agent?.running) { sigInterface = n; loadInterface().then(() => loadConfig()).catch(() => {}); } }, 1000);   // editing, creating or deleting the user's interface reloads it
 }
 
 // ---------------------------------------------------------------- state that persists: spaces and pinned tabs (userData/state.json)
@@ -701,7 +702,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
     notify: (plugin, text) => win?.webContents.send("plugin-message", { plugin, text }), onChanged: () => loadConfig(), key: () => sealKey(true), createPanelTab: (view, meta) => openPanelTab(view, meta) });
   plugins.loadAll(); plugins.reapprove();
   importer = createImporter({ TEST_MODE });
-  agent = createAgent({ CONFIG, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true) });
+  agent = createAgent({ CONFIG, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), cloneInterface });
   boosts = createBoosts({ CONFIG, automatic, DATA_DIR: app.getPath("userData"), key: () => sealKey(true), pages: () => tabs.filter(a => (a.kind || "page") === "page" && a.view && !a.view.webContents.isDestroyed()).map(a => a.view.webContents) });
   notes = createNotes({ DATA_DIR: app.getPath("userData") });
   archiveHost = createArchive({ DATA_DIR: app.getPath("userData"), openIt: u => newTab(u) });
@@ -1291,7 +1292,7 @@ async function selftest() {
     await js("[...document.querySelectorAll('#palette-list li')].find(li => li.textContent.includes('Ask the agent')).click()");
     ok(tr("agent (screen): the first time it shows the EXACT COMMAND and what the agent will be able to do, and asks for approval"), await until(async () => (await js("document.querySelector('#review-title').textContent")).includes(tr("change the browser")), 6000) && (await js("document.querySelector('#review-body').textContent")).includes(tr("test agent")) && (await js("document.querySelector('#review-body').textContent")).includes(tr("will NOT be able to run commands")) && !fs.existsSync(approvalFile));
     await js("document.querySelector('#review-yes').click()");
-    ok(tr("agent (screen): approving writes the SEALED approval outside the config folder and goes on with the request"), await until(async () => (await js("document.querySelector('#review-title').textContent")) === "Pronto", 20000) && JSON.parse(fs.readFileSync(approvalFile, "utf8")).sealValue?.length === 64 && !fs.existsSync(path.join(CONFIG, "agent.json")));
+    ok(tr("agent (screen): approving writes the SEALED approval outside the config folder and goes on with the request"), await until(async () => (await js("document.querySelector('#review-title').textContent")) === "Done", 20000) && JSON.parse(fs.readFileSync(approvalFile, "utf8")).sealValue?.length === 64 && !fs.existsSync(path.join(CONFIG, "agent.json")));
     const resultBody = await js("document.querySelector('#review-body').textContent");
     ok(tr("agent (screen): the result shows what the agent said and the changed file, and the change ALREADY takes effect live"), resultBody.includes(tr("applied the request")) && resultBody.includes("style.css") && await until(async () => (await cssVar("--agent-marker")) === "yes", 8000));
     const changeId = fs.readdirSync(changeDir).filter(n => /^\d+$/.test(n)).sort().at(-1);
@@ -1475,7 +1476,7 @@ async function selftest() {
     HANDLERS["new-terminal"](); await wait(700);
     ok(tr("terminal (screen): 'New terminal' lists what exists and asks for REVIEW before approving"), (await js("[...document.querySelectorAll('#palette-list li')].map(li => li.textContent).join(' | ')")).includes(tr("Review and approve «System shell»")));
     await js("[...document.querySelectorAll('#palette-list li')].find(li => li.textContent.includes('Review and approve «System shell»')).click()");
-    ok(tr("terminal (screen): the approval shows the exact command, the folder and the warning that a terminal can do everything you do"), await until(async () => (await js("document.querySelector('#review-title').textContent")).includes(tr("Approve the terminal")), 6000) && (await js("document.querySelector('#review-body').textContent")).includes("/bin/sh") && (await js("document.querySelector('#review-body').textContent")).includes(tr("Initial folder")) && (await js("document.querySelector('#review-body').textContent")).includes("Cuidado") && terminals.sessions.size === 0 && !fs.existsSync(termApprovalFile));
+    ok(tr("terminal (screen): the approval shows the exact command, the folder and the warning that a terminal can do everything you do"), await until(async () => (await js("document.querySelector('#review-title').textContent")).includes(tr("Approve the terminal")), 6000) && (await js("document.querySelector('#review-body').textContent")).includes("/bin/sh") && (await js("document.querySelector('#review-body').textContent")).includes(tr("Initial folder")) && (await js("document.querySelector('#review-body').textContent")).includes("Careful") && terminals.sessions.size === 0 && !fs.existsSync(termApprovalFile));
     const nTabs0 = tabs.length; await js("document.querySelector('#review-yes').click()");
     ok(tr("terminal (screen): approving opens the terminal tab, and the approval is SEALED outside the config folder"), await until(() => terminals.sessions.size === 1 && tabs.length === nTabs0 + 1 && tabs.at(-1).kind === "terminal", 10000) && JSON.parse(fs.readFileSync(termApprovalFile, "utf8")).sealValue?.length === 64 && !fs.existsSync(path.join(CONFIG, "terminals-approved.json")) && fs.readFileSync(proposalsFile, "utf8") === beforeApproval);
     const s1 = termSessions()[0], tab1 = tabs.at(-1);

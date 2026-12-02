@@ -11,7 +11,7 @@ const S = require("./seals.js");
 
 const MAX_FILES = 5000, MAX_BYTES = 50 * 1024 * 1024, MAX_TIME_MS = 5 * 60 * 1000, MAX_OUTPUT = 200 * 1024, KEEP = 20;
 
-module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
+module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneInterface }) {
   const AGENT_APPROVAL_FILE = path.join(DATA_DIR, "agent.json"), CHANGES_DIR = path.join(DATA_DIR, "changes");   // OUTSIDE the config folder, where the agent writes
   const pendingMap = new Map(); let nextPending = 1, running = null;
 
@@ -82,13 +82,15 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
   }
 
   // ------------------------------------------------------------ ask
-  async function askFor(text) {
+  async function askFor(text, opts = {}) {
     if (running) throw new Error(tr("a request is already running: wait or cancel"));
     const v = A.validateRequest(text); if (v.error) throw new Error(v.error);
     const approvedEntries = readApproval(); if (!approvedEntries) return { needsApproval: true };
     fs.mkdirSync(CONFIG, { recursive: true });
+    const followUps = A.cleanFollowUps(opts.followUps);
     const id = String(Date.now()), dir = path.join(CHANGES_DIR, id), before = takeSnapshot();
     fs.mkdirSync(path.join(dir, "before"), { recursive: true }); copySnapshot(before, path.join(dir, "before"));
+    if (opts.cloneFirst && typeof cloneInterface === "function") { try { fs.rmdirSync(path.join(CONFIG, "interface")); } catch { /* absent, or not empty: then it is not ours to touch */ } try { cloneInterface(); } catch (e) { if (!/already exists/.test(e.message)) throw e; } }   // the person agreed in the box; it is inside the snapshot window, so Undo takes the copy away
     const r = howToRun(approvedEntries), runState = { cancelled: false, overflowed: false, proc: null }; running = runState;
     try {
       const output = await new Promise((ok, failure) => {
@@ -100,7 +102,7 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
         proc.on("error", e => { clearTimeout(clock); failure(new Error(tr("I could not start the agent: {0}", e.message))); });
         proc.on("close", code => { clearTimeout(clock); ok({ out, err, code }); });
         proc.stdin.on("error", () => { /* the agent closed the input before reading everything */ });
-        proc.stdin.end(A.buildPrompt(v.request));                                       // the request goes through standard input, never as an argument
+        proc.stdin.end(A.buildPrompt(v.request, followUps));                                       // the request goes through standard input, never as an argument
       });
       const after = takeSnapshot(), diff = A.diffSnapshots(before, after);
       fs.mkdirSync(path.join(dir, "after"), { recursive: true }); copySnapshot(after, path.join(dir, "after"));
@@ -108,7 +110,8 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
       const result = { id, request: v.request, when: Date.now(), code: output.code, cancelled: runState.cancelled, overflowed: runState.overflowed, diff, undone: false };
       fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(result, null, 2)); prune();
       const reason = runState.cancelled ? "cancelled" : runState.overflowed ? tr("went over 5 minutes and was stopped") : output.code !== 0 ? (output.err.trim().split("\n").pop() || tr("the agent finished with an error ({0})", output.code)) : null;
-      return { id, ok: !failed || onChanged, failed, reason, output: output.out.trim().slice(0, 4000), diff, plugins: A.newPlugins(diff).map(pid => ({ id: pid, pathStr: path.join(CONFIG, "my-plugins", pid) })), canUndo: onChanged };
+      const signal = !failed && !onChanged ? A.parseSignal(output.out) : { text: output.out.trim() };   // a question / a clone request only counts when nothing was changed
+      return { id, ok: !failed || onChanged, failed, reason, output: signal.text.slice(0, 4000), question: signal.question || null, needsClone: signal.needsClone || null, diff, plugins: A.newPlugins(diff).map(pid => ({ id: pid, pathStr: path.join(CONFIG, "my-plugins", pid) })), canUndo: onChanged };
     } finally { running = null; }
   }
   function kill(proc) { try { proc.kill("SIGTERM"); } catch { /* already exited */ } setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* already exited */ } }, 3000); }
@@ -137,7 +140,7 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key }) {
   ipcMain.handle("agent-state", () => state());
   ipcMain.handle("agent-prepare", attempt(async () => ({ review: prepare() })));
   ipcMain.handle("agent-approve", attempt(async (_e, id) => { approve(Number(id)); return {}; }));
-  ipcMain.handle("agent-ask", async (_e, text) => { try { const r = await askFor(text); return r.needsApproval ? { ok: false, needsApproval: true } : { ok: true, ...r }; } catch (e) { return { ok: false, error: e.message }; } });
+  ipcMain.handle("agent-ask", async (_e, text, opts) => { try { const r = await askFor(text, { followUps: opts?.followUps, cloneFirst: opts?.cloneFirst === true }); return r.needsApproval ? { ok: false, needsApproval: true } : { ok: true, ...r }; } catch (e) { return { ok: false, error: e.message }; } });
   ipcMain.handle("agent-cancel", () => cancel());
   ipcMain.handle("agent-undo", attempt(async (_e, id) => ({ result: undo(String(id)) })));
   return { state, prepare, approve, askFor, cancel, undo, readApproval, get running() { return !!running; }, AGENT_APPROVAL_FILE, CHANGES_DIR };

@@ -125,7 +125,7 @@ function openReview(res) {
   $("#review-no").focus();
 }
 // ---- ask the agent for a change (approve the command, follow along, see the result and, if you want, UNDO)
-let agentText = "", agentChange = null, agentApprovalId = null, agentClock = null;
+let agentText = "", agentChange = null, agentApprovalId = null, agentClock = null, agentFollowUps = [], agentQuestion = "";
 // null and false are skipped: el() would otherwise print them as text ("null")
 const fillBody = (body, ...nodes) => body.replaceChildren(...nodes.filter(Boolean));
 function openOverlay(title, nodes, confirm, deny) {
@@ -140,16 +140,31 @@ function installedMessage(x) {
   return tr("{0} {1} installed.{2} Files in {3}. To see or remove: + > Manage plugins.", x.name || "plugin", x.version || "", usage, x.folder || tr("(plugins folder)")).replace(/\s+/g, " ");
 }
 function closeAgentOverlay() { clearInterval(agentClock); $("#review").hidden = true; restoreButtons(); nav.palette(false); reviewType = "plugin"; }
-async function askAgent(text) {
-  agentText = text; reviewType = "agent-working"; const t0 = Date.now();
+async function askAgent(text, followUps = [], cloneFirst = false) {   // followUps: what the agent asked and the person answered; cloneFirst: the person agreed to copy the interface
+  agentText = text; agentFollowUps = followUps; reviewType = "agent-working"; const t0 = Date.now();
   const counter = el("div", { className: "rev-note", textContent: "0 s" });
   openOverlay(tr("The agent is working…"), [el("p", { textContent: tr("Request: {0}", text) }), el("p", { className: "rev-note", textContent: tr("It reads AGENTS.md and edits your configuration. It usually takes 10 to 60 seconds. Every change is photographed first, and you will be able to undo it.") }), counter], null, tr("Cancel"));
   clearInterval(agentClock); agentClock = setInterval(() => { counter.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 1000);
-  const r = await nav.agentAsk(text); clearInterval(agentClock);
+  const r = await nav.agentAsk(text, { followUps, cloneFirst }); clearInterval(agentClock);
   if (r.needsApproval) { const p = await nav.agentPrepare(); if (!p.ok) { closeAgentOverlay(); showNotice(tr("Agent"), p.error); return; } return openAgentApproval(p.review); }
   if (!r.ok && r.error) { closeAgentOverlay(); showNotice(tr("Agent"), r.error); return; }          // refused before running (invalid request, there is already a request...)
   if (r.reason === "cancelled" && !r.canUndo) { closeAgentOverlay(); showNotice(tr("Agent"), tr("request cancelled; nothing was changed")); return; }   // cancelled: only a notice, no result screen
+  if (r.question) return showAgentQuestion(r.question);                                     // the agent needs an answer: a box to type it
+  if (r.needsClone) return showAgentClone(r.needsClone);                                    // the agent needs the interface copied: the person decides
   showAgentResult(r);                                                                        // ran: shows what the agent said, the reason for the failure and what changed
+}
+function showAgentQuestion(question) {
+  agentQuestion = question; reviewType = "agent-question";
+  const answer = el("textarea", { id: "agent-answer", rows: 3, placeholder: tr("Type your answer"), spellcheck: false });
+  answer.addEventListener("keydown", ev => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); closeReview(true); } });
+  openOverlay(tr("The agent has a question"), [el("p", { className: "rev-note", textContent: tr("Request: {0}", agentText) }), el("div", { className: "rev-block" }, el("b", { textContent: question }), answer)], tr("Send answer"), tr("Cancel"));
+  answer.focus();
+}
+function showAgentClone(why) {
+  reviewType = "agent-clone";
+  openOverlay(tr("Copy the interface to your folder?"), [el("p", { textContent: tr("To do this the agent needs its own copy of the browser's interface (the interface/ folder). The copy becomes yours: it no longer receives the browser's updates to the interface.") }),
+    el("div", { className: "rev-block" }, el("b", { textContent: tr("Why") }), el("div", { className: "rev-item", textContent: why })),
+    el("p", { className: "rev-note", textContent: tr("The browser makes the copy and asks the agent again by itself. When it finishes you can still Undo, which takes the copy away.") })], tr("Copy and continue"), tr("Cancel"));
 }
 function openAgentApproval(rev) {
   agentApprovalId = rev.id; reviewType = "agent-approval";
@@ -163,7 +178,7 @@ function openAgentApproval(rev) {
 function showAgentResult(r) {
   agentChange = r.canUndo ? r.id : null; reviewType = "agent-result";
   const list = (t, items) => items.length ? el("div", { className: "rev-block" }, el("b", { textContent: t }), ...items.map(x => el("div", { className: "rev-item", textContent: x }))) : null;
-  openOverlay(r.failed && !r.canUndo ? tr("The agent could not") : r.failed ? tr("The agent finished with a problem") : "Pronto", [
+  openOverlay(r.failed && !r.canUndo ? tr("The agent could not") : r.failed ? tr("The agent finished with a problem") : tr("Done"), [
     r.reason ? el("div", { className: "rev-block rev-alert" }, el("b", { textContent: r.reason })) : null,
     r.output ? el("div", { className: "rev-block" }, el("div", { className: "rev-pre", textContent: r.output })) : null,
     list(tr("New files"), r.diff.added), list(tr("Changed files"), r.diff.changed), list(tr("Removed files"), r.diff.removedList),
@@ -190,9 +205,9 @@ function openBoostApproval(res) {
   const r = res.review; reviewId = r.id; reviewType = "boost-approval";
   openOverlay(tr("Turn on the boost «{0}»?", r.name), [
     el("p", { textContent: tr("A boost applies a style (CSS) to the pages of the sites below. CSS only: no code runs on them. It stays on only for this CSS and these exact sites; if the agent changes anything, it asks for review again.") }),
-    el("div", { className: "rev-block" }, el("b", { textContent: "Sites" }), ...r.sites.map(s => el("div", { className: "rev-item", textContent: s }))),
+    el("div", { className: "rev-block" }, el("b", { textContent: tr("Sites") }), ...r.sites.map(s => el("div", { className: "rev-item", textContent: s }))),
     el("div", { className: "rev-block" }, el("b", { textContent: tr("CSS ({0} line{1})", r.lines, r.lines > 1 ? "s" : "") }), el("pre", { className: "rev-pre", textContent: r.css })),
-    el("div", { className: "rev-block rev-alert" }, el("b", { textContent: "Cuidado" }), el("div", { className: "rev-note", textContent: tr("A style can also hide or disguise parts of a site (for example a notice or a button). Check the CSS before turning it on.") }))], tr("Turn on"), tr("Cancel"));
+    el("div", { className: "rev-block rev-alert" }, el("b", { textContent: tr("Careful") }), el("div", { className: "rev-note", textContent: tr("A style can also hide or disguise parts of a site (for example a notice or a button). Check the CSS before turning it on.") }))], tr("Turn on"), tr("Cancel"));
 }
 function openTerminalApproval(res) {
   if (!res.ok) { showNotice("Terminal", res.error); return; }
@@ -201,7 +216,7 @@ function openTerminalApproval(res) {
     el("p", { textContent: tr("A terminal only opens after you approve the exact command. This decision is yours and is kept outside the folder the AI agent can edit.") }),
     el("div", { className: "rev-block" }, el("b", { textContent: tr("Exact command") }), el("div", { className: "rev-item", textContent: r.command }), el("div", { className: "rev-item", textContent: tr("Initial folder: {0}", r.cwd) })),
     r.origin === "terminals.json" ? el("div", { className: "rev-block rev-alert" }, el("b", { textContent: tr("Proposed in terminals.json") }), el("div", { className: "rev-note", textContent: tr("That file may have been written by your AI agent. Check the command above before approving.") })) : null,
-    el("div", { className: "rev-block rev-alert" }, el("b", { textContent: "Cuidado" }), el("div", { className: "rev-note", textContent: tr("A terminal can do everything you do on the computer: read and delete files, read stored passwords, install programs. Approve only programs you trust. Sites and plugins cannot open terminals.") })),
+    el("div", { className: "rev-block rev-alert" }, el("b", { textContent: tr("Careful") }), el("div", { className: "rev-note", textContent: tr("A terminal can do everything you do on the computer: read and delete files, read stored passwords, install programs. Approve only programs you trust. Sites and plugins cannot open terminals.") })),
     r.viaLoginShell ? el("p", { className: "rev-note", textContent: tr("Started by the login shell, so the program finds the same PATH as your terminal. The arguments are passed straight through, with no shell interpretation.") }) : null], tr("Approve and open"), tr("Cancel"));
 }
 function closeReview(accept) {
@@ -228,9 +243,19 @@ function closeReview(accept) {
     nav.terminalApprove(id).then(x => { if (!x.ok) { closeAgentOverlay(); showNotice("Terminal", x.error); return; } closeAgentOverlay(); nav.terminalOpen(x.profileId).then(y => { if (!y.ok) showNotice("Terminal", y.error); }); });
     return;
   }
+  if (reviewType === "agent-question") {
+    const answer = ($("#agent-answer")?.value || "").trim(); closeAgentOverlay();
+    if (accept && answer) askAgent(agentText, [...agentFollowUps, { question: agentQuestion, answer }]);
+    return;
+  }
+  if (reviewType === "agent-clone") {
+    closeAgentOverlay();
+    if (accept) askAgent(agentText, [...agentFollowUps, { question: "May I copy the interface into interface/?", answer: "Yes. The browser has copied it into interface/ already: edit that copy." }], true);
+    return;
+  }
   if (reviewType === "agent-approval") {
     if (!accept) { closeAgentOverlay(); return; }
-    nav.agentApprove(agentApprovalId).then(x => { if (x.ok) askAgent(agentText); else { closeAgentOverlay(); showNotice(tr("Agent"), x.error); } });
+    nav.agentApprove(agentApprovalId).then(x => { if (x.ok) askAgent(agentText, agentFollowUps); else { closeAgentOverlay(); showNotice(tr("Agent"), x.error); } });
     return;
   }
   if (reviewType === "agent-result") { const id = agentChange; closeAgentOverlay(); if (!accept && id) nav.agentUndo(id).then(x => showNotice(tr("Agent"), x.ok ? tr("change undone") : x.error)); return; }

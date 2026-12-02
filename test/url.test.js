@@ -560,3 +560,15 @@ test("welcome: the settings it offers are exactly the values the validator accep
   assert.ok(/data-setting="theme" data-value="light" aria-pressed="true"/.test(html) && /data-setting="theme" data-value="dark" aria-pressed="false"/.test(html) && /data-setting="favorites_view" data-value="list" aria-pressed="true"/.test(html));
   const keys = [...html.matchAll(/data-setting="([^"]+)"/g)].map(m => m[1]); assert.ok(keys.length && keys.every(k => Object.hasOwn(W.SETTINGS, k)));
 });
+
+test("agent: QUESTION / NEEDS_CLONE on the last line become boxes; follow-ups are cleaned and reach the prompt as data", () => {
+  const A2 = require("../agent.js");
+  assert.deepEqual(A2.parseSignal("thinking\nQUESTION: red or blue?"), { text: "thinking", question: "red or blue?" });
+  assert.deepEqual(A2.parseSignal("x\nNEEDS_CLONE: move the sidebar\n"), { text: "x", needsClone: "move the sidebar" });
+  assert.deepEqual(A2.parseSignal("QUESTION: in the middle\nand then more text"), { text: "QUESTION: in the middle\nand then more text" });   // only the LAST line counts
+  assert.deepEqual(A2.parseSignal("all done"), { text: "all done" });
+  const f = A2.cleanFollowUps([{ question: "q\u0007", answer: "a" }, { question: 1, answer: "x" }, null]); assert.deepEqual(f, [{ question: "q ", answer: "a" }]);
+  assert.equal(A2.cleanFollowUps("nope").length, 0); assert.equal(A2.cleanFollowUps(Array(9).fill({ question: "q", answer: "a" })).length, 5);
+  const p = A2.buildPrompt("make it nicer", [{ question: "Which color?", answer: "red" }]);
+  assert.ok(p.includes("Q: Which color?\nA: red") && p.includes("QUESTION:") && p.includes("NEEDS_CLONE:") && !A2.buildPrompt("x").includes("The conversation so far"));
+});

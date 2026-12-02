@@ -102,7 +102,7 @@ All of this was **tested** (the "customize" selftest). For whatever the person a
 ## Changing the whole interface (cloning)
 
 The look (\`style.css\`) and the settings cover most requests. **A button for a site** ("add a YouTube button to the sidebar") is a setting, not a clone: add it to \`quick_links\` in \`settings.json\`. To change the **structure** (where things sit, new panels, other behavior of the sidebar),
-**clone the interface and edit the clone**:
+**edit a clone of the interface** (you cannot run the command: end your reply with \`NEEDS_CLONE: <why>\` and the browser asks the person and makes the copy for you; if \`interface/\` already exists, just edit it). For reference, the command is:
 
 \`\`\`
 ownbrowse --clone-interface        # in the repository: npm run clone-interface

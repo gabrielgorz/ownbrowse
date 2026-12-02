@@ -854,5 +854,16 @@
  "Top bar": "Barra no topo",
  "Only web pages can be bookmarked": "Só páginas da web podem ser marcadas",
  "note": "nota",
- "settings.quick_links must be a list of up to 8 items like { \"title\": \"YouTube\", \"url\": \"https://www.youtube.com\" } (http/https only)": "settings.quick_links precisa ser uma lista de até 8 itens como { \"title\": \"YouTube\", \"url\": \"https://www.youtube.com\" } (só http/https)"
+ "settings.quick_links must be a list of up to 8 items like { \"title\": \"YouTube\", \"url\": \"https://www.youtube.com\" } (http/https only)": "settings.quick_links precisa ser uma lista de até 8 itens como { \"title\": \"YouTube\", \"url\": \"https://www.youtube.com\" } (só http/https)",
+ "Type your answer": "Digite sua resposta",
+ "The agent has a question": "O agente tem uma pergunta",
+ "Send answer": "Enviar resposta",
+ "Copy the interface to your folder?": "Copiar a interface para a sua pasta?",
+ "To do this the agent needs its own copy of the browser's interface (the interface/ folder). The copy becomes yours: it no longer receives the browser's updates to the interface.": "Para fazer isso o agente precisa de uma cópia própria da interface do navegador (a pasta interface/). A cópia passa a ser sua: ela deixa de receber as atualizações da interface.",
+ "Why": "Por quê",
+ "The browser makes the copy and asks the agent again by itself. When it finishes you can still Undo, which takes the copy away.": "O navegador faz a cópia e pede de novo ao agente, sozinho. Quando terminar você ainda pode Desfazer, o que tira a cópia.",
+ "Copy and continue": "Copiar e continuar",
+ "Done": "Pronto",
+ "Careful": "Cuidado",
+ "Sites": "Sites"
 }

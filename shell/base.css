@@ -113,6 +113,7 @@ body.dragging #favorites:empty { display: grid; min-height: 46px; border: 1.5px 
 .rev-button { margin-top: 6px; height: 28px; padding: 0 12px; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 600; }
 .rev-option { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .rev-note { font-size: 12px; color: var(--text-soft); }
+#review-body textarea { width: 100%; margin-top: 8px; font: inherit; color: var(--text); background: var(--glass); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; resize: vertical; user-select: text; }
 #review-body select { font: inherit; color: var(--text); background: var(--glass); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; }
 #review-buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
 #review-buttons button { height: 32px; padding: 0 16px; border-radius: 9px; background: var(--glass-strong); }

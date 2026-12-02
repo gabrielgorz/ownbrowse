@@ -7,7 +7,7 @@ const el = (tag, props = {}, ...filhos) => {
 };
 const SVG = "http://www.w3.org/2000/svg";
 const ICONES = { voltar: "M15 5l-7 7 7 7", avancar: "M9 5l7 7-7 7", recarregar: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", mais: "M12 5v14M5 12h14", fechar: "M6 6l12 12M18 6L6 18",
-  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14", cima: "M6 15l6-6 6 6", baixo: "M6 9l6 6 6-6", terminal: "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5", faisca: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z", estrela: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
+  fixar: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", cadeado: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", espaco: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", relogio: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", baixar: "M12 4v12M7 11l5 5 5-5M5 20h14", cima: "M6 15l6-6 6 6", baixo: "M6 9l6 6 6-6", terminal: "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5", engrenagem: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM19.4 13a7.6 7.6 0 0 0 0-2l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.3.9 2-3.4z", faisca: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z", estrela: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
 const icone = nome => { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(SVG, "path"); p.setAttribute("d", ICONES[nome]); s.append(p); return s; };
 let E = { abas: [], ativa: null, espaco: null, espacos: [] };   // ultimo estado vindo do processo principal
 
@@ -99,6 +99,7 @@ function abreRevisaoImportar(res) {
   $("#revisao-nao").focus();
 }
 function abreRevisao(res) {
+  if (res.ok && res.instalado) { mostraAviso("Plugin", mensagemInstalado(res.instalado)); return; }   // modo automatico: instalou sem a tela de revisao
   if (!res.ok) { mostraAviso("Plugin", res.erro); return; }
   restauraBotoes();
   const r = res.revisao, m = r.manifesto, corpo = $("#revisao-corpo");
@@ -167,6 +168,14 @@ function mostraResultadoAgente(r) {
       el("button", { className: "rev-botao", textContent: "Revisar e instalar…", onclick: () => { fechaOverlayAgente(); nav.instalarPlugin(p.caminho).then(abreRevisao); } }))),
     !r.podeDesfazer && !r.falhou ? el("p", { className: "rev-nota", textContent: "Nada foi alterado." }) : null], r.podeDesfazer ? "Manter" : "Fechar", r.podeDesfazer ? "Desfazer" : null);
 }
+async function abreConfiguracoes() {   // a engrenagem: a trava de aprovacao e SUA (fica selada fora da pasta que o agente edita)
+  const atual = await nav.segurancaLer(); pedirAprov = atual.pedirAprovacao; revisaoTipo = "config";
+  const caixa = el("input", { type: "checkbox", id: "cfg-pedir" }); caixa.checked = pedirAprov;
+  abreOverlay("Configurações", [
+    el("label", { className: "rev-linha", style: "display:flex;gap:10px;align-items:flex-start;cursor:pointer" }, caixa, el("span", {}, el("b", { textContent: "Pedir minha aprovação antes de ligar plugins, boosts e terminais propostos" }),
+      el("div", { className: "rev-nota", textContent: pedirAprov ? "Ligado: você vê e aprova cada plugin, boost e terminal antes de valerem." : "Desligado (padrão): plugins que você instala, boosts e terminais que o agente propõe valem sem tela de aprovação." }))),
+    el("div", { className: "rev-bloco rev-alerta" }, el("b", { textContent: "Se deixar desligado" }), el("div", { className: "rev-nota", textContent: "Um plugin, boost ou terminal escrito pelo agente de IA (ou por outra pessoa) passa a valer sem você ler. Instalar um plugin continua sendo uma ação sua, e o agente nunca instala nada. Esta escolha fica guardada fora da pasta que o agente edita: ele não consegue mudá-la." }))], "Salvar", "Cancelar");
+}
 function abreNota(n) {   // leitura; o texto e sempre mostrado como texto (nunca como HTML)
   revisaoId = n.nome; revisaoTipo = "nota-ver";
   abreOverlay(n.titulo, [el("pre", { className: "rev-pre", textContent: n.texto }), el("p", { className: "rev-nota", textContent: "Fica só neste computador. Apagar move a nota para a pasta .removidas, sem destruí-la." })], "Apagar a nota", "Fechar");   // o foco nasce em "Fechar" e Esc fecha: apagar exige clicar de proposito
@@ -192,6 +201,11 @@ function abreAprovacaoTerminal(res) {
 }
 function fechaRevisao(aceitar) {
   if (revisaoTipo === "agente-trabalhando") { nav.agenteCancelar(); return; }   // a tela fica ate o resultado chegar
+  if (revisaoTipo === "config") {
+    const valor = $("#cfg-pedir").checked; fechaOverlayAgente();
+    if (aceitar) nav.segurancaGravar(valor).then(x => { if (x.ok) pedirAprov = x.pedirAprovacao; mostraAviso("Configurações", x.ok ? (x.pedirAprovacao ? "agora o navegador pede a sua aprovação" : "aprovação automática ligada (padrão)") : x.erro); });
+    return;
+  }
   if (revisaoTipo === "nota-ver") {
     const nome = revisaoId; fechaOverlayAgente();
     if (aceitar) nav.notasRemover(nome).then(x => mostraAviso("Notas", x.ok ? "nota removida (está em notas/.removidas)" : x.erro));
@@ -277,9 +291,9 @@ function aplicaConfig({ ajustes, css, erros }) {
 function medeArea() { const r = $("#conteudo").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
 
 // ---------------------------------------------------------------- barra de comandos
-let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], paineisPlugin = [], listaPlugins = [], fontesImportar = [], termLista = { itens: [], recusados: [] }, boostLista = { itens: [], recusados: [] }, arquivoLista = [], notasLista = [];   // sugestoes = historico que casa com o que foi digitado
+let modo = "nova", sel = 0, itens = [], sugestoes = [], favs = [], permSite = { host: "", n: 0 }, cmdsPlugin = [], paineisPlugin = [], listaPlugins = [], fontesImportar = [], termLista = { itens: [], recusados: [] }, boostLista = { itens: [], recusados: [] }, arquivoLista = [], notasLista = [], pedirAprov = false;   // sugestoes = historico que casa com o que foi digitado
 let pedido = 0;
-function buscaSugestoes() { nav.notasLista().then(r => { notasLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.arquivoLista().then(r => { arquivoLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.boostsLista().then(r => { boostLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.terminalLista().then(r => { termLista = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "importar") nav.importarFontes().then(r => { fontesImportar = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.paineisPlugins().then(r => { paineisPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
+function buscaSugestoes() { nav.segurancaLer().then(r => { pedirAprov = r.pedirAprovacao; }); nav.notasLista().then(r => { notasLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.arquivoLista().then(r => { arquivoLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.boostsLista().then(r => { boostLista = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.terminalLista().then(r => { termLista = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "importar") nav.importarFontes().then(r => { fontesImportar = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.comandosPlugins().then(r => { cmdsPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); nav.paineisPlugins().then(r => { paineisPlugin = r; if (!$("#paleta").hidden) desenhaLista(); }); if (modo === "plugins") nav.listarPlugins().then(r => { listaPlugins = r; if (!$("#paleta").hidden) desenhaLista(); }); { const q = $("#paleta-q").value.trim(), n = pedido + 1; nav.marcadores(q).then(r => { if (n >= pedido && !$("#paleta").hidden) { favs = r; desenhaLista(); } }); } nav.permissoesSite().then(r => { permSite = r; if (!$("#paleta").hidden) desenhaLista(); }); const q = $("#paleta-q").value.trim(), n = ++pedido; nav.historico(q).then(r => { if (n === pedido && !$("#paleta").hidden) { sugestoes = r; desenhaLista(); } }); }
 function abrePaleta(m, prefixo = "") {
   modo = m;
   const a = E.abas.find(x => x.id === E.ativa);
@@ -314,6 +328,8 @@ function calculaItens() {
   if (modo === "boosts") {   // CSS por site: o agente propoe em boosts.json, so vale depois da SUA revisao
     for (const b of boostLista.itens.filter(x => !q || x.nome.toLowerCase().includes(ql) || x.sites.some(s => s.includes(ql)))) {
       const sites = b.sites.join(", ");
+      if (b.estado === "automatico") { r.push({ rot: `Desligar «${b.nome}»`, dica: `ligado · ${sites}`, boost: true, f: () => nav.boostsLigar(b.nome, false).then(x => mostraAviso("Boost", x.ok ? `«${b.nome}» desligado` : x.erro)) }); continue; }
+      if (b.estado === "desligado") { r.push({ rot: `Ligar «${b.nome}»`, dica: `desligado · ${sites}`, boost: true, f: () => nav.boostsLigar(b.nome, true).then(x => mostraAviso("Boost", x.ok ? `«${b.nome}» ligado` : x.erro)) }); continue; }
       if (b.estado === "aprovado" || b.estado === "orfao") r.push({ rot: `Desligar «${b.nome}»`, dica: `${b.estado === "orfao" ? "ligado (não está mais em boosts.json) · " : "ligado · "}${sites}`, boost: true, f: () => nav.boostsRevogar(b.id).then(() => mostraAviso("Boost", `«${b.nome}» desligado`)) });
       else r.push({ rot: `${b.estado === "mudou" ? "O boost mudou: revisar e ligar" : "Revisar e ligar"} «${b.nome}»…`, dica: sites, boost: true, f: () => nav.boostsPreparar(b.nome).then(abreAprovacaoBoost) });
     }
@@ -323,6 +339,7 @@ function calculaItens() {
   }
   if (modo === "terminais") {   // aprovados abrem; os outros precisam da SUA aprovacao do comando exato antes
     for (const t of termLista.itens.filter(x => !q || x.nome.toLowerCase().includes(ql))) {
+      if (termLista.automatico && t.estado !== "aprovado") { r.push({ rot: `Abrir terminal «${t.nome}»`, dica: t.origem === "terminais.json" ? "proposto em terminais.json" : "do navegador", term: true, f: () => nav.terminalAbrirDireto(t.chave).then(x => { if (!x.ok) mostraAviso("Terminal", x.erro); }) }); continue; }
       if (t.estado === "aprovado") { r.push({ rot: `Abrir terminal «${t.nome}»`, dica: t.abertos ? `${t.abertos} aberto(s)` : "aprovado", term: true, f: () => nav.terminalAbrir(t.perfilId).then(x => { if (!x.ok) mostraAviso("Terminal", x.erro); }) });
         r.push({ rot: `   Revogar a aprovação de «${t.nome}»`, dica: "", f: () => nav.terminalRevogar(t.perfilId).then(() => mostraAviso("Terminal", `aprovação de «${t.nome}» revogada`)) }); }
       else r.push({ rot: `${t.estado === "mudou" ? "O comando mudou: revisar e aprovar" : "Revisar e aprovar"} «${t.nome}»…`, dica: t.origem === "terminais.json" ? "proposto em terminais.json" : "do navegador", term: true, f: () => nav.terminalPreparar(t.chave).then(abreAprovacaoTerminal) });
@@ -377,6 +394,7 @@ function calculaItens() {
   for (const p of paineisPlugin.filter(p => !q || `${p.titulo} ${p.pluginNome}`.toLowerCase().includes(ql))) r.push({ rot: `Painel: ${p.titulo}`, dica: `plugin · ${p.pluginNome}`, plug: true, f: () => nav.abrirPainelPlugin(p.plugin, p.id).then(x => { if (!x.ok) mostraAviso(p.pluginNome, x.erro); }) });
   for (const c of cmdsPlugin.filter(c => !q || c.titulo.toLowerCase().includes(ql))) r.push({ rot: c.titulo, dica: `plugin · ${c.pluginNome}`, plug: true, f: () => nav.executarComando(c.plugin, c.id).then(x => { if (!x.ok) mostraAviso(c.pluginNome, x.erro); }) });
   const acoes = [
+    { rot: "Configurações de segurança…", f: () => abreConfiguracoes() },
     { rot: "Notas…", f: () => abrePaleta("notas") },
     { rot: "Abas arquivadas…", f: () => abrePaleta("arquivo") },
     { rot: "Boosts: estilos por site…", f: () => abrePaleta("boosts") },
@@ -421,7 +439,7 @@ $("#paleta").addEventListener("mousedown", ev => { if (ev.target === $("#paleta"
 for (const [id, nome] of [["#voltar", "voltar"], ["#avancar", "avancar"], ["#recarregar", "recarregar"], ["#voltar2", "voltar"], ["#avancar2", "avancar"], ["#recarregar2", "recarregar"]]) {
   $(id).replaceChildren(icone(nome)); $(id).onclick = () => nav.acao(nome);
 }
-for (const [id, ic, modo] of [["#terminal", "terminal", "terminais"], ["#terminal2", "terminal", "terminais"], ["#editar", "faisca", "agente"], ["#editar2", "faisca", "agente"]]) { $(id).replaceChildren(icone(ic)); $(id).onclick = () => abrePaleta(modo); }
+for (const [id, ic, modo] of [["#terminal", "terminal", "terminais"], ["#terminal2", "terminal", "terminais"], ["#editar", "faisca", "agente"], ["#editar2", "faisca", "agente"], ["#config", "engrenagem", "config"], ["#config2", "engrenagem", "config"]]) { $(id).replaceChildren(icone(ic)); $(id).onclick = () => modo === "config" ? abreConfiguracoes() : abrePaleta(modo); }
 $("#pill").onclick = $("#pill2").onclick = () => abrePaleta("atual");
 $("#estrela").onclick = $("#estrela2").onclick = () => nav.marcarPagina();
 new ResizeObserver(medeArea).observe($("#conteudo"));
@@ -429,4 +447,5 @@ nav.aoMudarAbas(desenha);
 nav.aoMudarConfig(aplicaConfig);
 nav.aoMudarDownloads(desenhaDownloads);
 nav.aoAbrirPaleta(m => abrePaleta(m));
+nav.aoAbrirConfiguracoes(() => abreConfiguracoes());
 nav.pronto().then(r => { if (r.plataforma === "darwin") document.body.classList.add("mac"); if (r.tituloProprio) document.body.classList.add("titulo-proprio"); aplicaConfig(r); });

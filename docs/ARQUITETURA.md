@@ -298,6 +298,8 @@ datas absurdas viram "desconhecida"; a tela de revisão mostra só **título e d
 
 ## 8. Terminal com IA **[HOJE v0]**
 
+> As regras de aprovação desta seção e das seguintes (revisão, selo, "mudou") valem com a trava **"Pedir minha aprovação"** ligada; por padrão o navegador é automático (§8.0, logo abaixo).
+
 Um terminal de verdade (pty, `node-pty` + xterm.js) em uma aba, em que a pessoa roda **qualquer** programa, inclusive uma CLI de IA. Barra de comandos → **"Novo terminal…"**.
 
 - **Perfis:** o shell do sistema, o Claude Code (se instalado) e os propostos em `terminais.json`. O navegador não conhece IA nenhuma. `terminais.json` está na pasta que o agente escreve, então é **só proposta**: nada roda até a pessoa ver o **comando exato** e aprovar.
@@ -308,6 +310,15 @@ Um terminal de verdade (pty, `node-pty` + xterm.js) em uma aba, em que a pessoa 
 - No Windows/Linux, com um terminal em foco o menu fica sem atalhos Ctrl (o terminal precisa de Ctrl+R/L/D/W); a tecla de emergência continua valendo.
 - **Verificado:** macOS arm64: autoteste, app empacotado (`--probar-pty`) e o Claude Code real, aberto por `npm start` e pelo app empacotado via `open` (PATH mínimo do launchd: o shell de login achou o `claude` do nvm; só confirmei que o pty abriu, não a tela desse app). **Windows (ConPTY, prebuild) e Linux (compila no `npm ci`) não foram testados:** o CI roda `--probar-pty` nos três.
 - **[PROPOSTA]** permissão `terminal` para plugins (crítica): não implementada, plugins não abrem terminais.
+
+### 8.0 Aprovação: automática por padrão, com uma trava que é da pessoa **[HOJE v0]**
+
+Decisão do projeto: por padrão **não há tela de aprovação** para plugins que a pessoa instala, boosts e terminais que o agente propõe. A engrenagem (Configurações) tem **"Pedir minha aprovação"**: ligada, tudo o que está descrito abaixo (revisão, selo, "mudou", plugin editado desliga) volta a valer.
+
+- **A trava é selada** (HMAC, chave fora da pasta do agente) em `userData/seguranca.json`. Arquivo ausente = automático; **arquivo ilegível ou com selo falso = trava ligada** (lado seguro). O agente, que escreve na pasta de config, **não consegue** ligá-la nem desligá-la (testado).
+- **O que o modo automático muda:** plugin instalado vale sem a tela de revisão (o aviso diz o que foi instalado); plugin **editado depois** volta a valer sozinho; boost proposto vale assim que o `boosts.json` é salvo (se passar no filtro de CSS), e a pessoa pode desligá-lo; terminal proposto abre direto da lista.
+- **O que NÃO muda, nos dois modos:** o agente **nunca instala, aprova nem abre terminal**: instalar e abrir são ações da pessoa. O filtro de CSS dos boosts, a validação dos comandos de terminal (programa, não linha de shell), o isolamento de plugins (sem rede) e o aviso do primeiro pedido ao agente continuam.
+- **Risco assumido:** no modo automático, algo escrito pelo agente ou por outra pessoa passa a valer sem ser lido (um boost pode esconder partes de um site; um plugin editado ganha o conteúdo novo). A tela da engrenagem diz isso por extenso. Um plugin continua sem rede e sem acesso a arquivos.
 
 ### 8.1 Extras da fase 6 **[HOJE v0]**
 

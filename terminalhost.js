@@ -12,7 +12,7 @@ const PTY = require("./ptyboot.js");
 
 const MAX_BUFFER = 200 * 1024, MAX_ENTRADA = 64 * 1024;
 
-module.exports = function criaTerminais({ CONFIG, DADOS, TESTE, chave, criaAba, avisa }) {
+module.exports = function criaTerminais({ CONFIG, DADOS, TESTE, chave, criaAba, avisa, automatico = () => false }) {
   const ARQ_APROVADOS = path.join(DADOS, "terminais-aprovados.json"), ARQ_PROPOSTAS = path.join(CONFIG, "terminais.json");
   const sessoes = new Map();   // id do webContents -> sessao
   const pendentes = new Map(); let proxPend = 1, proxTerm = 1;
@@ -52,7 +52,7 @@ module.exports = function criaTerminais({ CONFIG, DADOS, TESTE, chave, criaAba, 
   }
   function lista() {   // o que a interface mostra: cada terminal, e se esta aprovado
     const ap = leAprovados(), { itens, recusados } = propostas();
-    return { itens: itens.map(p => { const e = TM.estadoDaProposta(ap, p); return { chave: p.chave, nome: p.nome, origem: p.origem, estado: e.estado, perfilId: e.perfil?.id || null, ehShell: !!p.ehShell, abertos: [...sessoes.values()].filter(s => s.perfilId === e.perfil?.id).length }; }), recusados };
+    return { automatico: automatico(), itens: itens.map(p => { const e = TM.estadoDaProposta(ap, p); return { chave: p.chave, nome: p.nome, origem: p.origem, estado: e.estado, perfilId: e.perfil?.id || null, ehShell: !!p.ehShell, abertos: [...sessoes.values()].filter(s => s.perfilId === e.perfil?.id).length }; }), recusados };
   }
 
   // ------------------------------------------------------------ aprovar o comando EXATO
@@ -99,6 +99,11 @@ module.exports = function criaTerminais({ CONFIG, DADOS, TESTE, chave, criaAba, 
     const aba = criaAba(view, { titulo: perfil.nome, termId: wc.id });
     return { aba, nome: perfil.nome };
   }
+  // Modo automatico (padrao): escolher um terminal da lista abre sem a tela de revisao. Continua sendo um clique da pessoa; o registro do que rodou fica selado como sempre.
+  function abrirDireto(chaveItem) {
+    if (!automatico()) throw new Error("com a trava ligada, revise e aprove o comando antes");
+    const rev = preparar(chaveItem); return abrir(aprovar(rev.id));
+  }
   const sessaoDe = e => sessoes.get(e.sender.id);
 
   // ------------------------------------------------------------ encerrar: matar e ESPERAR terminar (encerrar o app com um pty vivo derruba o processo)
@@ -123,6 +128,7 @@ module.exports = function criaTerminais({ CONFIG, DADOS, TESTE, chave, criaAba, 
   ipcMain.handle("terminal-lista", () => lista());
   ipcMain.handle("terminal-preparar", tenta(async (_e, chaveItem) => ({ revisao: preparar(String(chaveItem)) })));
   ipcMain.handle("terminal-aprovar", tenta(async (_e, id) => ({ perfilId: aprovar(Number(id)) })));
+  ipcMain.handle("terminal-abrir-direto", tenta(async (_e, chaveItem) => { abrirDireto(String(chaveItem)); return {}; }));
   ipcMain.handle("terminal-abrir", tenta(async (_e, perfilId) => { abrir(String(perfilId)); return {}; }));
   ipcMain.handle("terminal-revogar", tenta(async (_e, perfilId) => { revogar(String(perfilId)); return {}; }));
   return { lista, preparar, aprovar, abrir, revogar, encerra, encerraTudo, vivo, sessoes, leAprovados, ARQ_APROVADOS, ARQ_PROPOSTAS };

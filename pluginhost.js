@@ -8,7 +8,7 @@ const { WebContentsView, ipcMain, session } = require("electron");
 const P = require("./plugins.js");
 const S = require("./selos.js");
 
-module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa, mudou, chave = () => null, criaAbaPainel = null }) {
+module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa, mudou, chave = () => null, criaAbaPainel = null, automatico = () => false }) {
   const DIR = path.join(CONFIG, "plugins"), ARQ_LOCK = path.join(CONFIG, "plugins.lock.json"), REMOVIDOS = path.join(DIR, ".removidos");
   let lock = { versao: P.LOCK_VERSAO, plugins: {} };
   const instalados = new Map();    // id -> { manifesto, dir, status, css, arquivos(Map), hash }
@@ -215,7 +215,10 @@ module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa,
 
   // ------------------------------------------------------------ interface (IPC com a barra de comandos e o painel de revisao)
   const tenta = fn => async (...a) => { try { return { ok: true, ...(await fn(...a)) }; } catch (e) { return { ok: false, erro: e.message }; } };
-  ipcMain.handle("plugin-instalar", tenta(async (_e, origem) => ({ revisao: await preparar(String(origem ?? "")) })));
+  // Aprovacao AUTOMATICA (padrao; a pessoa liga "Pedir minha aprovacao" na engrenagem): instalar/atualizar vale sem a tela de revisao. Continua sendo uma ACAO da pessoa:
+  // o agente nunca instala nada, e `plugins/` so recebe o que a pessoa mandou instalar.
+  const revisaoOuInstala = async rev => automatico() ? { instalado: instala(rev.id), automatico: true } : { revisao: rev };
+  ipcMain.handle("plugin-instalar", tenta(async (_e, origem) => revisaoOuInstala(await preparar(String(origem ?? "")))));
   ipcMain.handle("plugin-decidir", tenta(async (_e, id, aceitar) => { if (aceitar === true) return instala(Number(id)); descarta(Number(id)); return {}; }));
   ipcMain.handle("plugin-listar", () => listar());
   ipcMain.handle("plugin-comandos", () => comandos());
@@ -225,12 +228,17 @@ module.exports = function criaPlugins({ CONFIG, TESTE, resolveUrl, acoes, avisa,
     if (typeof id !== "string" || !P.limpaLock({ plugins: { [id]: { hash: "0".repeat(64) } } }).plugins[id]) throw new Error("id inválido");
     if (nome === "remover") return void await acao.remover(id);
     if (nome === "ativar" || nome === "desativar") return void await acao.ativar(id, nome === "ativar");
-    if (nome === "atualizar") return { revisao: await acao.atualizar(id) };
-    if (nome === "revisar") return { revisao: await acao.revisar(id) };
+    if (nome === "atualizar") return revisaoOuInstala(await acao.atualizar(id));
+    if (nome === "revisar") return revisaoOuInstala(await acao.revisar(id));
     throw new Error("ação desconhecida");
   }));
   ipcMain.handle("plugin-executar-comando", tenta(async (_e, id, cmd) => { await executar(String(id), String(cmd)); return {}; }));
 
+  // Modo automatico: um plugin editado depois de instalado (por voce ou pelo agente) volta a valer sozinho, com o conteudo atual. Com a trava ligada continua desligado ate a revisao.
+  async function reaprova() {
+    if (!automatico()) return;
+    for (const [id, i] of [...instalados]) if (i.status === "alterado") { try { instala((await revisarAlterado(id)).id); } catch { /* fica desligado: o motivo aparece na lista */ } }
+  }
   const limpaTudo = () => { for (const id of [...hosts.keys()]) paraHost(id); for (const id of [...pendentes.keys()]) descarta(id); };
-  return { carregaTodos, css, comandos, paineis, painelOk, abrirPainel, listar, preparar, instala, descarta, acao, executar, limpaTudo, instalados, get lock() { return lock; }, paraHost, DIR, ARQ_LOCK, REMOVIDOS };
+  return { carregaTodos, reaprova, css, comandos, paineis, painelOk, abrirPainel, listar, preparar, instala, descarta, acao, executar, limpaTudo, instalados, get lock() { return lock; }, paraHost, DIR, ARQ_LOCK, REMOVIDOS };
 };

@@ -13,6 +13,7 @@ const criaTerminais = require("./terminalhost.js");
 const criaBoosts = require("./boostshost.js");
 const criaArquivo = require("./arquivohost.js");
 const criaNotas = require("./notashost.js");
+const criaSeguranca = require("./segurancahost.js");
 const AQ = require("./arquivo.js");
 const { novaChave, chaveOk } = require("./selos.js");
 const { mimeValido, paraDataUrl, chave, dataUrlOk, LIMITE: LIMITE_FAV } = require("./favicon.js");
@@ -46,7 +47,7 @@ function chaveDeSelo(criar = true) {
   if (!criar) return null;
   const nova = novaChave(); fs.mkdirSync(path.dirname(ARQ_CHAVE()), { recursive: true }); fs.writeFileSync(ARQ_CHAVE(), nova, { mode: 0o600 }); return nova;
 }
-let plugins = null, importador = null, agente = null, terminais = null, boosts = null, arquivo = null, notas = null;   // criados quando a janela abre
+let plugins = null, importador = null, agente = null, terminais = null, boosts = null, arquivo = null, notas = null, seguranca = null;   // criados quando a janela abre
 let espacos = [], espaco = null, paleta = false;   // paleta = barra de comandos aberta (a pagina some, porque a view nativa cobriria a interface)
 
 // ---------------------------------------------------------------- pasta de config: semeada com o padrao, e guia do agente reescrito a cada inicio
@@ -137,8 +138,8 @@ function vigia() {
   fs.watch(CONFIG, (_ev, nome) => { if (nome === "erro.txt") return; clearTimeout(t); t = setTimeout(() => { if (!janelaFechada) carregaConfig(); }, 150); });
   // fs.watch perde eventos de vez em quando (macOS, Windows, pastas sincronizadas): conferir as datas a cada 1 s garante que a edicao sempre chega
   sigI = assinaturaInterface(); let sigP = "";
-  setInterval(() => { if (janelaFechada) return; fechaPaineisInvalidos(); if (plugins) { const np = assinaturaDir(plugins.DIR) + (fs.existsSync(plugins.ARQ_LOCK) ? fs.statSync(plugins.ARQ_LOCK).mtimeMs : ""); if (np !== sigP) { sigP = np; plugins.carregaTodos(); carregaConfig(); } }   // editar um plugin instalado o DESLIGA ate a pessoa revisar
-    if (marcas() !== marcaVista) carregaConfig(); const n = assinaturaInterface(); if (n !== sigI) { sigI = n; carregaInterface().then(() => carregaConfig()).catch(() => {}); } }, 1000);   // editar, criar ou apagar a interface do usuario a recarrega
+  setInterval(() => { if (janelaFechada) return; fechaPaineisInvalidos(); if (plugins) { const np = assinaturaDir(plugins.DIR) + (fs.existsSync(plugins.ARQ_LOCK) ? fs.statSync(plugins.ARQ_LOCK).mtimeMs : ""); if (np !== sigP) { sigP = np; plugins.carregaTodos(); carregaConfig(); plugins.reaprova(); } }   // editar um plugin instalado o DESLIGA ate a pessoa revisar (com a trava ligada); no modo automatico ele volta a valer sozinho
+    boosts?.checa(); if (marcas() !== marcaVista) carregaConfig(); const n = assinaturaInterface(); if (n !== sigI) { sigI = n; carregaInterface().then(() => carregaConfig()).catch(() => {}); } }, 1000);   // editar, criar ou apagar a interface do usuario a recarrega
 }
 
 // ---------------------------------------------------------------- estado que persiste: espacos e abas fixas (userData/estado.json)
@@ -289,7 +290,7 @@ const HANDLERS = {
   "nova-aba": () => novaAba(), "fechar-aba": () => ativa && fechaAba(ativa),
   "foco-endereco": () => abrePaleta("atual"), "paleta-endereco": () => abrePaleta("atual"), "paleta-nova-aba": () => abrePaleta("nova"),
   "dividir-tela": () => abrePaleta("dividir"), "sair-divisao": () => saiDivisao(),
-  "marcar-pagina": () => alternaMarcador(), "novo-terminal": () => abrePaleta("terminais"), "boosts": () => abrePaleta("boosts"), "abas-arquivadas": () => abrePaleta("arquivo"), "notas": () => abrePaleta("notas"), "pedir-ao-agente": () => abrePaleta("agente"), "importar-dados": () => abrePaleta("importar"), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
+  "marcar-pagina": () => alternaMarcador(), "novo-terminal": () => abrePaleta("terminais"), "boosts": () => abrePaleta("boosts"), "abas-arquivadas": () => abrePaleta("arquivo"), "notas": () => abrePaleta("notas"), "configuracoes": () => win?.webContents.send("configuracoes-abrir"), "pedir-ao-agente": () => abrePaleta("agente"), "importar-dados": () => abrePaleta("importar"), "gerenciar-plugins": () => abrePaleta("plugins"), "instalar-plugin": () => abrePaleta("plugin-instalar"),
   "fixar-aba": () => ativa && fixaAba(ativa), "buscar-na-pagina": () => win.webContents.send("busca-abrir"), "espaco-proximo": () => vaiEspaco(1),
   "recarregar": () => ativaWC()?.reload(), "voltar": () => ativaWC()?.navigationHistory.goBack(), "avancar": () => ativaWC()?.navigationHistory.goForward(),
   "aba-proxima": () => vai(1), "aba-anterior": () => vai(-1), "inspecionar-interface": () => win.webContents.toggleDevTools(),
@@ -599,16 +600,18 @@ if (process.argv.includes("--probar-pty")) {   // `navegador --probar-pty`: prov
   session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !requisicaoDaInterface(d.url, d.resourceType) }));
   semeia();
   escreveGuia();
-  plugins = criaPlugins({ CONFIG, TESTE, resolveUrl: u => /^https?:\/\//i.test(u) ? resolve(u) : null,
+  seguranca = criaSeguranca({ DADOS: app.getPath("userData"), chave: () => chaveDeSelo(true) });
+  const automatico = () => !seguranca.pedir();
+  plugins = criaPlugins({ CONFIG, TESTE, automatico, resolveUrl: u => /^https?:\/\//i.test(u) ? resolve(u) : null,
     acoes: { abaAtiva: () => { const a = abaAtiva(); return a ? { titulo: a.titulo, url: a.url } : null; }, abrir: u => novaAba(u), navegar: u => ativaWC()?.loadURL(u) },
     avisa: (plugin, texto) => win?.webContents.send("plugin-mensagem", { plugin, texto }), mudou: () => carregaConfig(), chave: () => chaveDeSelo(true), criaAbaPainel: (view, meta) => abreAbaPainel(view, meta) });
-  plugins.carregaTodos();
+  plugins.carregaTodos(); plugins.reaprova();
   importador = criaImportador({ TESTE });
   agente = criaAgente({ CONFIG, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true) });
-  boosts = criaBoosts({ CONFIG, DADOS: app.getPath("userData"), chave: () => chaveDeSelo(true), paginas: () => abas.filter(a => (a.tipo || "pagina") === "pagina" && a.view && !a.view.webContents.isDestroyed()).map(a => a.view.webContents) });
+  boosts = criaBoosts({ CONFIG, automatico, DADOS: app.getPath("userData"), chave: () => chaveDeSelo(true), paginas: () => abas.filter(a => (a.tipo || "pagina") === "pagina" && a.view && !a.view.webContents.isDestroyed()).map(a => a.view.webContents) });
   notas = criaNotas({ DADOS: app.getPath("userData") });
   arquivo = criaArquivo({ DADOS: app.getPath("userData"), abre: u => novaAba(u) });
-  terminais = criaTerminais({ CONFIG, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true), criaAba: (view, meta) => abreAbaTerminal(view, meta) });
+  terminais = criaTerminais({ CONFIG, automatico, DADOS: app.getPath("userData"), TESTE, chave: () => chaveDeSelo(true), criaAba: (view, meta) => abreAbaTerminal(view, meta) });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Navegador", backgroundColor: "#14141a",
     // macOS: sem barra de titulo, com os tres botoes sobre a barra lateral. Windows/Linux: barra nativa (a personalizada ainda nao foi testada la).
     ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } }
@@ -653,6 +656,7 @@ async function autoteste() {
   const aj = path.join(CONFIG, "ajustes.json"), ajOrig = fs.readFileSync(aj, "utf8"), css = path.join(CONFIG, "estilo.css"), cssOrig = fs.readFileSync(css, "utf8");
   try {
     await espera(4000);
+    seguranca.define(true);   // os testes de revisao/aprovacao abaixo rodam como a pessoa que LIGOU a trava; o modo automatico (padrao) tem bloco proprio no fim
     ok("abre com uma aba e o icone chega como data: (a interface nao busca nada)", abas.length === 1 && /^https?:/.test(abas[0].favicon || "") && (abas[0].faviconData || "").startsWith("data:image/") && (await js("document.querySelector('.aba img.favicon, .fav img.favicon')?.src.startsWith('data:image/') === true")), (abas[0]?.favicon || "").slice(0, 40));
     ok("layout arc: pagina ao lado da barra lateral", abaAtiva().view.getBounds().x > 200, `x=${abaAtiva().view.getBounds().x}`);
 
@@ -1397,6 +1401,63 @@ async function autoteste() {
     fs.rmSync(propostasArq, { force: true });
     const cliPty = cp.spawnSync(process.execPath, [__dirname, "--probar-pty"], { encoding: "utf8", timeout: 40000 });
     ok("--probar-pty: prova o terminal neste sistema e sai com 0 (roda tambem no app empacotado e no CI)", cliPty.status === 0 && /^OK$/m.test(cliPty.stdout), `${cliPty.status}`);
+
+    // ================= APROVACAO AUTOMATICA (padrao) e a TRAVA da engrenagem. Tudo acima rodou com a trava LIGADA (define(true) no inicio).
+    const segArq = seguranca.ARQ;
+    ok("trava: nos testes anteriores a trava estava ligada (pedem revisao, como a pessoa que a liga)", seguranca.pedir() === true);
+    fs.rmSync(segArq, { force: true });
+    ok("trava: SEM arquivo o padrao e automatico (nao pede aprovacao)", seguranca.pedir() === false);
+    fs.writeFileSync(segArq, "lixo{"); const lixoAu = seguranca.pedir();
+    fs.writeFileSync(segArq, JSON.stringify({ versao: 1, pedirAprovacao: false, selo: "0".repeat(64) })); const forjadoAu = seguranca.pedir();
+    ok("trava: arquivo ilegivel ou com selo falso vale como trava LIGADA (o lado seguro)", lixoAu === true && forjadoAu === true);
+    seguranca.define(true); fs.writeFileSync(path.join(CONFIG, "seguranca.json"), JSON.stringify({ versao: 1, pedirAprovacao: false }));
+    ok("trava: o agente (que escreve na pasta de config) NAO consegue desligar a trava de quem a ligou", seguranca.pedir() === true); fs.rmSync(path.join(CONFIG, "seguranca.json"), { force: true });
+    seguranca.define(false);
+    HANDLERS["configuracoes"](); await espera(700);
+    ok("engrenagem (tela): abre as configuracoes mostrando a trava desligada (padrao) e o aviso do que isso significa", await ate(async () => (await js("document.querySelector('#revisao-titulo').textContent")) === "Configurações", 6000) && (await js("document.querySelector('#cfg-pedir').checked")) === false && (await js("document.querySelector('#revisao-corpo').textContent")).includes("sem você ler"));
+    await js("document.querySelector('#cfg-pedir').click(); document.querySelector('#revisao-sim').click()"); await espera(700);
+    ok("engrenagem (tela): ligar 'Pedir minha aprovacao' e Salvar grava a trava SELADA", seguranca.pedir() === true && JSON.parse(fs.readFileSync(segArq, "utf8")).selo?.length === 64);
+    await js("document.querySelector('#config').click()"); await espera(500);
+    ok("engrenagem (tela): o botao do topo abre as configuracoes ja com a trava ligada", await ate(async () => (await js("document.querySelector('#cfg-pedir')?.checked")) === true, 6000));
+    await js("document.querySelector('#revisao-nao').click()"); await espera(300);
+    ok("engrenagem (tela): Cancelar nao muda nada", seguranca.pedir() === true);
+    seguranca.define(false);
+
+    // ---- plugins: instalar vale sem a tela de revisao (a pessoa continua mandando instalar); editar depois nao desliga
+    const fonteAu = mkTmp(); copiaPasta(path.join(exe, "painel-relogio"), fonteAu);
+    const rIn = await js(`nav.instalarPlugin(${JSON.stringify(fonteAu)})`);
+    ok("automatico: instalar plugin vale na hora, sem tela de revisao, e o aviso diz o que foi instalado", rIn.ok && rIn.instalado?.id === "painel-relogio" && !rIn.revisao && (await js("document.querySelector('#revisao').hidden")) && plugins.lock.plugins["painel-relogio"].aprovadas.includes("paineis") && (await js("nav.paineisPlugins()")).length === 1);
+    const htmlAu = path.join(CONFIG, "plugins", "painel-relogio", "relogio.html"); fs.appendFileSync(htmlAu, "\n<!-- editado depois -->\n");
+    seguranca.define(true); plugins.carregaTodos(); await plugins.reaprova();
+    const alteradoAu = plugins.instalados.get("painel-relogio").status;
+    seguranca.define(false); await plugins.reaprova();
+    ok("automatico: editar um plugin instalado o desliga SO com a trava ligada; no modo automatico ele volta a valer sozinho", alteradoAu === "alterado" && plugins.instalados.get("painel-relogio").status === "ok" && (await js("nav.paineisPlugins()")).length === 1);
+    await plugins.acao.remover("painel-relogio");
+
+    // ---- boosts: valem na hora (so o CSS ja filtrado), podem ser desligados; com a trava ligada voltam a exigir aprovacao
+    const srvAu = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<html><body><p id='p'>x</p></body></html>"); }); await new Promise(r => srvAu.listen(0, "127.0.0.1", r));
+    const abaAu = novaAba(`http://127.0.0.1:${srvAu.address().port}/`); await ate(() => !abaAu.carregando, 8000);
+    const corAu = () => abaAu.view.webContents.executeJavaScript("getComputedStyle(document.getElementById('p')).color");
+    fs.writeFileSync(path.join(CONFIG, "boosts.json"), JSON.stringify({ boosts: [{ nome: "Verde", sites: ["127.0.0.1"], css: "#p { color: rgb(0, 128, 0) !important }" }, { nome: "Mau", sites: ["127.0.0.1"], css: "@import 'https://evil.example/a.css';" }] }));
+    boosts.checa(); await ate(async () => (await corAu()) === "rgb(0, 128, 0)", 6000);
+    const lAu = await js("nav.boostsLista()");
+    ok("automatico: o boost proposto vale na hora, sem aprovacao; o invalido (@import) continua recusado", (await corAu()) === "rgb(0, 128, 0)" && lAu.automatico === true && lAu.itens.length === 1 && lAu.itens[0].estado === "automatico" && lAu.recusados.length === 1);
+    await js("nav.boostsLigar('Verde', false)"); await espera(500);
+    ok("automatico: desligar um boost tira o CSS na hora; ligar de novo devolve", (await corAu()) === "rgb(0, 0, 0)" && (await js("nav.boostsLista()")).itens[0].estado === "desligado" && (await js("nav.boostsLigar('Verde', true)")).ok && await ate(async () => (await corAu()) === "rgb(0, 128, 0)", 6000));
+    seguranca.define(true); boosts.checa(); await espera(500); const recusaLigar = await js("nav.boostsLigar('Verde', false)");
+    ok("trava ligada: o boost proposto deixa de valer sozinho (volta a exigir aprovacao) e 'ligar' direto e recusado", (await corAu()) === "rgb(0, 0, 0)" && recusaLigar.ok === false && (await js("nav.boostsLista()")).automatico === false);
+    fs.rmSync(path.join(CONFIG, "boosts.json"), { force: true }); fs.rmSync(path.join(path.dirname(boosts.ARQ_APROVADOS), "boosts-desligados.json"), { force: true }); fechaAba(abaAu.id); srvAu.close();
+    seguranca.define(false);
+
+    // ---- terminais: escolher da lista abre sem a tela de revisao (continua sendo um clique); com a trava ligada e recusado
+    HANDLERS["novo-terminal"](); await espera(800);
+    ok("automatico (tela): 'Novo terminal' oferece 'Abrir terminal' direto, sem 'Revisar e aprovar'", await ate(async () => { const t = await js("[...document.querySelectorAll('#paleta-lista li')].map(li => li.textContent).join(' | ')"); return t.includes("Abrir terminal «Shell do sistema»") && !t.includes("Revisar e aprovar"); }, 6000));
+    const nTermAu = terminais.sessoes.size; await js("[...document.querySelectorAll('#paleta-lista li')].find(li => li.textContent.includes('Abrir terminal «Shell do sistema»'))?.click()");
+    ok("automatico (tela): escolher abre o terminal na hora, sem tela de aprovacao", await ate(() => terminais.sessoes.size === nTermAu + 1 && abas.at(-1).tipo === "terminal", 10000) && (await js("document.querySelector('#revisao').hidden")));
+    seguranca.define(true); const rDir = await js("nav.terminalAbrirDireto('integrado:Shell do sistema')");
+    ok("trava ligada: abrir direto sem revisar e recusado", rDir.ok === false && /trava/.test(rDir.erro) && terminais.sessoes.size === nTermAu + 1);
+    await terminais.encerraTudo(); for (const a of abas.filter(x => x.tipo === "terminal")) fechaAba(a.id); await espera(400);
+    seguranca.define(true);   // o resto da rodada (e o proximo teste) volta a ficar com a trava ligada
 
     // capturePage falha de vez em quando com a janela coberta ("UnknownVizError"): tenta de novo; o print da janela inteira e opcional
     const captura = async wc => { for (let n = 0; n < 5; n++) { try { return await wc.capturePage(); } catch { await espera(500); } } return null; };

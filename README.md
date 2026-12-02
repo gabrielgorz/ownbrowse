@@ -57,7 +57,7 @@ Na primeira vez você **aprova o comando exato**. Antes de cada pedido o navegad
 
 ## Plugins (v0: temas e comandos)
 Um plugin é uma pasta (ou um repositório git `https`) com um `plugin.json`. Instale pela barra de comandos: **"Instalar plugin…"**, cole o endereço ou o caminho, e leia a revisão (permissões com nível, commit exato, arquivos).
-**Nada é instalado sem o seu "Instalar"**, atualizar mostra o que mudou e pede aprovação de novo, e **editar um plugin depois de aprovado o desliga** até você revisar. Remover move para `plugins/.removidos/`.
+**Nada é instalado sem o seu "Instalar"** (o agente nunca instala). Com a trava de aprovação ligada na engrenagem, atualizar mostra o que mudou e pede aprovação de novo, e **editar um plugin depois de aprovado o desliga** até você revisar; no modo padrão (automático) isso vale direto. Remover move para `plugins/.removidos/`.
 O código de um comando roda isolado: **sem rede, sem arquivos, sem Node**. `navegador --revisar-plugin <origem>` mostra a revisão sem instalar. Modelos em `exemplos/plugins/`. Limites e riscos em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 6: em especial, **um tema (`interface.estilo`) pode disfarçar avisos da interface**, por isso a permissão é "alta".
 
 ## Importar de outro navegador
@@ -67,8 +67,11 @@ O que você já tem **nunca é apagado nem reordenado**, e importar duas vezes n
 ## Terminal
 Barra de comandos → **"Novo terminal…"**: um terminal de verdade numa aba (shell do sistema, Claude Code se instalado, e os que o agente propuser em `terminais.json`). **Nada abre sem você aprovar o comando exato**; sites e plugins não abrem terminais. Testado só no macOS por enquanto (Windows e Linux dependem do CI). Detalhes em [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md), seção 8.
 
+## Aprovação e a engrenagem
+Por padrão o navegador **não pede aprovação** para plugins que você instala, boosts e terminais que o agente propõe: eles valem direto. Na engrenagem (Configurações) você liga **"Pedir minha aprovação"** e passa a revisar cada um antes. Essa escolha fica selada fora da pasta que o agente edita, então ele não consegue mudá-la. Em qualquer modo, **o agente nunca instala plugins nem abre terminais**: isso é sempre uma ação sua.
+
 ## Extras
-- **Boosts:** estilos (CSS) por site que o agente propõe em `boosts.json`; **só valem depois de você ler e ligar** ("Boosts: estilos por site…"). Só CSS, nenhum código roda no site.
+- **Boosts:** estilos (CSS) por site que o agente propõe em `boosts.json`; valem assim que são salvos (com a trava ligada, só depois de você ler e ligar) e você os desliga em "Boosts: estilos por site…". Só CSS, nenhum código roda no site.
 - **Abas arquivadas:** com `arquivar_apos_horas` (desligado por padrão), abas soltas paradas saem da barra e ficam recuperáveis ("Abas arquivadas…").
 - **Notas:** "Notas…" na barra de comandos: digite e Enter. Ficam em arquivos `.md` privados no seu computador.
 - **Painéis de plugin:** uma página do plugin numa aba isolada, sem rede (exemplo em `exemplos/plugins/painel-relogio/`).

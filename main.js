@@ -736,6 +736,11 @@ async function selftest() {
     ok(tr("opens with one tab and the icon arrives as data: (the interface fetches nothing)"), tabs.length === 1 && /^https?:/.test(tabs[0].favicon || "") && (tabs[0].faviconData || "").startsWith("data:image/") && (await js("document.querySelector('.tab img.favicon, .fav img.favicon')?.src.startsWith('data:image/') === true")), (tabs[0]?.favicon || "").slice(0, 40));
     ok(tr("expanded sidebar: only one toggle button shows (the reveal one stays hidden)"), await js("getComputedStyle(document.querySelector('#sidebar-reveal')).display === 'none'"));
     ok(tr("arc layout: page next to the sidebar"), activeTab().view.getBounds().x > 200, `x=${activeTab().view.getBounds().x}`);
+    // resizable sidebar: dragging the edge moves the page; limits hold; double-click goes back to the default
+    const dragEdge = x => js(`(() => { const r = document.querySelector('#sidebar-resizer'); r.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: 300 })); r.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: ${x} })); r.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 })); })()`);
+    const x0 = activeTab().view.getBounds().x; await dragEdge(400); await wait(500); const xWide = activeTab().view.getBounds().x; await dragEdge(50); await wait(500); const xMin = activeTab().view.getBounds().x; await dragEdge(2000); await wait(500); const xMax = activeTab().view.getBounds().x;
+    await js("document.querySelector('#sidebar-resizer').dispatchEvent(new MouseEvent('dblclick'))"); await wait(500); const xDef = activeTab().view.getBounds().x;
+    ok(tr("sidebar resizes by dragging its edge (limits hold, double-click restores the default width)"), xWide === 400 && xMin >= 220 && xMin < x0 + 1 && xMax === 560 && xDef === x0, `${x0} ${xWide} ${xMin} ${xMax} ${xDef}`);
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xHidden = activeTab().view.getBounds().x, revealShown = await js("!document.querySelector('#sidebar-reveal').hidden && getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
     const buttonsHiddenCollapsed = windowButtonsHidden;

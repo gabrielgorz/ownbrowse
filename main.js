@@ -518,7 +518,12 @@ function createSpace(name) {
 }
 // The page of the active tab holds the keyboard focus: give it to the interface first, or the box that opens would need a click before typing.
 const focusInterface = () => { try { win.webContents.focus(); } catch { /* window closing */ } };
-function openPalette(mode) { focusInterface(); win.webContents.send("palette", mode); }
+// The page is a native view above the interface, so HTML cannot blur it: we take a picture of the page and the interface shows it blurred where the page was.
+async function pageSnapshot() {
+  const a = activeTab(); if (!a?.view || a.view.webContents.isDestroyed()) return "";
+  try { const img = await Promise.race([a.view.webContents.capturePage(), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 350))]); return img.isEmpty() ? "" : "data:image/jpeg;base64," + img.resize({ width: 640 }).toJPEG(55).toString("base64"); } catch { return ""; }   // a failed picture just means a plain dark background
+}
+async function openPalette(mode) { focusInterface(); const shot = await pageSnapshot(); win?.webContents.send("palette", mode, shot); }
 
 // ---------------------------------------------------------------- bridge with the interface (only these commands exist)
 ipcMain.handle("ready", () => { loadConfig(); state(); return { settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
@@ -1574,6 +1579,14 @@ async function selftest() {
     fs.writeFileSync(path.join(CONFIG, "icon.png"), "junk"); const iconJunk = iconPath(); fs.rmSync(path.join(CONFIG, "icon.png"), { force: true });
     ok("icon: a file that is not a PNG is ignored", iconJunk.endsWith(path.join("assets", "icon.png")));
 
+    // the command bar shows the page blurred behind it (a picture of the page, since a native view cannot be blurred by HTML)
+    const srvShot = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<html><body style='margin:0;background:#00aa55'><h1>picture me</h1></body></html>"); }); await new Promise(r => srvShot.listen(0, "127.0.0.1", r));
+    const shotTab = newTab(`http://127.0.0.1:${srvShot.address().port}/`); await until(() => !shotTab.loading, 8000); await wait(700);
+    let shotVar = ""; for (let n = 0; n < 4 && !shotVar.startsWith("url(data:image/jpeg"); n++) { HANDLERS["palette-new-tab"](); await wait(900); shotVar = await js("getComputedStyle(document.documentElement).getPropertyValue('--page-shot').trim()"); if (!shotVar.startsWith("url(")) { await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(400); } }
+    const blurOn = await js("getComputedStyle(document.querySelector('#content'), '::before').filter");
+    await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(400);
+    const shotAfter = await js("getComputedStyle(document.documentElement).getPropertyValue('--page-shot').trim()"); closeTab(shotTab.id); srvShot.close();
+    ok(tr("command bar: the page shows blurred behind it (a picture of the page), and the picture is gone when it closes"), shotVar.startsWith("url(data:image/jpeg;base64,") && /blur/.test(blurOn) && shotAfter === "", `${shotVar.slice(0, 30)} | ${blurOn} | after="${shotAfter.slice(0, 10)}"`);
     // ================= LANGUAGE: English is the source; pt-BR comes from locales/pt-BR.json. The agent guide always stays English.
     ok("language: the interface starts in English (tests) and the static texts are English", (await js("document.querySelector('#back').title")) === "Back" && (await js("document.querySelector('#permission-allow').textContent")) === "Allow");
     fs.writeFileSync(settingsPath, settingsOrig.replace('"language": "auto"', '"language": "pt-BR"'));

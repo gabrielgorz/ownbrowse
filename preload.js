@@ -1,6 +1,6 @@
 // The only bridge between the interface and the main process. The interface only sees these functions, never Node.
 const { contextBridge, ipcRenderer } = require("electron");
-const listen = (channel, fn) => ipcRenderer.on(channel, (_e, datum) => fn(datum));
+const listen = (channel, fn) => ipcRenderer.on(channel, (_e, ...data) => fn(...data));
 contextBridge.exposeInMainWorld("nav", {
   ready: () => ipcRenderer.invoke("ready"),
   area: r => ipcRenderer.send("area", { x: r.x, y: r.y, width: r.width, height: r.height }),

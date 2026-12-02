@@ -732,6 +732,7 @@ async function selftest() {
     await js("document.querySelector('#pill').click()");   // opens the command bar by clicking
     await wait(400);
     ok(tr("command bar opens and hides the page"), (await js("!document.querySelector('#palette').hidden")) && !win.contentView.children.includes(activeTab().view));
+    ok(tr("command bar open in the dark theme: where the page was is dark, not white"), (await js("getComputedStyle(document.querySelector('#content')).backgroundColor")) === "rgb(20, 20, 26)");
     const type = t => js(`(() => { const q = document.querySelector('#palette-input'); q.value = ${JSON.stringify(t)}; q.dispatchEvent(new Event('input')); q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
     await type("example.com");   // clicking the address = "go to": navigates the current tab
     await wait(3500);
@@ -818,6 +819,7 @@ async function selftest() {
     fs.writeFileSync(settingsPath, settingsOrig.replace('"theme": "dark"', '"theme": "light"'));
     const isLight = async () => (await js("matchMedia('(prefers-color-scheme: light)').matches")) && (await js("getComputedStyle(document.documentElement).getPropertyValue('--background').trim()")) === "#f3f3f8";
     ok(tr("light theme: the interface swaps the colors"), await until(isLight), String(nativeTheme.themeSource));
+    ok(tr("light theme: the area where the page was is white"), (await js("getComputedStyle(document.querySelector('#content')).backgroundColor")) === "rgb(255, 255, 255)");
     ok(tr("light theme: sites also see prefers-color-scheme: light"), await activeTab().view.webContents.executeJavaScript("matchMedia('(prefers-color-scheme: light)').matches"));
     fs.writeFileSync(settingsPath, settingsOrig);
     ok(tr("dark theme comes back on revert"), await until(async () => (await js("matchMedia('(prefers-color-scheme: dark)').matches")) && (await js("getComputedStyle(document.documentElement).getPropertyValue('--background').trim()")) === "#101015"));

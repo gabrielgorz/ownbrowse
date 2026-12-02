@@ -5,12 +5,12 @@
   --background: #101015; --text: #f2f2f6; --text-soft: rgba(242,242,246,.62); --border: rgba(255,255,255,.10);
   --glass: rgba(255,255,255,.07); --glass-strong: rgba(255,255,255,.15);
   --accent: var(--space-color); --radius: 10px; --font: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --palette-surface: #17171d;
+  --palette-surface: #17171d; --page-bg: #14141a;   /* what shows where the page is while it is hidden (command bar open) or loading */
   --sidebar-width: 260px; --page-margin: 8px; --bar-height: 42px;
 }
 /* light theme: the "theme" setting makes Electron turn this block on (for sites too). Change a variable HERE to adjust only the light theme. */
 @media (prefers-color-scheme: light) {
-  :root { --background: #f3f3f8; --text: #1b1b22; --text-soft: rgba(27,27,34,.62); --border: rgba(0,0,0,.11); --glass: rgba(0,0,0,.05); --glass-strong: rgba(0,0,0,.10); --palette-surface: #ffffff; }
+  :root { --background: #f3f3f8; --text: #1b1b22; --text-soft: rgba(27,27,34,.62); --border: rgba(0,0,0,.11); --glass: rgba(0,0,0,.05); --glass-strong: rgba(0,0,0,.10); --palette-surface: #ffffff; --page-bg: #ffffff; }
   #content { box-shadow: 0 8px 30px rgba(0,0,0,.18); }
 }
 * { box-sizing: border-box; }
@@ -131,7 +131,7 @@ body.dragging #favorites:empty { display: grid; min-height: 46px; border: 1.5px 
 .icon.active { color: var(--accent); }
 /* page: a rounded card next to the sidebar. The main process draws it ON TOP of this rectangle. */
 #bar { display: none; }
-#content { flex: 1; min-height: 0; margin: var(--page-margin) var(--page-margin) var(--page-margin) 0; border-radius: var(--radius); background: #fff; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+#content { flex: 1; min-height: 0; margin: var(--page-margin) var(--page-margin) var(--page-margin) 0; border-radius: var(--radius); background: var(--page-bg); box-shadow: 0 8px 30px rgba(0,0,0,.35); }
 #error { margin: var(--page-margin) var(--page-margin) 0 0; padding: 8px 12px; border-radius: var(--radius); background: #5b1d1d; color: #ffd6d6; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; flex: none; }
 /* classic layout: address bar on top and tabs in a row */
 body[data-tab-layout="top"] #app { flex-direction: column; }

@@ -6,7 +6,7 @@
   --glass: rgba(255,255,255,.07); --glass-strong: rgba(255,255,255,.15);
   --accent: var(--space-color); --radius: 10px; --font: system-ui, -apple-system, "Segoe UI", sans-serif;
   --palette-surface: #17171d; --page-bg: #14141a;   /* what shows where the page is while it is hidden (command bar open) or loading */
-  --sidebar-width: 260px; --page-margin: 8px; --bar-height: 42px;
+  --sidebar-width: 290px; --page-margin: 8px; --bar-height: 42px;
 }
 /* light theme: the "theme" setting makes Electron turn this block on (for sites too). Change a variable HERE to adjust only the light theme. */
 @media (prefers-color-scheme: light) {
@@ -141,8 +141,12 @@ body[data-tab-layout="top"] #sidebar-top, body[data-tab-layout="top"] #pill, bod
 body[data-tab-layout="top"] #tabs { flex-direction: row; border: 0; padding: 0; overflow-x: auto; overflow-y: hidden; align-items: center; }
 body[data-tab-layout="top"] .tab { width: 190px; flex: none; }
 body[data-tab-layout="top"] #bar { display: flex; gap: 6px; align-items: center; height: var(--bar-height); padding: 6px 8px; flex: none; }
-body.sidebar-collapsed[data-tab-layout="arc"] #sidebar { display: none; }
-body.sidebar-collapsed[data-tab-layout="arc"] #content { margin: 38px var(--page-margin) var(--page-margin); }
+body.sidebar-collapsed:not(.sidebar-peek)[data-tab-layout="arc"] #sidebar { display: none; }
+body.sidebar-collapsed:not(.sidebar-peek)[data-tab-layout="arc"] #content { margin: 38px var(--page-margin) var(--page-margin); }
+body.sidebar-peek #sidebar-reveal { display: none; }
+#sidebar-edge { position: fixed; left: 0; top: 0; bottom: 0; width: 8px; z-index: 6; }   /* hot zone: the mouse at the left edge shows the sidebar while it is collapsed */
+body:not(.sidebar-collapsed) #sidebar-edge, body.sidebar-peek #sidebar-edge { display: none; }
+#sidebar-reveal[hidden] { display: none; }
 #sidebar-reveal { position: fixed; top: 6px; left: 10px; z-index: 5; -webkit-app-region: no-drag; }
 body.mac #sidebar-reveal { left: 78px; }
 body[data-tab-layout="top"] #sidebar-toggle, body[data-tab-layout="top"] #sidebar-reveal { display: none; }

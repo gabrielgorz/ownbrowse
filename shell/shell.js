@@ -449,10 +449,16 @@ for (const [id, name] of [["#back", "back"], ["#forward", "forward"], ["#reload"
 }
 for (const [id, ic, mode] of [["#terminal", "terminal", "terminals"], ["#terminal2", "terminal", "terminals"], ["#edit", "spark", "agent"], ["#edit2", "spark", "agent"], ["#config", "gear", "config"], ["#config2", "gear", "config"]]) { $(id).replaceChildren(icon(ic)); $(id).onclick = () => mode === "config" ? openSettings() : openPalette(mode); }
 // Collapsible sidebar (arc layout): the choice is a per-person convenience kept in this window's localStorage.
-function setSidebar(collapsed) { document.body.classList.toggle("sidebar-collapsed", collapsed); $("#sidebar-reveal").hidden = !collapsed; try { localStorage.setItem("sidebarCollapsed", collapsed ? "1" : ""); } catch { /* private mode */ } }
+function setSidebar(collapsed) { document.body.classList.toggle("sidebar-collapsed", collapsed); document.body.classList.remove("sidebar-peek"); $("#sidebar-reveal").hidden = !collapsed; try { localStorage.setItem("sidebarCollapsed", collapsed ? "1" : ""); } catch { /* private mode */ } }
 const toggleSidebar = () => { if (document.body.dataset.tabLayout === "arc") setSidebar(!document.body.classList.contains("sidebar-collapsed")); };
 for (const id of ["#sidebar-toggle", "#sidebar-reveal"]) { $(id).replaceChildren(icon("sidebar")); $(id).onclick = toggleSidebar; }
 nav.onToggleSidebar(toggleSidebar);
+// Collapsed: the mouse at the left edge shows the sidebar for a moment (it goes away when the mouse leaves it).
+let peekTimer; const peek = on => { clearTimeout(peekTimer); if (on) document.body.classList.add("sidebar-peek"); else peekTimer = setTimeout(() => document.body.classList.remove("sidebar-peek"), 350); };
+$("#sidebar-edge").addEventListener("mouseenter", () => peek(true));
+$("#sidebar").addEventListener("mouseenter", () => { if (document.body.classList.contains("sidebar-peek")) peek(true); });
+$("#sidebar").addEventListener("mouseleave", () => peek(false));
+document.documentElement.addEventListener("mouseleave", () => peek(false));
 try { if (localStorage.getItem("sidebarCollapsed")) setSidebar(true); } catch { /* no storage */ }
 $("#pill").onclick = $("#pill2").onclick = () => openPalette("current");
 $("#star").onclick = $("#star2").onclick = () => nav.bookmarkPage();

@@ -727,12 +727,18 @@ async function selftest() {
     await wait(4000);
     security.set(true);   // the review/approval tests below run as a person who turned the lock ON; automatic mode (the default) has its own block at the end
     ok(tr("opens with one tab and the icon arrives as data: (the interface fetches nothing)"), tabs.length === 1 && /^https?:/.test(tabs[0].favicon || "") && (tabs[0].faviconData || "").startsWith("data:image/") && (await js("document.querySelector('.tab img.favicon, .fav img.favicon')?.src.startsWith('data:image/') === true")), (tabs[0]?.favicon || "").slice(0, 40));
+    ok(tr("expanded sidebar: only one toggle button shows (the reveal one stays hidden)"), await js("getComputedStyle(document.querySelector('#sidebar-reveal')).display === 'none'"));
     ok(tr("arc layout: page next to the sidebar"), activeTab().view.getBounds().x > 200, `x=${activeTab().view.getBounds().x}`);
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xHidden = activeTab().view.getBounds().x, revealShown = await js("!document.querySelector('#sidebar-reveal').hidden && getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
+    const revealOnlyWhenCollapsed = await js("document.querySelector('#sidebar-reveal').hidden");   // (false while collapsed)
+    await js("document.querySelector('#sidebar-edge').dispatchEvent(new MouseEvent('mouseenter'))"); await wait(200);
+    const peeks = await js("getComputedStyle(document.querySelector('#sidebar')).display !== 'none'");
+    await js("document.querySelector('#sidebar').dispatchEvent(new MouseEvent('mouseleave'))"); await wait(700);
+    const peekEnds = await js("getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xBack = activeTab().view.getBounds().x;
-    ok(tr("sidebar collapses (the page takes the space and a button to show it appears) and comes back"), xHidden < 30 && revealShown && xBack > 200, `${xHidden} ${revealShown} ${xBack}`);
+    ok(tr("sidebar collapses (the page takes the space and a button to show it appears) and comes back"), xHidden < 30 && revealShown && xBack > 200 && peeks && peekEnds, `${xHidden} ${revealShown} ${xBack} peek=${peeks}/${peekEnds}`);
 
     app.focus({ steal: true }); win.focus(); await wait(300);   // the OS must consider the window active, or no webContents can hold the keyboard focus
     activeTab().view.webContents.focus(); await wait(300);   // the keyboard focus is in the page, as when someone is reading it

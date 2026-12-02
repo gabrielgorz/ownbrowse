@@ -455,7 +455,7 @@ const toggleSidebar = () => { if (document.body.dataset.tabLayout === "arc") set
 for (const id of ["#sidebar-toggle", "#sidebar-reveal"]) { $(id).replaceChildren(icon("sidebar")); $(id).onclick = toggleSidebar; }
 nav.onToggleSidebar(toggleSidebar);
 // Resizable sidebar: drag the edge, double-click for the default. The width is a per-person convenience (ui.json), kept within limits.
-const SIDEBAR_MAX = 560, sidebarMin = () => document.body.classList.contains("mac") ? 320 : 220;   // on macOS the 7 buttons must fit beside the window buttons (read late: "mac" is set when the main process answers)
+const SIDEBAR_MAX = 560, sidebarMin = () => document.body.classList.contains("mac") ? 250 : 180;   // on macOS the 4 top buttons must fit beside the window buttons (read late: "mac" is set when the main process answers)
 const setSidebarWidth = px => document.documentElement.style.setProperty("--sidebar-width", `${Math.min(SIDEBAR_MAX, Math.max(sidebarMin(), Math.round(px)))}px`);
 { const r = $("#sidebar-resizer");
   r.addEventListener("pointerdown", ev => { r.setPointerCapture(ev.pointerId); document.body.classList.add("resizing"); });

@@ -6,7 +6,7 @@
   --glass: rgba(255,255,255,.07); --glass-strong: rgba(255,255,255,.15);
   --accent: var(--space-color); --radius: 10px; --font: system-ui, -apple-system, "Segoe UI", sans-serif;
   --palette-surface: #17171d; --page-bg: #14141a;   /* what shows where the page is while it is hidden (command bar open) or loading */
-  --sidebar-width: 320px; --page-margin: 8px; --bar-height: 42px;
+  --sidebar-width: 260px; --page-margin: 8px; --bar-height: 42px;
 }
 /* light theme: the "theme" setting makes Electron turn this block on (for sites too). Change a variable HERE to adjust only the light theme. */
 @media (prefers-color-scheme: light) {
@@ -26,7 +26,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 body.custom-title #app { margin-top: 36px; height: calc(100% - 36px); }
 body.custom-title::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 36px; -webkit-app-region: drag; }
 /* macOS: the three window buttons sit over the top of the sidebar */
-body.mac #sidebar-top { padding-left: 74px; justify-content: space-between; -webkit-app-region: drag; }   /* even spacing: the 7 buttons share the room left by the window buttons */
+body.mac #sidebar-top { padding-left: 74px; justify-content: space-between; -webkit-app-region: drag; }   /* even spacing: the buttons share the room left by the window buttons */
 body.mac #sidebar-top button { -webkit-app-region: no-drag; }
 #sidebar-top { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 28px; }
 body.mac #sidebar-top { padding-top: 4px; }
@@ -73,6 +73,7 @@ body.dragging #favorites:empty { display: grid; min-height: 46px; border: 1.5px 
 @keyframes gira { to { transform: rotate(360deg); } }
 /* footer: space picker */
 .app-logo { width: 22px; height: 22px; margin-right: 8px; object-fit: contain; flex: none; user-select: none; }
+#sidebar-tools { display: flex; align-items: center; justify-content: space-around; padding-top: 6px; border-top: 1px solid var(--border); }   /* terminal, settings, edit: at the bottom so the top row stays short and the sidebar can be narrow */
 #footer { display: flex; align-items: center; gap: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
 .space-dot { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; opacity: .6; position: relative; }
 .space-dot::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--c); }
@@ -137,7 +138,7 @@ body.dragging #favorites:empty { display: grid; min-height: 46px; border: 1.5px 
 /* classic layout: address bar on top and tabs in a row */
 body[data-tab-layout="top"] #app { flex-direction: column; }
 body[data-tab-layout="top"] #sidebar { width: auto; flex-direction: row; align-items: center; padding: 6px 8px 0; gap: 4px; }
-body[data-tab-layout="top"] #sidebar-top, body[data-tab-layout="top"] #pill, body[data-tab-layout="top"] #favorites, body[data-tab-layout="top"] #footer { display: none; }
+body[data-tab-layout="top"] #sidebar-tools, body[data-tab-layout="top"] #sidebar-top, body[data-tab-layout="top"] #pill, body[data-tab-layout="top"] #favorites, body[data-tab-layout="top"] #footer { display: none; }
 body[data-tab-layout="top"] #tabs { flex-direction: row; border: 0; padding: 0; overflow-x: auto; overflow-y: hidden; align-items: center; }
 body[data-tab-layout="top"] .tab { width: 190px; flex: none; }
 body[data-tab-layout="top"] #bar { display: flex; gap: 6px; align-items: center; height: var(--bar-height); padding: 6px 8px; flex: none; }

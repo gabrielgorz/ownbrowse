@@ -377,8 +377,8 @@ The installer only shrinks by switching engines (Tauri), which loses consistency
 
 ## 12. Community and contributing **[PROPOSAL]**
 
-- **License: pending decision.** MIT/Apache (anyone can close a derivative) or GPL (derivatives stay open). It must be settled **before** the first outside contribution.
-- Minimum package to contribute: `CONTRIBUTING.md`, a plugin template (a mold repository), `docs/decisions/` with short decision records (one file per decision), and the CI from section 10.
+- **License: MIT** (decided). Anyone can use, change and even close a derivative; the point is a low barrier for contributors and plugin authors. `LICENSE` is in the repository.
+- Minimum package to contribute: `CONTRIBUTING.md` and `SECURITY.md` (both exist), a plugin template (a mold repository: `examples/plugins/` for now), `docs/decisions/` with short decision records (one file per decision), and the CI from section 10.
 - **Review rule:** every change that adds an IPC command, a permission or an action needs a test and a note in `docs/decisions/`.
 - Plugins belong to whoever creates them, in their own repositories: the project only keeps the contract (`api`), the mold repository and the optional curated list.
 - **Language:** the code, comments, identifiers, file formats and docs are in English; the interface starts in English and translations are welcome.
@@ -400,11 +400,11 @@ The installer only shrinks by switching engines (Tauri), which loses consistency
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
 | 1 | Technical base | Electron · Chromium fork · Firefox fork · Tauri | Electron for now; reassess in phase 2 |
-| 2 | License | MIT/Apache · GPL | decide before accepting outside contributions |
+| 2 | License | MIT/Apache · GPL | **resolved: MIT** |
 | 3 | Name | **resolved: Ownbrowse** ("browse what is yours") | a web search found no product, company or mark with that name; it was NOT checked in a trademark registry (USPTO/INPI): do that before a public release. "Owlbrowse" was dropped: two products called "Owl Browser" already exist |
 | 4 | Plugin installation | the system's git · a download by the browser | **resolved in v0:** the system's git (or a local folder), with the locks of §6.5; without git, the error says so. Reassess a browser download if git is missing for non-technical people |
 | 5 | Plugin registry | none · a curated git list | a curated list, optional and off by default |
-| 6 | Code signing | launch unsigned · fund it | unsigned at first, warning about it |
+| 6 | Code signing | launch unsigned · fund it | **resolved: launch unsigned**, warning about it in the README; revisit if the project grows |
 | 7 | Language of the guide and the docs | PT-BR · EN · both | **resolved:** code, docs and the agent guide in English; the interface in English with a pt-BR translation (`settings.language`, `locales/pt-BR.json`) |
 
 ## 15. How to confirm what is said here

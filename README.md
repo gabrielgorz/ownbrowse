@@ -82,6 +82,12 @@ The logo is a seal (a round stamp with an "O"). It shows at the bottom of the si
 ## Language
 The code, identifiers, file formats and docs are in English, so anyone can contribute. The interface is in English with a **pt-BR translation**: `"language": "auto"` in `settings.json` follows the system language (or pick `"en"` / `"pt-BR"`). To add a language, see `i18n.js` and `locales/`. The agent guide is always in English.
 
+## Installing an unsigned build
+The installers are **not code-signed** yet, so macOS and Windows warn that the app is from an unidentified developer. On macOS: open the app once with right click, **Open**, then confirm (or *System Settings, Privacy & Security, Open Anyway*). On Windows: *More info*, then *Run anyway*. Check the download against `SHA256SUMS.txt` in the release.
+
+## License
+MIT, see [`LICENSE`](LICENSE). Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md); security reports go through [`SECURITY.md`](SECURITY.md).
+
 ## Architecture and contributing
 Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): how it works today, the security model, the git plugins proposal, the roadmap and the open decisions.
 

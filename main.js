@@ -240,6 +240,15 @@ function askPermission(wc, permission, cb, det) {
   });
   showRequest();
 }
+// Sites like Google choose their dark theme on the SERVER, from the Sec-CH-Prefers-Color-Scheme request header (matchMedia alone is too late: the page already arrived white).
+// Electron does not send it, so we do, the way Chrome does: on page navigations to secure origins, with the theme the person chose (settings.theme) or the system's.
+const hintedSessions = new WeakSet();
+function hookThemeHint(ses) {
+  if (hintedSessions.has(ses)) return; hintedSessions.add(ses);
+  ses.webRequest.onBeforeSendHeaders({ urls: ["https://*/*", "http://127.0.0.1/*", "http://localhost/*"], types: ["mainFrame", "subFrame"] }, (d, cb) => {
+    cb({ requestHeaders: { ...d.requestHeaders, "Sec-CH-Prefers-Color-Scheme": nativeTheme.shouldUseDarkColors ? "dark" : "light" } });
+  });
+}
 function hookDownloads(ses) {   // once per session (each space has its own)
   if (sessionsOn.has(ses)) return;
   sessionsOn.add(ses);
@@ -373,7 +382,7 @@ function createView(a) {
   const partition = partitionOf(a.space);
   const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: partition } });
   const wc = view.webContents;
-  hookDownloads(wc.session);
+  hookDownloads(wc.session); hookThemeHint(wc.session);
   a.view = view;
   wc.on("page-title-updated", (_e, t) => { a.title = t; state(); if (a.pinned) save(); });
   wc.on("page-favicon-updated", (_e, icons) => { const f = icons.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; a.faviconData = ""; loadIcon(a, wc.session); if (a.pinned) save(); } });   // the URL is kept; the icon arrives as data:
@@ -707,6 +716,7 @@ async function selftest() {
     ok(tr("opens with one tab and the icon arrives as data: (the interface fetches nothing)"), tabs.length === 1 && /^https?:/.test(tabs[0].favicon || "") && (tabs[0].faviconData || "").startsWith("data:image/") && (await js("document.querySelector('.tab img.favicon, .fav img.favicon')?.src.startsWith('data:image/') === true")), (tabs[0]?.favicon || "").slice(0, 40));
     ok(tr("arc layout: page next to the sidebar"), activeTab().view.getBounds().x > 200, `x=${activeTab().view.getBounds().x}`);
 
+    app.focus({ steal: true }); win.focus(); await wait(300);   // the OS must consider the window active, or no webContents can hold the keyboard focus
     activeTab().view.webContents.focus(); await wait(300);   // the keyboard focus is in the page, as when someone is reading it
     HANDLERS["palette-new-tab"](); await wait(500);
     ok(tr("Cmd/Ctrl+T: the command bar opens with the keyboard already in its box (no click needed)"), win.webContents.isFocused() && (await js("document.activeElement?.id")) === "palette-input", `focused=${win.webContents.isFocused()}`);
@@ -803,6 +813,13 @@ async function selftest() {
     ok(tr("light theme: sites also see prefers-color-scheme: light"), await activeTab().view.webContents.executeJavaScript("matchMedia('(prefers-color-scheme: light)').matches"));
     fs.writeFileSync(settingsPath, settingsOrig);
     ok(tr("dark theme comes back on revert"), await until(async () => (await js("matchMedia('(prefers-color-scheme: dark)').matches")) && (await js("getComputedStyle(document.documentElement).getPropertyValue('--background').trim()")) === "#101015"));
+    // sites like Google pick their dark theme on the server from Sec-CH-Prefers-Color-Scheme: we send it on page navigations, with the chosen theme, and never on subresources
+    const hints = []; const srvHint = require("node:http").createServer((q, r) => { hints.push([q.url, q.headers["sec-ch-prefers-color-scheme"] || ""]); r.writeHead(200, { "content-type": "text/html" }); r.end("<html><body><p>x</p><img src='/img.png'></body></html>"); }); await new Promise(r => srvHint.listen(0, "127.0.0.1", r));
+    const goHint = async () => { const t = newTab(`http://127.0.0.1:${srvHint.address().port}/page`); await until(() => !t.loading, 8000); await wait(500); closeTab(t.id); };
+    await goHint(); const darkHint = hints.find(h => h[0] === "/page")?.[1]; hints.length = 0;
+    fs.writeFileSync(settingsPath, settingsOrig.replace('"theme": "dark"', '"theme": "light"')); await until(isLight); await goHint();
+    const lightHint = hints.find(h => h[0] === "/page")?.[1], imgHint = hints.find(h => h[0] === "/img.png")?.[1]; srvHint.close(); fs.writeFileSync(settingsPath, settingsOrig); await until(async () => (await js("matchMedia('(prefers-color-scheme: dark)').matches")), 8000);
+    ok(tr("dark theme: page navigations carry Sec-CH-Prefers-Color-Scheme (dark with the dark theme, light with the light one), subresources do not"), darkHint === "dark" && lightHint === "light" && imgHint === "", JSON.stringify([darkHint, lightHint, imgHint]));
 
     // ---- a real download, from a local server that tries to leave the folder and use forbidden characters in the name
     const srv = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": 'attachment; filename="../../evil<>.txt"' }); r.end("hello"); });

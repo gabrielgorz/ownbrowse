@@ -448,22 +448,21 @@ for (const [id, name] of [["#back", "back"], ["#forward", "forward"], ["#reload"
   $(id).replaceChildren(icon(name)); $(id).onclick = () => nav.action(name);
 }
 for (const [id, ic, mode] of [["#terminal", "terminal", "terminals"], ["#terminal2", "terminal", "terminals"], ["#edit", "spark", "agent"], ["#edit2", "spark", "agent"], ["#config", "gear", "config"], ["#config2", "gear", "config"]]) { $(id).replaceChildren(icon(ic)); $(id).onclick = () => mode === "config" ? openSettings() : openPalette(mode); }
-// Collapsible sidebar (arc layout): the choice is a per-person convenience kept in this window's localStorage.
+// Collapsible sidebar (arc layout): the choice is a per-person convenience kept in ui.json (main process).
 const syncWindowButtons = () => nav.windowButtons(!document.body.classList.contains("sidebar-collapsed") || document.body.classList.contains("sidebar-peek"));   // the macOS window buttons go away with the sidebar
-function setSidebar(collapsed) { document.body.classList.toggle("sidebar-collapsed", collapsed); if (typeof endPeek === "function") endPeek(); $("#sidebar-reveal").hidden = !collapsed; try { localStorage.setItem("sidebarCollapsed", collapsed ? "1" : ""); } catch { /* private mode */ } syncWindowButtons(); }
+function setSidebar(collapsed) { document.body.classList.toggle("sidebar-collapsed", collapsed); if (typeof endPeek === "function") endPeek(); $("#sidebar-reveal").hidden = !collapsed; nav.uiSet({ sidebarCollapsed: collapsed }); syncWindowButtons(); }
 const toggleSidebar = () => { if (document.body.dataset.tabLayout === "arc") setSidebar(!document.body.classList.contains("sidebar-collapsed")); };
 for (const id of ["#sidebar-toggle", "#sidebar-reveal"]) { $(id).replaceChildren(icon("sidebar")); $(id).onclick = toggleSidebar; }
 nav.onToggleSidebar(toggleSidebar);
-// Resizable sidebar: drag the edge, double-click for the default. The width is a per-person convenience (localStorage), kept within limits.
+// Resizable sidebar: drag the edge, double-click for the default. The width is a per-person convenience (ui.json), kept within limits.
 const SIDEBAR_MAX = 560, sidebarMin = () => document.body.classList.contains("mac") ? 320 : 220;   // on macOS the 7 buttons must fit beside the window buttons (read late: "mac" is set when the main process answers)
 const setSidebarWidth = px => document.documentElement.style.setProperty("--sidebar-width", `${Math.min(SIDEBAR_MAX, Math.max(sidebarMin(), Math.round(px)))}px`);
-try { const w = Number(localStorage.getItem("sidebarWidth")); if (w) setSidebarWidth(w); } catch { /* no storage */ }
 { const r = $("#sidebar-resizer");
   r.addEventListener("pointerdown", ev => { r.setPointerCapture(ev.pointerId); document.body.classList.add("resizing"); });
   r.addEventListener("pointermove", ev => { if (document.body.classList.contains("resizing")) setSidebarWidth(ev.clientX); });
-  const stop = () => { if (!document.body.classList.contains("resizing")) return; document.body.classList.remove("resizing"); try { localStorage.setItem("sidebarWidth", parseInt(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width"), 10)); } catch { /* private mode */ } };
+  const stop = () => { if (!document.body.classList.contains("resizing")) return; document.body.classList.remove("resizing"); nav.uiSet({ sidebarWidth: parseInt(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width"), 10) }); };
   r.addEventListener("pointerup", stop); r.addEventListener("pointercancel", stop);
-  r.addEventListener("dblclick", () => { document.documentElement.style.removeProperty("--sidebar-width"); try { localStorage.removeItem("sidebarWidth"); } catch { /* private mode */ } }); }
+  r.addEventListener("dblclick", () => { document.documentElement.style.removeProperty("--sidebar-width"); nav.uiSet({ sidebarWidth: null }); }); }
 // Collapsed: the mouse at the left edge shows the sidebar for a moment (it goes away when the mouse leaves it).
 let peekTimer, peekWanted = false;
 let outTimer;
@@ -475,7 +474,6 @@ $("#sidebar-edge").addEventListener("mouseenter", () => peek(true));
 $("#sidebar").addEventListener("mouseenter", () => { if (document.body.classList.contains("sidebar-peek")) peek(true); });
 $("#sidebar").addEventListener("mouseleave", () => peek(false));
 document.documentElement.addEventListener("mouseleave", () => peek(false));
-try { if (localStorage.getItem("sidebarCollapsed")) setSidebar(true); } catch { /* no storage */ }
 $("#pill").onclick = $("#pill2").onclick = () => openPalette("current");
 $("#star").onclick = $("#star2").onclick = () => nav.bookmarkPage();
 new ResizeObserver(measureArea).observe($("#content"));
@@ -484,4 +482,4 @@ nav.onConfigChanged(applyConfig);
 nav.onDownloadsChanged(renderDownloads);
 nav.onOpenPalette((m, shot) => openPalette(m, "", shot));
 nav.onOpenSettings(() => openSettings());
-nav.ready().then(r => { if (r.platform === "darwin") document.body.classList.add("mac"); if (r.customTitle) document.body.classList.add("custom-title"); applyConfig(r); });
+nav.ready().then(r => { if (r.platform === "darwin") document.body.classList.add("mac"); if (r.customTitle) document.body.classList.add("custom-title"); applyConfig(r); if (r.ui?.sidebarWidth) setSidebarWidth(r.ui.sidebarWidth); if (r.ui?.sidebarCollapsed) setSidebar(true); });

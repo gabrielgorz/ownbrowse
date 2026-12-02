@@ -528,7 +528,14 @@ async function pageSnapshot(width = 640) {
 async function openPalette(mode) { focusInterface(); const shot = await pageSnapshot(); win?.webContents.send("palette", mode, shot); }
 
 // ---------------------------------------------------------------- bridge with the interface (only these commands exist)
-ipcMain.handle("ready", () => { loadConfig(); state(); return { settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
+// Small interface choices of this person (sidebar width / collapsed): a file in userData, not localStorage, which is lost if the app quits before the browser engine flushes it.
+const UI_FILE = () => path.join(app.getPath("userData"), "ui.json");
+const readUi = () => { try { const u = JSON.parse(fs.readFileSync(UI_FILE(), "utf8")); return { sidebarWidth: Number.isFinite(u.sidebarWidth) ? u.sidebarWidth : null, sidebarCollapsed: u.sidebarCollapsed === true }; } catch { return { sidebarWidth: null, sidebarCollapsed: false }; } };
+ipcMain.on("ui-set", (_e, patch) => {
+  const u = readUi(); if (patch && (patch.sidebarWidth === null || Number.isFinite(patch.sidebarWidth))) u.sidebarWidth = patch.sidebarWidth; if (patch && typeof patch.sidebarCollapsed === "boolean") u.sidebarCollapsed = patch.sidebarCollapsed;
+  try { const tmp = UI_FILE() + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(u)); fs.renameSync(tmp, UI_FILE()); } catch { /* losing a width is harmless */ }
+});
+ipcMain.handle("ready", () => { loadConfig(); state(); return { ui: readUi(), settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; position(); });
 ipcMain.on("new-tab", (_e, input) => newTab(typeof input === "string" ? input : undefined));
 ipcMain.on("close-tab", (_e, id) => closeTab(id));
@@ -738,9 +745,11 @@ async function selftest() {
     ok(tr("arc layout: page next to the sidebar"), activeTab().view.getBounds().x > 200, `x=${activeTab().view.getBounds().x}`);
     // resizable sidebar: dragging the edge moves the page; limits hold; double-click goes back to the default
     const dragEdge = x => js(`(() => { const r = document.querySelector('#sidebar-resizer'); r.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: 300 })); r.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: ${x} })); r.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 })); })()`);
-    const x0 = activeTab().view.getBounds().x; await dragEdge(400); await wait(500); const xWide = activeTab().view.getBounds().x; await dragEdge(50); await wait(500); const xMin = activeTab().view.getBounds().x; await dragEdge(2000); await wait(500); const xMax = activeTab().view.getBounds().x;
+    const x0 = activeTab().view.getBounds().x; await dragEdge(400); await wait(500); const xWide = activeTab().view.getBounds().x, savedWide = readUi().sidebarWidth; await dragEdge(50); await wait(500); const xMin = activeTab().view.getBounds().x; await dragEdge(2000); await wait(500); const xMax = activeTab().view.getBounds().x;
     await js("document.querySelector('#sidebar-resizer').dispatchEvent(new MouseEvent('dblclick'))"); await wait(500); const xDef = activeTab().view.getBounds().x;
-    ok(tr("sidebar resizes by dragging its edge (limits hold, double-click restores the default width)"), xWide === 400 && xMin >= 220 && xMin < x0 + 1 && xMax === 560 && xDef === x0, `${x0} ${xWide} ${xMin} ${xMax} ${xDef}`);
+    const savedDefault = readUi().sidebarWidth;
+    ok(tr("sidebar resizes by dragging its edge (limits hold, double-click restores the default width)"), xWide === 400 && xMin >= 220 && xMin < x0 + 1 && xMax === 560 && xDef === x0 && savedWide === 400 && savedDefault === null, `${x0} ${xWide} ${xMin} ${xMax} ${xDef} saved=${savedWide}/${savedDefault}`);
+    ok(tr("sidebar width and collapsed state are remembered in a file (survive reopening); invalid files fall back to the defaults"), (() => { const before = readUi(); fs.writeFileSync(UI_FILE(), "not json"); const bad = readUi(); fs.writeFileSync(UI_FILE(), JSON.stringify(before)); return bad.sidebarWidth === null && bad.sidebarCollapsed === false; })());
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xHidden = activeTab().view.getBounds().x, revealShown = await js("!document.querySelector('#sidebar-reveal').hidden && getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
     const buttonsHiddenCollapsed = windowButtonsHidden;

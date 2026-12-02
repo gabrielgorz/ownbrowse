@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 const listen = (channel, fn) => ipcRenderer.on(channel, (_e, ...data) => fn(...data));
 contextBridge.exposeInMainWorld("nav", {
-  ready: () => ipcRenderer.invoke("ready"),
+  ready: () => ipcRenderer.invoke("ready"), uiSet: patch => ipcRenderer.send("ui-set", patch),
   peek: on => ipcRenderer.invoke("peek", !!on),
   windowButtons: visible => ipcRenderer.send("window-buttons", !!visible),
   area: r => ipcRenderer.send("area", { x: r.x, y: r.y, width: r.width, height: r.height }),

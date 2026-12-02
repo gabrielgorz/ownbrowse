@@ -867,5 +867,10 @@
  "Careful": "Cuidado",
  "Sites": "Sites",
  "Appearance": "Aparência",
- "Security": "Segurança"
+ "Security": "Segurança",
+ "Factory version": "Versão de fábrica",
+ "Use the factory version": "Usar a versão de fábrica",
+ "The browser as it ships. Your settings, style, shortcuts, interface copy, logo and plugin styles are paused, not deleted: turn this off to get them back.": "O navegador como ele sai da fábrica. Suas configurações, estilo, atalhos, cópia da interface, logo e estilos de plugins ficam pausados, não apagados: desligue para tê-los de volta.",
+ "active": "ativo",
+ "disabled": "desativado"
 }

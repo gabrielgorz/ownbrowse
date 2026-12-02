@@ -85,6 +85,7 @@ function writeGuideEn() {   // GENERATED files (the same as Herdr's): they refle
 const INTERFACE_DIR = () => path.join(CONFIG, "interface");
 let currentInterface = { use: "default" };
 function interfaceInfo() {
+  if (factory) return { use: "default" };   // the interface copy is paused too
   const dir = INTERFACE_DIR(); let manifest = null;
   try { manifest = JSON.parse(fs.readFileSync(path.join(dir, "interface.json"), "utf8")); } catch { /* missing or bad: chooseInterface decides */ }
   return chooseInterface({ hasDir: fs.existsSync(dir), hasIndex: fs.existsSync(path.join(dir, "index.html")), manifest });
@@ -119,16 +120,19 @@ function restoreConfig() {
 }
 
 // ---------------------------------------------------------------- config (files the agent edits)
-function read(name) { return fs.readFileSync(path.join(CONFIG, name), "utf8"); }
+// "Factory version": the browser as it ships. The person's settings, keys, style, interface copy, logo/icon and plugin styles are PAUSED, not deleted; the flag lives in ui.json (outside the folder the agent edits).
+let factory = false;
+function read(name) { return fs.readFileSync(path.join(factory ? path.join(__dirname, "defaults") : CONFIG, name), "utf8"); }
 // The logo shown in the sidebar and the Dock/window icon: the person's file if it is acceptable, otherwise ours. Never throws: a bad file is just ignored.
 function readLogo() {
   if (cfg.settings?.show_logo === false) return "";
-  for (const name of BR.LOGO_FILES) {
+  for (const name of factory ? [] : BR.LOGO_FILES) {
     try { const p = path.join(CONFIG, name), st = fs.lstatSync(p); if (!st.isFile() || st.size > BR.MAX_LOGO) continue; const url = BR.logoDataUrl(name, fs.readFileSync(p)); if (url) return url; } catch { /* no such file */ }
   }
   return BR.logoDataUrl("logo.svg", fs.readFileSync(path.join(__dirname, "assets", "logo.svg")));
 }
 function iconPath() {   // icon.png in the config folder wins when it is a real PNG of a sane size; otherwise the default one
+  if (factory) return path.join(__dirname, "assets", "icon.png");
   try { const p = path.join(CONFIG, BR.ICON_FILE), st = fs.lstatSync(p); if (st.isFile() && BR.isPng(fs.readFileSync(p), BR.MAX_ICON) && !nativeImage.createFromPath(p).isEmpty()) return p; } catch { /* no such file */ }
   return path.join(__dirname, "assets", "icon.png");
 }
@@ -152,12 +156,12 @@ function loadConfig() {
   const filePath = path.join(CONFIG, "error.txt");
   if (errors.length) fs.writeFileSync(filePath, errors.join("\n") + "\n"); else fs.rmSync(filePath, { force: true });
   buildMenu(); applyIcon();   // the icon follows icon.png in the config folder (it reloads by itself like everything else)
-  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("config", { settings: cfg.settings, css: cssTotal(), logo: readLogo(), language: i18n.language, catalog: i18n.catalogOf(i18n.language), errors: currentInterface.notice ? [...errors, currentInterface.notice] : errors });   // the interface notice is not a config error: it only shows, it does not go to error.txt
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("config", { factory, settings: cfg.settings, css: cssTotal(), logo: readLogo(), language: i18n.language, catalog: i18n.catalogOf(i18n.language), errors: currentInterface.notice ? [...errors, currentInterface.notice] : errors });   // the interface notice is not a config error: it only shows, it does not go to error.txt
 }
 const marks = () => [...CONFIG_FILES, ...BR.LOGO_FILES, BR.ICON_FILE].map(n => { try { return fs.statSync(path.join(CONFIG, n)).mtimeMs; } catch { return 0; } }).join(",");
 let seenMark = "";
 // The plugins' CSS comes BEFORE the person's: their style.css always wins.
-const cssTotal = () => (plugins ? plugins.css() + "\n" : "") + cfg.css;
+const cssTotal = () => (plugins && !factory ? plugins.css() + "\n" : "") + cfg.css;
 let windowClosed = false;
 function watch() {
   let t;
@@ -534,11 +538,19 @@ async function openPalette(mode) { focusInterface(); const shot = await pageSnap
 // ---------------------------------------------------------------- bridge with the interface (only these commands exist)
 // Small interface choices of this person (sidebar width / collapsed): a file in userData, not localStorage, which is lost if the app quits before the browser engine flushes it.
 const UI_FILE = () => path.join(app.getPath("userData"), "ui.json");
-const readUi = () => { try { const u = JSON.parse(fs.readFileSync(UI_FILE(), "utf8")); return { sidebarWidth: Number.isFinite(u.sidebarWidth) ? u.sidebarWidth : null, sidebarCollapsed: u.sidebarCollapsed === true }; } catch { return { sidebarWidth: null, sidebarCollapsed: false }; } };
+const readUi = () => { try { const u = JSON.parse(fs.readFileSync(UI_FILE(), "utf8")); return { factory: u.factory === true, sidebarWidth: Number.isFinite(u.sidebarWidth) ? u.sidebarWidth : null, sidebarCollapsed: u.sidebarCollapsed === true }; } catch { return { factory: false, sidebarWidth: null, sidebarCollapsed: false }; } };
 ipcMain.on("ui-set", (_e, patch) => {
   const u = readUi(); if (patch && (patch.sidebarWidth === null || Number.isFinite(patch.sidebarWidth))) u.sidebarWidth = patch.sidebarWidth; if (patch && typeof patch.sidebarCollapsed === "boolean") u.sidebarCollapsed = patch.sidebarCollapsed;
+  if (patch && typeof patch.factory === "boolean") u.factory = patch.factory;
   try { const tmp = UI_FILE() + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(u)); fs.renameSync(tmp, UI_FILE()); } catch { /* losing a width is harmless */ }
+  if (patch && typeof patch.factory === "boolean") setFactory(patch.factory);
 });
+function setFactory(on) {   // the toggle in the gear: pauses/resumes everything the person customized, without touching their files
+  if (factory === on) return; factory = on;
+  const before = currentInterface.use; loadConfig();
+  if (interfaceInfo().use !== before && win && !win.isDestroyed()) loadInterface().then(() => loadConfig()).catch(() => {});   // reloads only when a copy of the interface was involved
+  try { refreshWelcome(); } catch { /* starting */ }
+}
 // The gear edits a few plain preferences of settings.json (whitelisted, validated, other keys untouched). The security choice is NOT here: it lives sealed outside the folder.
 function writeSetting(key, value) {
   if (!Object.hasOwn(WELCOME.SETTINGS, key) || !WELCOME.SETTINGS[key].includes(value)) return { ok: false, error: tr("that setting cannot be changed here") };
@@ -551,7 +563,7 @@ function writeSetting(key, value) {
 }
 ipcMain.handle("setting-set", (_e, key, value) => writeSetting(key, value));
 ipcMain.handle("welcome-setting", (e, key, value) => { const t = welcomeTab(); if (!t || t.view?.webContents.id !== e.sender.id) return { ok: false, error: "" }; return writeSetting(key, value); });   // only the welcome tab itself
-ipcMain.handle("ready", () => { loadConfig(); state(); return { ui: readUi(), settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
+ipcMain.handle("ready", () => { loadConfig(); state(); return { ui: readUi(), factory, settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; position(); });
 ipcMain.on("new-tab", (_e, input) => newTab(typeof input === "string" ? input : undefined));
 ipcMain.on("close-tab", (_e, id) => closeTab(id));
@@ -693,7 +705,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
 } else app.whenReady().then(() => {
   // The interface (default or clone) has no network: only local files and data:. Tabs use other sessions and do not go through here.
   session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !interfaceRequest(d.url, d.resourceType) }));
-  seed();
+  seed(); factory = readUi().factory;   // the toggle in the gear survives restarts
   writeGuide();
   security = createSecurity({ DATA_DIR: app.getPath("userData"), key: () => sealKey(true) });
   const automatic = () => !security.askFor();

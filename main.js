@@ -121,7 +121,7 @@ function carregaConfig() {
   const arq = path.join(CONFIG, "erro.txt");
   if (erros.length) fs.writeFileSync(arq, erros.join("\n") + "\n"); else fs.rmSync(arq, { force: true });
   montaMenu();
-  win?.webContents.send("config", { ajustes: cfg.ajustes, css: cssTotal(), erros: interfaceAtual.aviso ? [...erros, interfaceAtual.aviso] : erros });   // o aviso da interface nao e erro de config: so aparece, nao vai para erro.txt
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("config", { ajustes: cfg.ajustes, css: cssTotal(), erros: interfaceAtual.aviso ? [...erros, interfaceAtual.aviso] : erros });   // o aviso da interface nao e erro de config: so aparece, nao vai para erro.txt
 }
 const marcas = () => ARQS_CONFIG.map(n => { try { return fs.statSync(path.join(CONFIG, n)).mtimeMs; } catch { return 0; } }).join(",");
 let marcaVista = "";

@@ -1032,8 +1032,12 @@ async function selftest() {
     await drag(t3.id, `.tab[data-id="${t1.id}"]`);
     const after = order();
     ok(tr("drag: dropping on a tab puts it before that tab"), after.indexOf(t3.id) === after.indexOf(t1.id) - 1 && after.length === before.length, tr("{0} tabs", before.length));
-    await dnd("dragstart", `.tab[data-id="${t2.id}"]`); await dnd("dragover", "#favorites"); await dnd("drop", "#favorites"); await wait(400);
-    ok(tr("drag: dropping on the favorites area pins the tab"), t2.pinned === true && JSON.parse(fs.readFileSync(STATE_FILE(), "utf8")).spaces.find(e => e.id === space).pinnedTabs.some(f => f.url.includes("example.org")));
+    await dnd("dragstart", `.tab[data-id="${t2.id}"]`); await dnd("dragover", "#favorites"); await dnd("drop", "#favorites");
+    // The drop goes through IPC, and later page events can restart the 400 ms save timer.
+    const pinnedByDrop = await until(async () => t2.pinned === true &&
+      await js(`!!document.querySelector('#favorites .fav[data-id="${t2.id}"]')`) &&
+      JSON.parse(fs.readFileSync(STATE_FILE(), "utf8")).spaces.find(e => e.id === t2.space)?.pinnedTabs.some(f => f.url === t2.url));
+    ok(tr("drag: dropping on the favorites area pins the tab"), pinnedByDrop);
     await dnd("dragstart", `.fav[data-id="${t2.id}"]`); await dnd("dragover", `.tab[data-id="${t1.id}"]`); await dnd("drop", `.tab[data-id="${t1.id}"]`); await wait(400);
     ok(tr("drag: dropping a favorite in the list unpins it, before the target tab"), t2.pinned === false && order().indexOf(t2.id) === order().indexOf(t1.id) - 1);
     ok(tr("drag: the body does not stay stuck in drag mode"), await js("!document.body.classList.contains('dragging')"));

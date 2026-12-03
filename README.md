@@ -76,8 +76,10 @@ settings fields take the default without touching your file, new shortcuts are o
 Preferences for the AI go in `my-instructions.md`. Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 5.1.
 
 ## Asking for a change through the "+"
-In the browser, open the **"+"** (or `Cmd/Ctrl+T`) and **type what you want different**: **"Ask the agent"** shows up (or `Cmd/Ctrl+Enter` to ask directly). Your AI agent (today **Claude Code**) makes the change in the files of your customization.
+In the browser, open the **"+"** (or `Cmd/Ctrl+T`) and **type what you want different**: **"Ask the agent"** shows up (or `Cmd/Ctrl+Enter` to ask directly). The selected agent helps change the files that customize your interface. Claude Code is the tested CLI integration; Codex and Gemini CLI are experimental.
 The first time you **approve the exact command**. Before each request the browser **takes a snapshot**, then shows **what changed file by file** and lets you **Undo** (nothing is deleted). The agent can only read and edit files, **does not run commands**, and plugins it creates **only come in after your review**.
+**GitHub Copilot (experimental):** open **Settings → AI agent → GitHub token** and use a personal fine-grained GitHub token with **Copilot Requests** permission and access to Copilot. The token is kept for this browser session only. Use **Ask GitHub Copilot** from the **+** palette. The built-in runtime proposes one supported customization at a time; inspect the proposal, then apply it or cancel. Changes can be undone during the session. No Copilot CLI installation or separate model API key is needed. The native runtime and proposal flow have been tested with synthetic responses; a live request on a real Copilot account has not been verified yet. Installing this version over an older one requires the full installer.
+
 **It already ran for real with Claude Code in a macOS session** (style requests, cancelling, **Undo** and creating a plugin that you review and install); the selftest uses a test agent. Not yet exercised with the real Claude Code: using an installed plugin's command, and a request the agent refuses for lack of capability. Limits in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), section 5.2.
 
 ## Plugins (v0: themes and commands)

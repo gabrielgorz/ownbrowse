@@ -1,4 +1,15 @@
 {
+ "GitHub Copilot (experimental)": "GitHub Copilot (experimental)",
+ "GitHub token…": "Token do GitHub…",
+ "GitHub token": "Token do GitHub",
+ "Forget token": "Esquecer token",
+ "Preparing a Copilot proposal…": "Preparando uma proposta do Copilot…",
+ "Sends your request to GitHub": "Envia seu pedido ao GitHub",
+ "Add a GitHub token in Settings to use Copilot.": "Adicione um token do GitHub em Configurações para usar o Copilot.",
+ "Copilot is unavailable. Check your token, Copilot subscription, model access and connection.": "O Copilot está indisponível. Verifique seu token, a assinatura do Copilot, o acesso ao modelo e a conexão.",
+ "Use a personal fine-grained GitHub token with Copilot Requests permission and a Copilot subscription. The token is forgotten when you quit.": "Use um token pessoal do GitHub de permissões granulares com a permissão Copilot Requests e uma assinatura do Copilot. O token é esquecido ao sair.",
+ "Enter a personal fine-grained GitHub token.": "Insira um token pessoal do GitHub de permissões granulares.",
+ "Enter GitHub tokens only in Settings.": "Insira tokens do GitHub somente em Configurações.",
  "Panel · {0}": "Painel · {0}",
  "Search or type an address": "Pesquise ou digite um endereço",
  "Remove from bookmarks": "Remover dos marcadores",
@@ -1044,9 +1055,6 @@
  "Could not write the customization file.": "Não foi possível gravar o arquivo de personalização.",
  "This customization cannot be undone now.": "Não é possível desfazer esta personalização agora.",
  "The file was edited after applying. Undo left it untouched.": "O arquivo foi editado após a aplicação. A tentativa de desfazer não o alterou.",
- "Preparing a synthetic preview…": "Preparando uma prévia simulada…",
- "Copilot test preview": "Prévia de teste do Copilot",
  "Review customization to {0}": "Revisar personalização de {0}",
- "Customization applied": "Personalização aplicada",
- "Synthetic response only": "Somente resposta simulada"
+ "Customization applied": "Personalização aplicada"
 }

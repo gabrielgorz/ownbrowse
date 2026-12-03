@@ -7,7 +7,7 @@ const { validateRequest } = require("./agent.js");
 const { FILES, LIMIT, proposal } = require("./copilot.js");
 
 module.exports = function createCopilot(config, respond, busy) {
-  let pending = null, last = null;
+  let pending = null, last = null, running = false;
   const error = text => ({ ok: false, error: tr(text) });
   function read(filename) {
     const entry = fs.lstatSync(filename);
@@ -41,12 +41,14 @@ module.exports = function createCopilot(config, respond, busy) {
   async function ask(text) {
     const request = validateRequest(text);
     if (request.error) return { ok: false, error: request.error };
-    if (pending || busy()) return error("Another customization request is already open.");
+    if (pending || running || busy()) return error("Another customization request is already open.");
     const entry = pending = { id: randomUUID() };
+    running = true;
     try {
       const originals = Object.fromEntries(FILES.map(file => [file, read(path.join(config, file)).text]));
       const raw = await respond(request.request);
       if (pending !== entry) return { ok: false };
+      if (raw?.error) { pending = null; return error(raw.error); }
       const change = proposal(raw, originals);
       if (!change) { pending = null; return error("The customization proposal was invalid."); }
       entry.change = change;
@@ -55,7 +57,7 @@ module.exports = function createCopilot(config, respond, busy) {
       if (pending !== entry) return { ok: false };
       pending = null;
       return error("Could not prepare the customization preview.");
-    }
+    } finally { running = false; }
   }
   function decide(id, accept) {
     if (!pending?.change || id !== pending.id) return error("This customization preview is no longer open.");

@@ -1,6 +1,6 @@
 # Copilot runtime preflight (spec 009)
 
-The provider is not exposed in Settings. The preflight does not open Ownbrowse's
+The preflight does not open Ownbrowse's
 browser profile, authenticate, make model requests, or install or start Copilot CLI.
 
 With a clean temporary home and environment, run `electron . --probe-copilot`
@@ -45,19 +45,40 @@ entitlement for user-token requests. See [SDK authentication](https://docs.githu
 and [GitHub's fine-grained PAT requirements](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli).
 CLI setup is not needed to pass an explicit token.
 
-The pinned Node SDK accepts `github.token` with `github.useLoggedInUser: false`.
-Do not use the logged-in-user path, which can fall back to GitHub CLI, or the
-SDK OAuth path from the preflight, whose secure storage was not established.
-An authenticated implementation would need an explicit user-provided token
-kept in memory or Electron safeStorage, verified isolation from ambient runtime
-configuration, and a test with an eligible account and permission to make a
-real request. There is no token input, authenticated provider, model call or
-public Copilot option in this build.
+In the built-in interface, open **Settings → GitHub Copilot (experimental) →
+GitHub token…**. Save a personal fine-grained PAT in the masked dialog, or use
+**Forget token**. Re-enter it after quitting. In the + palette, type a
+customization request and explicitly choose **GitHub Copilot (experimental)**.
+The request text is sent to GitHub. The flow does not send browser data,
+configuration contents, or the PAT in the prompt.
 
-## Offline proposal preview
+The pinned Node SDK uses client-level `github.token` with
+`github.useLoggedInUser: false`. The SDK passes it in its private, volatile
+in-process FFI host configuration snapshot, not in `process.env`, subprocess
+arguments, or a spawned CLI. The app does not store it on disk, echo it into
+the interface, or send it to the model. The masked dialog has a separate
+sandboxed renderer and only a write-only credential IPC. No ambient
+credentials, model API key or fallback provider is configured. The runtime
+starts with an empty host environment apart from the packaged binary path
+and SDK-provided settings. That snapshot behavior depends on SDK 2.0.7 and
+must be rechecked on upgrade.
 
-Run `electron . --test --test-copilot` with a fresh temporary home and no
-inherited credentials. The built-in shell's + palette offers a test-only preview.
+The provider explicitly enables built-in Copilot API (CAPI) with GPT-4.1
+and no BYOK providers. It checks that zero tools are registered and denies
+all permission requests. A rejected credential, missing entitlement or
+model access, or a connection failure is reported without SDK error details.
+Cancellation discards the pending result, not an already sent GitHub request.
+
+## Offline verification
+
+Run `node --test test/copilot-provider.test.mjs` for the provider wiring
+fixture and `electron . --test --test-copilot` for the isolated token dialog
+and review flow, with a fresh temporary home and no inherited credentials.
+The fixture substitutes offline responses and inspects the pinned SDK's
+FFI host configuration. It does not start an authenticated native runtime.
+No eligible real account or remote model turn was exercised. Entitlement,
+model availability and native post-authentication behavior are unverified.
+
 The host accepts a bounded one-file edit: hex colors for named CSS variables,
 visual settings only, or validated shortcut bindings. It shows review text,
 applies only on confirmation, and keeps the most recent preimage in memory for

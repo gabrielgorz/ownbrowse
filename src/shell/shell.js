@@ -160,10 +160,10 @@ function closeAgentOverlay() { clearInterval(agentClock); $("#review").hidden = 
 let copilotPreview = false;
 async function askCopilot(text) {
   reviewType = "copilot-working";
-  openOverlay(tr("Preparing a synthetic preview…"), [], null, tr("Cancel"));
+  openOverlay(tr("Preparing a Copilot proposal…"), [], null, tr("Cancel"));
   const r = await nav.copilotPreview("ask", text);
   if (reviewType !== "copilot-working") return;
-  if (!r.ok) { closeAgentOverlay(); if (r.error) showNotice(tr("Copilot test preview"), r.error); return; }
+  if (!r.ok) { closeAgentOverlay(); if (r.error) showNotice(tr("GitHub Copilot (experimental)"), r.error); return; }
   reviewType = "copilot-review"; reviewId = r.id;
   openOverlay(tr("Review customization to {0}", r.file), [el("pre", { className: "rev-item", textContent: r.review })], tr("Apply"), tr("Cancel"));
 }
@@ -245,6 +245,8 @@ async function openSettings() {   // the gear: preferences in groups; the approv
       row(tr("Favorites in the sidebar"), select("cfg-favs", "favorites_view", [["icons", tr("Icons")], ["list", tr("List")]]))),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("AI agent") }),
       row(tr("Program that answers requests"), select("cfg-agent", "agent", [["auto", tr("First one found")], ["claude", "Claude Code"], ["codex", "Codex (experimental)"], ["gemini", "Gemini CLI (experimental)"]]), tr("Each program asks for your approval of its exact command the first time."))),
+    copilotPreview ? el("section", { className: "set-group" }, el("h3", { textContent: tr("GitHub Copilot (experimental)") }),
+      el("button", { className: "rev-button", id: "cfg-copilot-token", textContent: tr("GitHub token…"), onclick: () => nav.copilotTokenOpen() })) : null,
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Plugins") }),
       ...(plugins.length ? plugins.map(p => el("div", { className: "set-row" }, el("span", { className: "set-label" }, el("b", { textContent: tr("{0} {1}", p.name, p.version) }), el("span", { className: "rev-note", textContent: p.status !== "ok" ? (p.status === "modified" ? tr("MODIFIED: turned off until you review") : p.status) : (p.enabled ? tr("active") : tr("disabled")) + ((p.commands || []).length ? " · " + p.commands.join(" · ") : "") })))) : [el("div", { className: "rev-note", textContent: tr("No plugins installed") })]),
       el("button", { className: "rev-button", textContent: tr("Manage plugins…"), onclick: () => { closeAgentOverlay(); openPalette("plugins"); } })),
@@ -294,7 +296,7 @@ function closeReview(accept) {
     closeAgentOverlay();
     if (!reviewing && accept) return;
     nav.copilotPreview(reviewing ? "decide" : "undo", id, ...(reviewing ? [accept] : [])).then(r => {
-      if (!r.ok) { if (r.error) showNotice(tr("Copilot test preview"), r.error); return; }
+      if (!r.ok) { if (r.error) showNotice(tr("GitHub Copilot (experimental)"), r.error); return; }
       if (reviewing && accept) {
         reviewType = "copilot-applied"; reviewId = id;
         openOverlay(tr("Customization applied"), [], tr("Keep"), tr("Undo"));
@@ -520,7 +522,7 @@ function computeItems() {
   else if (q) r.push({ label: `${mode === "current" ? tr("Go to") : tr("Open")} «${q}»`, hint: "Enter", f: () => nav.open(q, mode) });
   if (q && !isNewSpace) for (const sp of E.spaces.filter(x => x.id !== E.space && x.name.toLowerCase().includes(ql))) r.push({ label: tr("Switch to space «{0}»", sp.name), hint: tr("space"), spaceItem: true, f: () => nav.selectSpace(sp.id) });   // typing a space name finds it
   if (q.length >= 3 && !isNewSpace) r.push({ label: tr("Ask the agent: «{0}»", q), hint: tr("changes the browser · ⌘/Ctrl+Enter"), agent: true, f: () => askAgent(q) });   // the "+" also works for asking for a change
-  if (copilotPreview && q.length >= 3 && !isNewSpace) r.push({ label: tr("Copilot test preview"), hint: tr("Synthetic response only"), f: () => askCopilot(q) });
+  if (copilotPreview && q.length >= 3 && !isNewSpace) r.push({ label: tr("GitHub Copilot (experimental)"), hint: tr("Sends your request to GitHub"), f: () => askCopilot(q) });
   const tabs = E.tabs.filter(a => a.id !== E.active && (!q || tr("{0} {1}", a.title, a.url).toLowerCase().includes(ql)));
   for (const a of tabs.slice(0, 6)) r.push({ label: a.title || a.url, hint: (E.spaces.find(x => x.id === a.space)?.name === spaceName ? "" : (E.spaces.find(x => x.id === a.space) || {}).name) || "tab", tabItem: a, f: () => nav.selectTab(a.id) });
   if (q.length >= 2 && !isNewSpace) for (const n of notesListState.filter(n => `${n.title}\n${n.text}`.toLowerCase().includes(ql)).slice(0, 3)) r.push({ label: n.title, hint: tr("note"), note: true, f: () => openNote(n) });   // a saved note shows up when you search for it

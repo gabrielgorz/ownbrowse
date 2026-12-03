@@ -1013,6 +1013,7 @@ async function paletteChecks(ok) {
   const common = activeTab();
   const pixel = nativeImage.createFromBitmap(Buffer.from([0, 0, 255, 255]), { width: 1, height: 1 });
   const shot = () => js("document.documentElement.style.getPropertyValue('--page-shot')");
+  const shotKind = value => value.startsWith("url(") ? "image" : value || "unset";
   const clear = async () => { await js("closePalette()"); await until(() => !palette); };
   const captures = [];
   let focusedFirst;
@@ -1065,11 +1066,18 @@ async function paletteChecks(ok) {
     const pending = openPalette("current");
     captures.shift()();
     await pending;
-    const applied = (await shot()).startsWith("url(");
+    // Sending IPC is not a renderer acknowledgement. The tabs event follows backdrop revocation.
+    await until(async () => (await shot()).startsWith("url("));
+    const beforeSwitch = await shot();
     activateTab(common.id);
+    const left = await until(() => js(`E.active === ${common.id}`));
     const afterSwitch = await shot();
     activateTab(priv.id);
-    ok("An applied private backdrop is cleared on leaving and stays cleared on return", applied && afterSwitch === "none" && await shot() === "none");
+    const returned = await until(() => js(`E.active === ${priv.id}`));
+    const afterReturn = await shot();
+    ok("An applied private backdrop is cleared on leaving and stays cleared on return", beforeSwitch.startsWith("url(")
+      && left && afterSwitch === "none" && returned && afterReturn === "none",
+    `applied=${shotKind(beforeSwitch)} left=${left}/${shotKind(afterSwitch)} returned=${returned}/${shotKind(afterReturn)}`);
 
     const other = newTab("about:blank");
     activateTab(priv.id);
@@ -1086,6 +1094,8 @@ async function paletteChecks(ok) {
       await loadInterface();
       await js("window.paletteEvents = []; void nav.onOpenPalette((...args) => paletteEvents.push(args))");
       await HANDLERS["palette-new-tab"]();
+      const eventCount = () => js("paletteEvents.length");
+      await until(async () => (await eventCount()) >= 1);
       ok("A clone opens in private space without receiving a capture", !captures.length
         && await js("JSON.stringify(paletteEvents) === JSON.stringify([['new', '']])"));
       await clear();
@@ -1093,11 +1103,17 @@ async function paletteChecks(ok) {
       const restoreCloneCapture = hold(common);
       try {
         const clonedOpen = HANDLERS["palette-new-tab"]();
-        const beforeCapture = await js("paletteEvents.length");
+        const beforeCapture = await eventCount();
         captures.shift()();
         await clonedOpen;
+        await until(async () => (await eventCount()) >= 2);
+        const [count, argc, newMode, hasImage] = await js(`[
+          paletteEvents.length, paletteEvents[1]?.length, paletteEvents[1]?.[0] === "new",
+          paletteEvents[1]?.[1]?.startsWith("data:image/jpeg;base64,") === true
+        ]`);
         ok("A clone still receives its public backdrop in the two-argument open", beforeCapture === 1
-          && await js("paletteEvents.length === 2 && paletteEvents[1].length === 2 && paletteEvents[1][0] === 'new' && paletteEvents[1][1].startsWith('data:image/jpeg;base64,')"));
+          && count === 2 && argc === 2 && newMode && hasImage,
+        `events=${beforeCapture}->${count} args=${argc} new=${newMode} image=${hasImage}`);
       } finally { restoreCloneCapture(); }
     } finally {
       await clear();

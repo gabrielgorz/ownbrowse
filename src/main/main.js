@@ -21,6 +21,7 @@ const createPageUx = require("./pageuxhost.js");
 const createNotes = require("./noteshost.js");
 const createPasswords = require("./passwordshost.js");
 const createSecurity = require("./securityhost.js");
+const createCodeUpdate = require("./codeupdatehost.js");
 const ARCHIVE_RULES = require("./archive.js");
 const { newKey, keyOk } = require("./seals.js");
 const { isValidMime, toDataUrl, key, isDataUrlOk, LIMIT: FAVICON_LIMIT } = require("./favicon.js");
@@ -37,6 +38,9 @@ const { VERSION: PERMISSIONS_VERSION, ASKS, ALLOWED, originOf, requestText, deci
 const SRC = path.join(__dirname, ".."), ROOT = path.join(SRC, "..");   // src/ and the repository root (package.json, defaults/, assets/, locales/, examples/)
 const SUB_FLAGS = process.argv.includes("--no-sandbox") ? ["--no-sandbox"] : [];   // the selftest starts the program again to test its command line: on Linux CI the copies need the same flag
 app.setName("Ownbrowse");   // the name in the menu bar, the Dock and the system dialogs (never "Electron")
+// The version of the code that is RUNNING: after a code update it differs from app.getVersion() (that one reads the installed bundle).
+const codeVersion = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version; } catch { return app.getVersion(); } };
+if (process.argv.includes("--version") || process.argv.includes("--code-version")) { process.stdout.write(codeVersion() + "\n"); app.exit(0); }
 const TEST_MODE = process.argv.includes("--test"), MEASURE = process.argv.includes("--measure"), CHECK = process.argv.includes("--check"), CLONE_MODE = process.argv.includes("--clone-interface");
 // The USER's config folder (the agent edits here). Test and measurement use a temporary folder: they never touch yours.
 const CONFIG = process.env.OWNBROWSE_HOME || ((TEST_MODE || MEASURE) ? fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-cfg-")) : path.join(os.homedir(), ".config", "ownbrowse"));
@@ -76,7 +80,7 @@ function writeGuideEn() {   // GENERATED files (the same as Herdr's): they refle
   let userKeys = {}, defaultKeys = {};
   try { userKeys = JSON.parse(fs.readFileSync(path.join(CONFIG, "keys.json"), "utf8")); } catch { /* no valid keys: everything counts as missing */ }
   try { defaultKeys = JSON.parse(fs.readFileSync(path.join(ROOT, "defaults", "keys.json"), "utf8")); } catch { /* no default */ }
-  write("AGENTS.md", generateGuide({ home: CONFIG, actions: ACTION_DESCRIPTIONS, fields: SETTINGS_FIELDS, css, version: app.getVersion(), missingShortcuts: missingShortcuts(defaultKeys, userKeys),
+  write("AGENTS.md", generateGuide({ home: CONFIG, actions: ACTION_DESCRIPTIONS, fields: SETTINGS_FIELDS, css, version: codeVersion(), missingShortcuts: missingShortcuts(defaultKeys, userKeys),
     hasInterface: fs.existsSync(path.join(CONFIG, "interface")), interfaceApi: API_INTERFACE, installedPlugins: plugins ? plugins.listAll() : [] }));
   write("CLAUDE.md", tr("# Instructions\n\nRead `AGENTS.md`, in this folder. It is written by the browser at every start and describes everything you can change.\n"));
   write("schema/settings.schema.json", JSON.stringify(settingsSchema(SETTINGS_FIELDS), null, 2) + "\n");
@@ -108,7 +112,7 @@ function cloneInterface() {   // copies the default interface to the user's fold
   if (fs.existsSync(dir)) throw new Error(tr("{0} already exists: rename or delete it first (I never overwrite what is yours)", dir));
   fs.mkdirSync(dir, { recursive: true });
   for (const n of fs.readdirSync(path.join(SRC, "shell"))) fs.copyFileSync(path.join(SRC, "shell", n), path.join(dir, n));
-  fs.writeFileSync(path.join(dir, "interface.json"), JSON.stringify({ api: API_INTERFACE, clonedFrom: { version: app.getVersion() } }, null, 2) + "\n");
+  fs.writeFileSync(path.join(dir, "interface.json"), JSON.stringify({ api: API_INTERFACE, clonedFrom: { version: codeVersion() } }, null, 2) + "\n");
 }
 const interfaceSignature = () => dirSignature(INTERFACE_DIR());
 function dirSignature(dir) {   // changes when a file in the folder is created, edited or deleted
@@ -480,7 +484,7 @@ function openPanelTab(view, { title, plugin, panel }) {
   tabs.push(a); activateTab(a.id); return a.id;
 }
 // The welcome page ("how to use"): a built-in tab, isolated like a panel (no network, no file access). Its buttons can only ask for the actions in WELCOME.ACTIONS.
-const welcomeUrl = () => INTERNAL.dataUrl(WELCOME.welcomeHtml({ tr, keys: cfg.keys, mac: MAC, version: app.getVersion(), configDir: CONFIG, dataDir: app.getPath("userData"), logo: readLogo(), language: i18n.language, settings: cfg.settings, factory }));
+const welcomeUrl = () => INTERNAL.dataUrl(WELCOME.welcomeHtml({ tr, keys: cfg.keys, mac: MAC, version: codeVersion(), configDir: CONFIG, dataDir: app.getPath("userData"), logo: readLogo(), language: i18n.language, settings: cfg.settings, factory }));
 const welcomeTab = () => tabs.find(a => a.kind === "home");
 const libraryUrl = page => INTERNAL.dataUrl(LIBRARY.libraryHtml({ tr, page, language: i18n.language }));
 function refreshWelcome() {   // the built-in pages (welcome and library) are rebuilt when the language or the settings change
@@ -657,25 +661,27 @@ function setFactory(on, refresh = true) {   // the toggle in the gear: pauses/re
 // (no cookies, no account, no data of ours) and tells the person; it never downloads or installs anything. The page to open comes from here, never from the interface.
 const UPDATE_REPO = () => (TEST_MODE && process.env.OWNBROWSE_UPDATE_REPO) || (() => { try { return require("../../package.json").ownbrowse?.updateRepo || ""; } catch { return ""; } })();
 const UPDATE_STAMP = () => path.join(app.getPath("userData"), "update-checked");
-let updateInfo = null;
+let updateInfo = null, updateRelease = null;   // updateInfo goes to the interface; updateRelease keeps the asset addresses in the main process
 async function fetchText(url) {
   const r = await session.fromPartition("update-check").fetch(url, { headers: { Accept: "application/vnd.github+json", "User-Agent": "Ownbrowse-update-check" }, credentials: "omit", redirect: "error", signal: AbortSignal.timeout(8000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`); return await r.text();
 }
 async function checkUpdates() {
-  const res = await UPDATES.check({ repo: UPDATE_REPO(), current: app.getVersion(), fetchText, url: TEST_MODE ? process.env.OWNBROWSE_UPDATE_API : undefined });
+  const res = await UPDATES.check({ repo: UPDATE_REPO(), current: codeVersion(), fetchText, url: TEST_MODE ? process.env.OWNBROWSE_UPDATE_API : undefined });
   if (res.state !== "unavailable") { try { fs.writeFileSync(UPDATE_STAMP(), String(Date.now())); } catch { /* only a timestamp */ } }
-  updateInfo = res.state === "newer" ? { version: res.version, url: res.url } : null;
+  updateRelease = res.state === "newer" ? res : null;
+  updateInfo = updateRelease ? { version: res.version, url: res.url, code: await codeUpdate.inspect(res) } : null;
   if (win && !win.isDestroyed()) win.webContents.send("update", updateInfo);
-  return res;
+  return updateInfo ? { ...res, code: updateInfo.code } : res;
 }
 function autoUpdateCheck() {   // only when the person turned it on, once a day
   if (TEST_MODE || windowClosed || !UPDATE_REPO() || cfg.settings?.check_updates === false) return;
   let last = 0; try { last = Number(fs.readFileSync(UPDATE_STAMP(), "utf8")) || 0; } catch { /* never checked */ }
   if (Date.now() - last > 24 * 3600 * 1000) checkUpdates();
 }
-ipcMain.handle("update-state", () => ({ configured: !!UPDATE_REPO(), info: updateInfo, version: app.getVersion() }));
+ipcMain.handle("update-state", () => ({ configured: !!UPDATE_REPO(), info: updateInfo, version: codeVersion() }));
 ipcMain.handle("update-check", () => checkUpdates());   // pressing "Check now" is the person's own action: it works even with the automatic check off
+const codeUpdate = createCodeUpdate({ app, session, repo: UPDATE_REPO, TEST_MODE, release: () => updateRelease, isInterface: e => !!win && !win.isDestroyed() && e.sender === win.webContents, running: codeVersion });
 ipcMain.handle("update-open", () => { if (updateInfo?.url) newTab(updateInfo.url); return !!updateInfo; });
 // The gear edits a few plain preferences of settings.json (whitelisted, validated, other keys untouched). The security choice is NOT here: it lives sealed outside the folder.
 const GEAR_BOOLEANS = ["check_updates"];
@@ -865,6 +871,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   applyIcon();   // Windows/Linux: the window icon (macOS uses the Dock)
   win.webContents.once("did-finish-load", () => {
+    codeUpdate.markBootOk();   // the interface came up: an updated code that got this far is good
     pruneFavicons();
     const restored = loadState();
     loadHistory();
@@ -2088,6 +2095,41 @@ async function selftest() {
     srvRel.close(); delete process.env.OWNBROWSE_UPDATE_REPO; delete process.env.OWNBROWSE_UPDATE_API;
     ok(tr("updates: asks the (local) release server; a newer version is announced with the release page, a hostile page or an older version is not, and nothing is opened by itself"), stateBefore.configured === true && newer.state === "newer" && newer.version === "9.9.9" && /Update available: 9\.9\.9/.test(inList) && evil.state === "unavailable" && older.state === "current" && tabs.length === tabsBeforeUpdate, JSON.stringify([stateBefore.configured, newer.state, newer.reason, evil.state, older.state, inList.slice(0, 80)]));
     ok(tr("updates: the automatic check is ON by default and this build points at its GitHub repository"), JSON.parse(fs.readFileSync(path.join(ROOT, "defaults", "settings.json"), "utf8")).check_updates === true && (await js("nav.updateState()")).configured === true);
+    // ================= [selftest:code-update] code-only update, whole flow against a local server standing in for GitHub (into the temp data folder)
+    {
+      const PACKER = require("../../scripts/pack-code.js"), cp = require("node:child_process"), tmpPack = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-pack-"));
+      const man = PACKER.pack(ROOT, tmpPack, "9.9.9"), goodPack = fs.readFileSync(path.join(tmpPack, man.file)), codeDir = path.join(app.getPath("userData"), "code");
+      let served = { manifest: man, pack: goodPack, sums: `${man.sha256}  ${man.file}\n`, redirect: false }, srvPort = 0;
+      const srvCode = require("node:http").createServer((q, r) => {
+        const u = q.url.split("?")[0], send = (t, b) => { r.writeHead(200, { "content-type": t }); r.end(b); };
+        if (u === "/latest") return send("application/json", JSON.stringify({ tag_name: "v9.9.9", html_url: "https://github.com/test/ownbrowse/releases/tag/v9.9.9", assets: ["code-manifest.json", "SHA256SUMS.txt", man.file].map(name => ({ name, browser_download_url: `http://127.0.0.1:${srvPort}/dl/${name}` })) }));
+        if (u === "/dl/code-manifest.json") return send("application/json", JSON.stringify(served.manifest));
+        if (u === "/dl/SHA256SUMS.txt") return send("text/plain", served.sums);
+        if (u === `/dl/${man.file}`) { if (served.redirect) { r.writeHead(302, { location: `http://localhost:${srvPort}/dl/x` }); return r.end(); } return send("application/gzip", served.pack); }
+        r.writeHead(404); r.end();
+      });
+      await new Promise(r => srvCode.listen(0, "127.0.0.1", r)); srvPort = srvCode.address().port;
+      process.env.OWNBROWSE_UPDATE_REPO = "test/ownbrowse"; process.env.OWNBROWSE_UPDATE_API = `http://127.0.0.1:${srvPort}/latest`;
+      const start = () => js("nav.codeUpdateStart()"), untouched = () => !fs.existsSync(path.join(codeDir, "current.json")) && !fs.existsSync(path.join(codeDir, "9.9.9")) && !fs.existsSync(path.join(codeDir, "9.9.9.tmp"));
+      const checked = await js("nav.updateCheck()");
+      ok(tr("code update: a newer release with a pack for this Electron is offered as «code only»"), checked.state === "newer" && checked.code?.state === "ready" && checked.code.size === man.size, JSON.stringify(checked));
+      const tampered = Buffer.from(goodPack); tampered[tampered.length - 20] ^= 1;
+      served.pack = tampered; const rTamper = await start();
+      served.pack = goodPack; served.sums = `${"0".repeat(64)}  ${man.file}\n`; const rSums = await start();
+      served.sums = `${man.sha256}  ${man.file}\n`; served.redirect = true; const rRedirect = await start(); served.redirect = false;
+      ok(tr("code update: a tampered pack, checksums that disagree and a redirect to another host are refused and leave the code untouched"), !rTamper.ok && !rSums.ok && !rRedirect.ok && untouched(), JSON.stringify([rTamper, rSums, rRedirect]));
+      served.manifest = { ...man, electron: "1.0.0" }; const otherElectron = await js("nav.updateCheck()"), rOther = await start(); served.manifest = man;
+      ok(tr("code update: a pack for another Electron is not offered and not installed (the full installer is needed)"), otherElectron.code?.state === "full" && !rOther.ok && untouched(), JSON.stringify([otherElectron.code, rOther]));
+      await js("nav.codeUpdateRestart()").then(v => ok(tr("code update: restart is refused before an update was applied"), v === false));   // never reaches app.relaunch here
+      await js("nav.updateCheck()"); const good = await start(), cur = (() => { try { return JSON.parse(fs.readFileSync(path.join(codeDir, "current.json"), "utf8")); } catch { return null; } })();
+      const there = f => fs.existsSync(path.join(codeDir, "9.9.9", f));
+      ok(tr("code update: the good pack is unpacked, checked and made current (nothing runs yet)"), good.ok && good.version === "9.9.9" && cur?.version === "9.9.9" && there("src/main/main.js") && there("code-manifest.json") && there("node_modules/@xterm/xterm/lib/xterm.js") && !fs.existsSync(path.join(codeDir, "9.9.9.tmp")), JSON.stringify([good, cur]));
+      const sub = cp.spawnSync(process.execPath, [ROOT, ...SUB_FLAGS, "--version"], { env: { ...process.env, OWNBROWSE_CODE_DIR: codeDir, OWNBROWSE_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-boot-")) }, encoding: "utf8", timeout: 30000 });
+      const plain = cp.spawnSync(process.execPath, [ROOT, ...SUB_FLAGS, "--version"], { env: { ...process.env, OWNBROWSE_CODE_DIR: "" }, encoding: "utf8", timeout: 30000 });
+      ok(tr("code update: the boot loader starts the updated code (--version says 9.9.9) and the bundled code without one"), sub.stdout.trim() === "9.9.9" && plain.stdout.trim() === JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version, JSON.stringify([sub.stdout, sub.stderr.slice(0, 200), plain.stdout]));
+      srvCode.close(); delete process.env.OWNBROWSE_UPDATE_REPO; delete process.env.OWNBROWSE_UPDATE_API; fs.rmSync(tmpPack, { recursive: true, force: true }); fs.rmSync(codeDir, { recursive: true, force: true });
+      for (const n of fs.readdirSync(os.tmpdir())) if (n.startsWith("ownbrowse-boot-")) fs.rmSync(path.join(os.tmpdir(), n), { recursive: true, force: true });
+    }
     // ================= LANGUAGE: English is the source; pt-BR comes from locales/pt-BR.json. The agent guide always stays English.
     ok("language: the interface starts in English (tests) and the static texts are English", (await js("document.querySelector('#back').title")) === "Back" && (await js("document.querySelector('#permission-allow').textContent")) === "Allow");
     fs.writeFileSync(settingsPath, settingsOrig.replace('"language": "auto"', '"language": "pt-BR"'));

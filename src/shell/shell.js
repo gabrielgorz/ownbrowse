@@ -129,7 +129,16 @@ function openReview(res) {
 }
 // ---- ask the agent for a change (approve the command, follow along, see the result and, if you want, UNDO)
 let updateInfo = null;   // { version, url } when a newer release is known (the address itself stays in the main process)
-function checkUpdatesNow() { return nav.updateCheck().then(r => { showNotice(tr("Update"), r.state === "newer" ? tr("Version {0} is available. Open the command bar and choose «Update available».", r.version) : r.state === "current" ? tr("You are up to date ({0}).", r.version) : r.reason === "no update source" ? tr("This build has no update source yet.") : r.reason === "HTTP 404" ? tr("No version has been published yet, so there is nothing newer.") : tr("Could not check for updates: {0}", r.reason)); return r; }); }
+// Code-only update: only on the person's click. The main process downloads, verifies and unpacks; nothing runs until the restart.
+const codeReady = () => updateInfo?.code?.state === "ready", codeLabel = () => tr("Update now (code only, ~{0} MB)", Math.max(1, Math.round(updateInfo.code.size / 1048576)));
+function updateNow() {
+  showNotice(tr("Update"), tr("Downloading and checking the update…"));
+  nav.codeUpdateStart().then(r => {
+    if (!r.ok) { showNotice(tr("Update"), tr("The update was not applied: {0}", r.error)); return; }
+    openOverlay(tr("Restart to apply"), [el("p", { textContent: tr("Version {0} is ready. Restart Ownbrowse to start using it. Your settings and files are not touched.", r.version) })], tr("Restart now"), tr("Later")); reviewType = "code-restart";
+  });
+}
+function checkUpdatesNow() { return nav.updateCheck().then(r => { showNotice(tr("Update"), r.state === "newer" ? (r.code?.state === "ready" ? tr("Version {0} is available. Open the command bar and choose «Update now».", r.version) : tr("Version {0} is available. Open the command bar and choose «Update available».", r.version)) : r.state === "current" ? tr("You are up to date ({0}).", r.version) : r.reason === "no update source" ? tr("This build has no update source yet.") : r.reason === "HTTP 404" ? tr("No version has been published yet, so there is nothing newer.") : tr("Could not check for updates: {0}", r.reason)); return r; }); }
 let settingsOriginal = null;   // what the gear had when it opened: Cancel puts it back (the choices apply live while it is open)
 let currentFactory = false;   // "factory version" is on: the person's customizations are paused
 let currentSettings = {};   // the last settings.json the main process sent (for the gear)
@@ -227,7 +236,9 @@ async function openSettings() {   // the gear: preferences in groups; the approv
       el("button", { className: "rev-button", textContent: tr("Passwords…"), onclick: () => { closeAgentOverlay(); openPasswords(); } })),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Updates") }),
       el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Look for new versions once a day") }), el("span", { className: "rev-note", textContent: updateCfg.configured ? tr("Asks GitHub which release is the latest (it sees your IP address, nothing else) and only tells you. It never downloads or installs anything. On by default; turn it off here.") : tr("Not available yet: this build has no update source.") })), updatesBox),
-      el("button", { className: "rev-button", textContent: tr("Check now"), onclick: () => { closeAgentOverlay(); checkUpdatesNow(); } })),
+      el("button", { className: "rev-button", textContent: tr("Check now"), onclick: () => { closeAgentOverlay(); checkUpdatesNow(); } }),
+      codeReady() ? el("button", { className: "rev-button", textContent: codeLabel(), onclick: () => { closeAgentOverlay(); updateNow(); } }) : null,
+      updateInfo?.code?.state === "full" ? el("div", { className: "rev-note", textContent: tr("Version {0} needs the full installer (it changes more than the code).", updateInfo.version) }) : null),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Factory version") }),
       el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Use the factory version") }), el("span", { className: "rev-note", textContent: tr("The browser as it ships. Your settings, style, shortcuts, interface copy, logo and plugin styles are paused, not deleted: turn this off to get them back.") })), factorySwitch)),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Security") }),
@@ -258,6 +269,7 @@ function openTerminalApproval(res) {
     r.viaLoginShell ? el("p", { className: "rev-note", textContent: tr("Started by the login shell, so the program finds the same PATH as your terminal. The arguments are passed straight through, with no shell interpretation.") }) : null], tr("Approve and open"), tr("Cancel"));
 }
 function closeReview(accept) {
+  if (reviewType === "code-restart") { if (accept) nav.codeUpdateRestart(); else closeAgentOverlay(); return; }
   if (reviewType === "agent-working") { nav.agentCancel(); return; }   // the screen stays until the result arrives
   if (reviewType === "config") {
     const value = $("#cfg-ask").checked, chosen = { theme: $("#cfg-theme").value, language: $("#cfg-language").value, tab_layout: $("#cfg-layout").value, favorites_view: $("#cfg-favs").value, agent: $("#cfg-agent").value }, factoryNow = $("#cfg-factory").checked; closeAgentOverlay();
@@ -500,7 +512,8 @@ function computeItems() {
     { label: tr("Reload"), f: () => nav.action("reload") },
     { label: tr("Inspect the browser interface"), f: () => nav.action("inspect-interface") },
   ];
-  if (updateInfo) actions.unshift({ label: tr("Update available: {0} (see what is new)", updateInfo.version), hint: tr("opens the release page"), f: () => nav.updateOpen() });   // first in the list when there is one
+  if (updateInfo) actions.unshift({ label: tr("Update available: {0} (see what is new)", updateInfo.version), hint: updateInfo.code?.state === "full" ? tr("this version needs the full installer; opens the release page") : tr("opens the release page"), f: () => nav.updateOpen() });
+  if (codeReady()) actions.unshift({ label: codeLabel(), hint: tr("downloads only the code, asks you to restart"), f: () => updateNow() });   // first in the list when there is one
   for (const x of actions) if (q && x.label.toLowerCase().includes(ql)) r.push({ ...x, hint: tr("command") });
   if (!q) for (const x of actions.slice(0, 3)) r.push({ ...x, hint: tr("command") });
   return r;
@@ -533,7 +546,7 @@ function setSidebar(collapsed) { document.body.classList.toggle("sidebar-collaps
 const toggleSidebar = () => { if (document.body.dataset.tabLayout === "arc") setSidebar(!document.body.classList.contains("sidebar-collapsed")); };
 for (const id of ["#sidebar-toggle", "#sidebar-reveal"]) { $(id).replaceChildren(icon("sidebar")); $(id).onclick = toggleSidebar; }
 nav.onToggleSidebar(toggleSidebar);
-nav.onUpdate(i => { const first = !updateInfo && i; updateInfo = i; if (first) showNotice(tr("Update"), tr("Version {0} is available. Open the command bar and choose «Update available».", i.version)); });
+nav.onUpdate(i => { const first = !updateInfo && i; updateInfo = i; if (first) showNotice(tr("Update"), codeReady() ? tr("Version {0} is available. Open the command bar and choose «Update now».", i.version) : tr("Version {0} is available. Open the command bar and choose «Update available».", i.version)); });
 nav.updateState().then(s => { updateInfo = s.info; });
 // Resizable sidebar: drag the edge, double-click for the default. The width is a per-person convenience (ui.json), kept within limits.
 const SIDEBAR_MAX = 560, sidebarMin = () => document.body.classList.contains("mac") ? 250 : 180;   // on macOS the 4 top buttons must fit beside the window buttons (read late: "mac" is set when the main process answers)

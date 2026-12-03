@@ -19,7 +19,10 @@ function readRelease(json, repo) {
   if (!json || typeof json !== "object" || json.draft === true || json.prerelease === true || !REPO_RE.test(repo || "")) return null;
   const version = String(json.tag_name || "").replace(/^v/i, ""), url = String(json.html_url || "");
   if (!parseVersion(version) || !url.startsWith(`https://github.com/${repo}/releases/`) || url.length > 300) return null;
-  return { version, url, name: String(json.name || "").slice(0, 80) };
+  // Asset addresses are only collected here (checked again by codeupdatehost before any download): the code pack, its manifest and the checksums.
+  const assets = {}, want = { "code-manifest.json": "manifest", "SHA256SUMS.txt": "sums", [`ownbrowse-code-${version}.tar.gz`]: "pack" };
+  for (const a of Array.isArray(json.assets) ? json.assets : []) { const k = Object.hasOwn(want, a?.name) ? want[a.name] : null, u = String(a?.browser_download_url || ""); if (k && u.length <= 400) assets[k] = u; }
+  return { version, url, name: String(json.name || "").slice(0, 80), assets };
 }
 // fetchText(url) -> Promise<string>. Returns { state: "newer" | "current" | "unavailable", ... }; never throws.
 async function check({ repo, current, fetchText, url }) {

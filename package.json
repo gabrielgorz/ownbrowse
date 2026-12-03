@@ -5,7 +5,7 @@
     "updateRepo": "gabrielgorz/ownbrowse"
   },
   "description": "An Electron browser whose interface (layout, style, keys) is made of files that an AI agent edits",
-  "main": "src/main/main.js",
+  "main": "src/boot.js",
   "scripts": {
     "start": "node scripts/dev-app-name.js && electron .",
     "test": "node --test test/url.test.js",
@@ -36,6 +36,7 @@
     ],
     "files": [
       "src/**",
+      "src/boot.js",
       "assets/**",
       "locales/**",
       "defaults/**",

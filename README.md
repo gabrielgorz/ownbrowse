@@ -57,7 +57,7 @@ docs/         architecture, decisions, specs, agent guides    site/    the proje
 250 MB installed (almost all of it is Chromium); a 113 MB .dmg installer. Memory with 6 tabs: 942 MB; with 5 sleeping: 460 MB (-51%). Dropping languages saved only 3 MB on the Mac (the weight is the engine). The app's own code is ~6 MB. Sleeping tabs is the only big memory lever.
 
 ## What it does NOT have
-Extensions (a decision), profiles, sync, DRM video (Netflix and similar: stock Electron has no Widevine), and passkeys are not confirmed. Updates are manual: there is a check, on by default, that only tells you a new version exists (turn it off with `"check_updates": false`). Real Google sign-in and Windows/Linux day-to-day use are **not verified** yet.
+Extensions (a decision), profiles, sync, DRM video (Netflix and similar: stock Electron has no Widevine), and passkeys are not confirmed. Updates are manual: there is a check, on by default, that only tells you a new version exists (turn it off with `"check_updates": false`). When the release has a code pack for the same Electron, "Update now (code only)" downloads just the code (under 1 MB, checksums verified, never silent), asks you to restart, and goes back to the previous code by itself if the new one does not start; changes to Electron itself still need the full installer. Real Google sign-in and Windows/Linux day-to-day use are **not verified** yet.
 
 ## Windows
 No Mac-specific code. **It has not run on Windows yet**: it was developed and tested on macOS. To package an `.exe`, use

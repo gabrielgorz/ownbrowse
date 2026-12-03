@@ -603,7 +603,10 @@ nav.onTabsChanged(render);
 nav.onConfigChanged(applyConfig);
 nav.onDownloadsChanged(renderDownloads);
 nav.onOpenPalette((m, shot, id) => openPalette(m, "", shot, id));
-nav.onPaletteShot((id, shot) => { if (id === paletteShotId && !$("#palette").hidden) setPaletteShot(shot); });
+nav.onPaletteShot((id, shot) => {
+  if (id === null) paletteShotId = undefined;
+  if ((id === null || id === paletteShotId) && !$("#palette").hidden) setPaletteShot(shot);
+});
 nav.onOpenSettings(() => openSettings());
 nav.onOpenPasswords(() => openPasswords());
 

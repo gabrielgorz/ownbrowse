@@ -389,6 +389,7 @@ function buildMenu() {
 const activeWC = () => { const a = tabs.find(x => x.id === active); return a && (a.kind || "page") === "page" ? a.view?.webContents : undefined; };
 const activeTab = () => tabs.find(a => a.id === active);
 function state() {
+  syncPaletteContext();
   passwords?.refresh();
   win?.webContents.send("tabs", { active, space, splitView: splitView ? splitView.ids : null, spaces: spaces.map(({ id, name, color, private: priv }) => ({ id, name, color, private: !!priv })),
     tabs: tabs.map(a => ({ id: a.id, title: a.title, url: a.url, loading: a.loading, sleeping: a.sleeping, favicon: a.faviconData || "", kind: a.kind || "page", pinned: !!a.pinned, space: a.space, isBookmarked: bookmarked.has(a.url) })) });
@@ -652,25 +653,31 @@ ipcMain.handle("space-delete", (e, id) => (e.sender === win?.webContents && Numb
 // The page of the active tab holds the keyboard focus: give it to the interface first, or the box that opens would need a click before typing.
 const focusInterface = () => { try { win.webContents.focus(); } catch { /* window closing */ } };
 // The page is a native view above the interface, so HTML cannot blur it: we take a picture of the page and the interface shows it blurred where the page was.
-async function pageSnapshot(width = 640) {
-  const a = activeTab(); if (!a?.view || a.view.webContents.isDestroyed()) return "";
-  try { const img = await Promise.race([a.view.webContents.capturePage(), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 350))]); return img.isEmpty() ? "" : "data:image/jpeg;base64," + img.resize({ width }).toJPEG(55).toString("base64"); } catch { return ""; }   // a failed picture just means a plain dark background
+async function pageSnapshot(wc, width = 640) {
+  if (!wc || wc.isDestroyed()) return "";
+  try { const img = await Promise.race([wc.capturePage(), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 350))]); return img.isEmpty() ? "" : "data:image/jpeg;base64," + img.resize({ width }).toJPEG(55).toString("base64"); } catch { return ""; }   // a failed picture just means a plain dark background
 }
-let paletteShotId = 0;
+let paletteShotId = 0, paletteContext;
+function syncPaletteContext() {
+  const tab = activeTab(), view = tab?.view, ui = currentInterface;
+  if (paletteContext?.tab === tab && paletteContext?.view === view && paletteContext?.space === space && paletteContext?.ui === ui) return paletteContext;
+  // Replace the token even if the next switch brings back the same tab and view.
+  if (paletteContext?.ui === ui && ui.use === "default") win?.webContents.send("palette-shot", null, "");
+  return paletteContext = { tab, view, space, ui };
+}
 async function openPalette(mode, immediate = false) {
   focusInterface();
   const wc = win?.webContents;
-  const snapshot = pageSnapshot();
-  // Existing clones expect the backdrop in the original open event.
-  if (immediate && currentInterface.use === "default") {
-    const id = ++paletteShotId;
-    wc?.send("palette", mode, "", id);
-    const shot = await snapshot;
-    if (shot && win?.webContents === wc && currentInterface.use === "default" && !wc.isDestroyed()) wc.send("palette-shot", id, shot);
-  } else {
-    const shot = await snapshot;
-    if (win?.webContents === wc && wc && !wc.isDestroyed()) wc.send("palette", mode, shot);
-  }
+  if (!wc || wc.isDestroyed()) return;
+  const id = ++paletteShotId, context = syncPaletteContext();
+  const bundled = context.ui.use === "default", fast = immediate && bundled;
+  if (fast) wc.send("palette", mode, "", id);
+  // Clones expect the original two arguments and cannot revoke a private backdrop.
+  const canCapture = context.tab?.space === context.space && (bundled || !PRIVATE.isPrivateSpace(context.space));
+  const shot = canCapture ? await pageSnapshot(context.view?.webContents) : "";
+  if (id !== paletteShotId || win?.webContents !== wc || wc.isDestroyed() || context !== syncPaletteContext()) return;
+  if (fast) { if (shot) wc.send("palette-shot", id, shot); }
+  else wc.send("palette", mode, shot);
 }
 
 // ---------------------------------------------------------------- bridge with the interface (only these commands exist)
@@ -835,7 +842,12 @@ ipcMain.handle("import-apply", (_e, id, choice) => {
   return { ok: true, result };
 });
 ipcMain.on("bookmark-toggle", () => toggleBookmark());
-ipcMain.handle("peek", async (_e, on) => { const shot = on ? await pageSnapshot(1280) : ""; peeking = !!on; sync(); return shot; });
+ipcMain.handle("peek", async (_e, on) => {
+  // The peek reply has no revocation protocol and shares the palette's backdrop.
+  const tab = activeTab();
+  const shot = on && tab?.space === space && !PRIVATE.isPrivateSpace(space) ? await pageSnapshot(tab.view?.webContents, 1280) : "";
+  peeking = !!on; sync(); return shot;
+});
 let windowButtonsHidden = false;   // test hook: what we last asked of the macOS window buttons
 const BUTTONS_AT = { x: 16, y: 19 };
 const placeWindowButtons = () => { if (MAC && win && !win.isDestroyed()) { try { win.setWindowButtonPosition(BUTTONS_AT); } catch { /* closing */ } } };   // macOS forgets the position when the buttons are shown again, on resize and on full screen: we say it again
@@ -996,6 +1008,110 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const js = c => win.webContents.executeJavaScript(c);
 async function until(cond, ms = 5000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { if (await cond()) return true; } catch { /* tries again */ } await wait(100); } return false; }   // waits for the condition (and not a fixed time): a real UI has variable latency
 
+// [selftest:palette]
+async function paletteChecks(ok) {
+  const common = activeTab();
+  const pixel = nativeImage.createFromBitmap(Buffer.from([0, 0, 255, 255]), { width: 1, height: 1 });
+  const shot = () => js("document.documentElement.style.getPropertyValue('--page-shot')");
+  const clear = async () => { await js("closePalette()"); await until(() => !palette); };
+  const captures = [];
+  let focusedFirst;
+  const hold = tab => {
+    const wc = tab.view.webContents;
+    const capture = wc.capturePage;
+    wc.capturePage = () => new Promise(resolve => {
+      focusedFirst = win.webContents.isFocused();
+      captures.push(() => resolve(pixel));
+    });
+    return () => { wc.capturePage = capture; };
+  };
+  app.focus({ steal: true }); win.focus(); common.view.webContents.focus();
+  const restoreCommon = hold(common);
+  try {
+    const legacy = openPalette("current");
+    const finishLegacy = captures.shift();
+    common.view.webContents.focus();
+    const fast = HANDLERS["palette-new-tab"]();
+    const finishFast = captures.shift();
+    const opened = await until(() => palette && !inWindow.size, 300);
+    ok("Cmd/Ctrl+T focuses before capture and opens without waiting for it", opened && await shot() === "none"
+      && await js("document.activeElement?.id === 'palette-input'") && (!win.isFocused() || focusedFirst));
+    finishFast();
+    await fast;
+    ok("Cmd/Ctrl+T applies its backdrop once captured", (await shot()).startsWith("url("));
+    finishLegacy();
+    await legacy;
+    ok("A pending legacy open cannot replace a newer Cmd/Ctrl+T", await js("mode === 'new'"));
+    await clear();
+  } finally { restoreCommon(); }
+
+  createSpace("Palette fixture", true);
+  const priv = activeTab();
+  const restorePrivate = hold(priv);
+  try {
+    for (const returnEarly of [false, true]) {
+      const pending = HANDLERS["palette-new-tab"]();
+      const finish = captures.shift();
+      activateTab(common.id);
+      if (returnEarly) activateTab(priv.id);
+      finish();
+      await pending;
+      const afterCapture = await shot();
+      if (!returnEarly) activateTab(priv.id);
+      ok(`Private capture is discarded after switching out (returned before capture: ${returnEarly})`, afterCapture === "none" && await shot() === "none");
+      await clear();
+    }
+
+    const pending = openPalette("current");
+    captures.shift()();
+    await pending;
+    const applied = (await shot()).startsWith("url(");
+    activateTab(common.id);
+    const afterSwitch = await shot();
+    activateTab(priv.id);
+    ok("An applied private backdrop is cleared on leaving and stays cleared on return", applied && afterSwitch === "none" && await shot() === "none");
+
+    const other = newTab("about:blank");
+    activateTab(priv.id);
+    const sameSpace = HANDLERS["palette-new-tab"]();
+    activateTab(other.id);
+    activateTab(priv.id);
+    captures.shift()();
+    await sameSpace;
+    ok("Switching tabs in the same space also invalidates the capture", await shot() === "none");
+    await clear();
+
+    cloneInterface();
+    try {
+      await loadInterface();
+      await js("window.paletteEvents = []; void nav.onOpenPalette((...args) => paletteEvents.push(args))");
+      await HANDLERS["palette-new-tab"]();
+      ok("A clone opens in private space without receiving a capture", !captures.length
+        && await js("JSON.stringify(paletteEvents) === JSON.stringify([['new', '']])"));
+      await clear();
+      activateTab(common.id);
+      const restoreCloneCapture = hold(common);
+      try {
+        const clonedOpen = HANDLERS["palette-new-tab"]();
+        const beforeCapture = await js("paletteEvents.length");
+        captures.shift()();
+        await clonedOpen;
+        ok("A clone still receives its public backdrop in the two-argument open", beforeCapture === 1
+          && await js("paletteEvents.length === 2 && paletteEvents[1].length === 2 && paletteEvents[1][0] === 'new' && paletteEvents[1][1].startsWith('data:image/jpeg;base64,')"));
+      } finally { restoreCloneCapture(); }
+    } finally {
+      await clear();
+      fs.rmSync(INTERFACE_DIR(), { recursive: true });
+      await loadInterface();
+    }
+  } finally {
+    restorePrivate();
+    await clear();
+    await closePrivateSpace(priv.space);
+    activateTab(common.id);
+  }
+}
+
 // `npm run selftest`: uses the real interface (clicks, types), checks the result and exits. State and config go back to what they were.
 async function selftest() {
   const exitApp = async (c, m) => { console.log(m); try { await terminals?.stopAll(); } catch { /* ja encerrados */ } app.exit(c); };
@@ -1031,6 +1147,10 @@ async function selftest() {
     for (const t of [tabC, tabO, tabP]) closeTab(t.id); srvC.close();
   }
   try {
+    if (process.argv.includes("--test-palette")) {
+      await paletteChecks(ok);
+      return exitApp(checks.every(Boolean) ? 0 : 1, "Palette selftest finished");
+    }
     await wait(4000);
     security.set(true);   // the review/approval tests below run as a person who turned the lock ON; automatic mode (the default) has its own block at the end
     ok(tr("opens with one tab and the icon arrives as data: (the interface fetches nothing)"), await until(async () => tabs.length === 1 && /^https?:/.test(tabs[0].favicon || "") && (tabs[0].faviconData || "").startsWith("data:image/") && (await js("document.querySelector('.tab img.favicon, .fav img.favicon')?.src.startsWith('data:image/') === true")), 25000), (tabs[0]?.favicon || "").slice(0, 40));
@@ -1071,21 +1191,7 @@ async function selftest() {
     const osActive = win.isFocused();   // when someone is using another app the OS may refuse to activate our window, and then no view can hold the keyboard focus: that case is skipped, not failed
     ok(tr("Cmd/Ctrl+T: the command bar opens with the keyboard already in its box (no click needed)"), !osActive || (win.webContents.isFocused() && (await js("document.activeElement?.id")) === "palette-input"), osActive ? `focused=${win.webContents.isFocused()}` : "skipped: the OS did not activate the window");
     await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
-    // Hold capture past the open IPC to check that it cannot block Cmd/Ctrl+T.
-    {
-      const wc = activeTab().view.webContents, capture = wc.capturePage;
-      const pixel = nativeImage.createFromBitmap(Buffer.from([0, 0, 255, 255]), { width: 1, height: 1 });
-      let finishCapture;
-      wc.capturePage = () => new Promise(resolve => { finishCapture = () => resolve(pixel); });
-      try {
-        HANDLERS["palette-new-tab"]();
-        const opened = await until(() => palette && !inWindow.size, 300);
-        const beforeShot = await js("document.documentElement.style.getPropertyValue('--page-shot')");
-        finishCapture();
-        const withShot = await until(() => js("document.documentElement.style.getPropertyValue('--page-shot').startsWith('url(')"));
-        ok("Cmd/Ctrl+T opens before capture and applies the backdrop when it arrives", opened && beforeShot === "none" && withShot);
-      } finally { wc.capturePage = capture; await js("closePalette()"); await until(() => !palette); }
-    }
+    await paletteChecks(ok);
     await js("document.querySelector('#pill').click()");   // opens the command bar by clicking
     await wait(400);
     ok(tr("command bar opens and hides the page"), (await js("!document.querySelector('#palette').hidden")) && !win.contentView.children.includes(activeTab().view));

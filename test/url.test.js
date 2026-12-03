@@ -831,8 +831,8 @@ test("customization reset moves only the managed layer into a recoverable backup
   const defaults = path.join(__dirname, "../defaults");
   const write = (dir, name, value) => { const file = path.join(dir, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, value); };
   const read = (dir, name) => fs.readFileSync(path.join(dir, name), "utf8");
-  const edits = ["settings.json", "style.css", "interface/local.html", "my-plugins/demo/plugin.json", "logo.svg", "boosts.json"];
-  const untouched = ["plugins.lock.json", "unknown.css", "reference/example.txt"];
+  const edits = ["settings.json", "style.css", "interface/local.html", "my-plugins/demo/plugin.json", "plugins/active/plugin.json", "logo.svg", "boosts.json"];
+  const untouched = ["plugins.lock.json", "plugins/.removed/old/plugin.json", "unknown.css", "reference/example.txt"];
   for (const name of [...edits, ...untouched]) write(config, name, name);
   const profile = ["state.json", "history.jsonl", "bookmarks.json", "Login Data", "Cookies", "downloads/example", "boosts-approved.json", "terminals-approved.json", "agent.json", "seal-key"];
   for (const name of profile) write(data, name, name);
@@ -857,4 +857,55 @@ test("customization reset moves only the managed layer into a recoverable backup
   for (const name of edits.filter(n => !required.includes(n))) assert.ok(!fs.existsSync(path.join(config, name)));
   for (const name of untouched) assert.equal(read(config, name), name);
   for (const name of profile) assert.equal(read(data, name), name);
+});
+
+test("customization reset preserves the removed plugin archive and refuses unmanaged entries before backup", t => {
+  const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
+  const { resetCustomizations } = require("../src/main/resethost.js");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-reset-scope-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const config = path.join(root, "config"), data = path.join(root, "data");
+  const defaults = path.join(__dirname, "../defaults");
+  const required = ["settings.json", "keys.json", "style.css"];
+  const settings = path.join(config, "settings.json"), target = path.join(data, "untouched.json");
+  const archive = path.join(config, "plugins", ".removed"), mixed = path.join(config, "interface", ".removed");
+  fs.mkdirSync(archive, { recursive: true });
+  fs.mkdirSync(data);
+  fs.writeFileSync(target, "synthetic");
+  fs.writeFileSync(path.join(archive, "old"), "archived");
+  fs.writeFileSync(path.join(config, "style.css"), "customized");
+  const reset = () => resetCustomizations(config, data, defaults, required);
+  function refuses() {
+    assert.throws(reset);
+    assert.deepEqual(fs.readdirSync(root).sort(), ["config", "data"]);
+    assert.equal(fs.readFileSync(path.join(config, "style.css"), "utf8"), "customized");
+    assert.equal(fs.readFileSync(target, "utf8"), "synthetic");
+  }
+
+  fs.symlinkSync(target, settings, "file");
+  refuses();
+  assert.equal(fs.readlinkSync(settings), target);
+  fs.unlinkSync(settings);
+  fs.mkdirSync(settings);
+  refuses();
+  assert.ok(fs.lstatSync(settings).isDirectory());
+  fs.rmdirSync(settings);
+
+  fs.mkdirSync(mixed, { recursive: true });
+  fs.writeFileSync(path.join(config, "interface", "index.html"), "custom interface");
+  refuses();
+  assert.equal(fs.readFileSync(path.join(config, "interface", "index.html"), "utf8"), "custom interface");
+  fs.rmdirSync(mixed);
+
+  fs.symlinkSync(target, path.join(config, "plugins", "unmanaged"), "file");
+  refuses();
+  fs.unlinkSync(path.join(config, "plugins", "unmanaged"));
+  fs.mkdirSync(path.join(config, "plugins", "active"));
+  fs.writeFileSync(path.join(config, "plugins", "active", "plugin.json"), "active");
+  const archiveBefore = fs.statSync(archive);
+  const backup = reset();
+  assert.equal(fs.readFileSync(path.join(archive, "old"), "utf8"), "archived");
+  assert.equal(fs.statSync(archive).ino, archiveBefore.ino);
+  assert.deepEqual(fs.readdirSync(path.join(config, "plugins")), [".removed"]);
+  assert.deepEqual(fs.readdirSync(path.join(backup, "plugins")), ["active"]);
 });

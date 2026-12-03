@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { USER_LAYER } = require("./agent.js");
+const { USER_LAYER, IGNORED } = require("./agent.js");
 const { LOGO_FILES, ICON_FILE } = require("./branding.js");
 
 function resetCustomizations(config, data, defaults, required) {
@@ -10,18 +10,45 @@ function resetCustomizations(config, data, defaults, required) {
   if (managed.some(name => data === path.join(config, name) || data.startsWith(path.join(config, name) + path.sep))) {
     throw new Error("The data folder overlaps the customization layer");
   }
+  const stat = name => fs.lstatSync(path.join(config, name), { throwIfNoEntry: false });
+  const entries = name => fs.readdirSync(path.join(config, name));
+  function checkTree(name, info) {
+    if (info?.isFile()) return;
+    if (!info?.isDirectory()) throw new Error("The customization layer contains a non-regular entry");
+    for (const entry of entries(name)) {
+      if (IGNORED.includes(entry)) throw new Error("The customization directory contains unmanaged entries");
+      const child = path.join(name, entry);
+      checkTree(child, stat(child));
+    }
+  }
+  const moves = [];
+  for (const name of managed) {
+    const info = stat(name);
+    if (!info) continue;
+    if (["interface", "plugins", "my-plugins"].includes(name) ? !info.isDirectory() : !info.isFile()) {
+      throw new Error("The customization layer contains a non-regular entry");
+    }
+    // Keep plugins/.removed and its parent in place, even when there are active plugins.
+    for (const entry of name === "plugins" ? entries(name).filter(e => !IGNORED.includes(e)).map(e => path.join(name, e)) : [name]) {
+      checkTree(entry, entry === name ? info : stat(entry));
+      moves.push(entry);
+    }
+  }
+  let updatePreference;
+  if (moves.includes("settings.json")) {
+    const fd = fs.openSync(path.join(config, "settings.json"), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    try {
+      if (!fs.fstatSync(fd).isFile()) throw new Error("Settings must be a regular file");
+      const text = fs.readFileSync(fd, "utf8");
+      try { updatePreference = JSON.parse(text)?.check_updates; } catch { /* invalid settings have no saved preference */ }
+    } finally { fs.closeSync(fd); }
+  }
   const backup = fs.mkdtempSync(config + ".reset-");
   const staged = path.join(backup, "defaults");
   const moved = [], installed = [];
   try {
     fs.mkdirSync(staged);
     for (const name of required) fs.copyFileSync(path.join(defaults, name), path.join(staged, name));
-    const liveSettings = path.join(config, "settings.json");
-    let updatePreference;
-    if (fs.lstatSync(liveSettings, { throwIfNoEntry: false })?.isFile()) {
-      const text = fs.readFileSync(liveSettings, "utf8");
-      try { updatePreference = JSON.parse(text)?.check_updates; } catch { /* invalid settings have no saved preference */ }
-    }
     if (typeof updatePreference === "boolean") {
       const stagedSettings = path.join(staged, "settings.json");
       const settings = JSON.parse(fs.readFileSync(stagedSettings, "utf8"));
@@ -30,9 +57,9 @@ function resetCustomizations(config, data, defaults, required) {
         fs.writeFileSync(stagedSettings, JSON.stringify(settings, null, 2) + "\n");
       }
     }
-    for (const name of managed) {
-      try { fs.renameSync(path.join(config, name), path.join(backup, name)); }
-      catch (e) { if (e.code === "ENOENT") continue; throw e; }
+    if (moves.some(name => path.dirname(name) === "plugins")) fs.mkdirSync(path.join(backup, "plugins"));
+    for (const name of moves) {
+      fs.renameSync(path.join(config, name), path.join(backup, name));
       moved.push(name);
     }
     for (const name of required) {

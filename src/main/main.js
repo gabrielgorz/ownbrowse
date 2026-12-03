@@ -687,13 +687,16 @@ async function restoreCustomizations(confirm) {
     plugins.loadAll();
     closeInvalidPanels();
     boosts.check();
-    if (currentInterface.use !== interfaceInfo().use) await loadInterface();
     loadConfig();
+    if (currentInterface.use !== interfaceInfo().use) {
+      await loadInterface();
+      loadConfig(); // send the restored configuration to the newly loaded interface
+    }
     refreshWelcome();
     return { backup, message: translate("Factory customizations restored. Your previous files are backed up at: {0}", backup) };
   } catch (e) {
-    backup ||= e.backup;
-    return { failed: true, message: backup ? translate("Could not finish restoring customizations. Check the backup for any files that were moved: {0}", backup) : translate("Could not restore customizations. No customization files were moved.") };
+    if (backup) return { failed: true, message: translate("Customizations were reset on disk, but the browser could not finish applying them. Restart Ownbrowse to load the defaults. Your previous files are backed up at: {0}", backup) };
+    return { failed: true, message: e.backup ? translate("Could not finish restoring customizations. Check the backup for any files that were moved: {0}", e.backup) : translate("Could not restore customizations. No customization files were moved.") };
   } finally { resetPending = false; }
 }
 ipcMain.handle("customizations-reset", async (e, ...args) => {
@@ -703,7 +706,7 @@ ipcMain.handle("customizations-reset", async (e, ...args) => {
     detail: tr("Settings, shortcuts, styles, the interface copy, logos, plugins and other customization files will move to a recoverable backup. Browsing data, sealed approvals and the update-check preference will stay as they are."),
     buttons: [tr("Cancel"), tr("Restore")], defaultId: 0, cancelId: 0, noLink: true,
   })).response === 1);
-  if (result.message && !windowClosed && !win.isDestroyed()) {
+  if (result.message && win && !win.isDestroyed()) {
     await dialog.showMessageBox(win, { type: result.failed || !result.backup ? "warning" : "info", title: tr(resetTitle), message: result.message, buttons: [tr("OK")] });
   }
 });

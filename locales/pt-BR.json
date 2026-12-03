@@ -877,6 +877,7 @@
  "Wait for the agent to finish editing before restoring customizations.": "Aguarde o agente terminar de editar antes de restaurar as personalizações.",
  "Factory customizations restored. Your previous files are backed up at: {0}": "Personalizações de fábrica restauradas. Seus arquivos anteriores estão no backup em {0}",
  "Could not finish restoring customizations. Check the backup for any files that were moved: {0}": "Não foi possível concluir a restauração. Confira no backup se algum arquivo foi movido: {0}",
+ "Customizations were reset on disk, but the browser could not finish applying them. Restart Ownbrowse to load the defaults. Your previous files are backed up at: {0}": "As personalizações foram restauradas no disco, mas o navegador não conseguiu terminar de aplicá-las. Reinicie o Ownbrowse para carregar os padrões. O backup dos arquivos anteriores está em: {0}",
  "Could not restore customizations. No customization files were moved.": "Não foi possível restaurar as personalizações. Nenhum arquivo de personalização foi movido.",
  "Factory version": "Versão de fábrica",
  "Use the factory version": "Usar a versão de fábrica",

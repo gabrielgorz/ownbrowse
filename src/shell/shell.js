@@ -558,13 +558,18 @@ nav.onUpdate(i => { const first = !updateInfo && i; updateInfo = i; if (first) s
 nav.updateState().then(s => { updateInfo = s.info; });
 // Resizable sidebar: drag the edge, double-click for the default. The width is a per-person convenience (ui.json), kept within limits.
 const SIDEBAR_MAX = 560, sidebarMin = () => document.body.classList.contains("mac") ? 250 : 180;   // on macOS the 4 top buttons must fit beside the window buttons (read late: "mac" is set when the main process answers)
-const setSidebarWidth = px => document.documentElement.style.setProperty("--sidebar-width", `${Math.min(SIDEBAR_MAX, Math.max(sidebarMin(), Math.round(px)))}px`);
+function setSidebarWidth(px) {
+  const style = document.documentElement.style;
+  if (px === null) style.removeProperty("--sidebar-width");
+  else style.setProperty("--sidebar-width", `${Math.min(SIDEBAR_MAX, Math.max(sidebarMin(), Math.round(px)))}px`);
+  measureArea();   // the native view must move even when Chromium doesn't deliver a resize observer callback
+}
 { const r = $("#sidebar-resizer");
   r.addEventListener("pointerdown", ev => { r.setPointerCapture(ev.pointerId); document.body.classList.add("resizing"); });
   r.addEventListener("pointermove", ev => { if (document.body.classList.contains("resizing")) setSidebarWidth(ev.clientX); });
   const stop = () => { if (!document.body.classList.contains("resizing")) return; document.body.classList.remove("resizing"); nav.uiSet({ sidebarWidth: parseInt(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width"), 10) }); };
   r.addEventListener("pointerup", stop); r.addEventListener("pointercancel", stop);
-  r.addEventListener("dblclick", () => { document.documentElement.style.removeProperty("--sidebar-width"); nav.uiSet({ sidebarWidth: null }); }); }
+  r.addEventListener("dblclick", () => { setSidebarWidth(null); nav.uiSet({ sidebarWidth: null }); }); }
 // Collapsed: the mouse at the left edge shows the sidebar for a moment (it goes away when the mouse leaves it).
 let peekTimer, peekWanted = false;
 let outTimer;

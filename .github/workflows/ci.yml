@@ -1,8 +1,10 @@
-# Tests on the three systems on every push and pull request. It is the ONLY way to test Windows and Linux without the machines.
+# Tests on the three systems on branch pushes and pull requests. It is the ONLY way to test Windows and Linux without the machines.
 # Nothing here publishes anything: it only reads the code (permissions: contents: read).
 name: ci
+run-name: CI · ${{ github.ref_name }}
 on:
   push:
+    branches: ["**"]
   pull_request:
 permissions:
   contents: read

@@ -1,6 +1,7 @@
 # When a vX.Y.Z tag is published: builds the installers on the three systems and attaches them to a GitHub Release, with checksums.
 # The installers are NOT signed (see docs/ARCHITECTURE.md, section 10): macOS and Windows will show an untrusted-app warning.
 name: release
+run-name: Publish · ${{ github.ref_name }}
 on:
   push:
     tags: ["v*"]

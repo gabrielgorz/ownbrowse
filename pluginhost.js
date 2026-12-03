@@ -9,6 +9,16 @@ const { WebContentsView, ipcMain, session } = require("electron");
 const P = require("./plugins.js");
 const S = require("./seals.js");
 
+// Is this file: address inside the folder? Compared as real paths (Windows may show the same folder as C:\\Users\\RUNNER~1 or C:\\Users\\runneradmin, in any letter case), never as text.
+function fileInside(url, dir) {
+  if (!/^file:/i.test(url)) return false;
+  try {
+    const real = p => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+    const fold = p => (process.platform === "win32" ? p.toLowerCase() : p);
+    const target = fold(real(require("node:url").fileURLToPath(url.split(/[?#]/)[0]))), root = fold(real(dir));
+    const rel = path.relative(root, target); return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+  } catch { return false; }
+}
 // Removes a temporary folder. git leaves READ-ONLY files in .git, which Windows refuses to delete: make them writable and try again. Never throws (a leftover temp folder is harmless).
 function removeTree(dir) {
   try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); return; } catch { /* read-only files, probably */ }
@@ -99,7 +109,7 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
     const i = installed.get(id), p = i.manifest.panels.find(x => x.id === pid), filePath = P.resolveInside(i.dir, p.file);
     if (!filePath || !fs.existsSync(filePath)) throw new Error(tr("the panel file does not exist"));
     const base = require("node:url").pathToFileURL(i.dir).href.replace(/\/?$/, "/"), part = tr("plugin-panel-{0}-{1}", id, nextPanel++), ses = session.fromPartition(part);   // no "persist:": nothing stays on disk
-    ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url.startsWith(base) || /^(data|blob|devtools):/.test(d.url)) }));
+    ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !(d.url.startsWith(base) || /^(data|blob|devtools):/.test(d.url) || fileInside(d.url, i.dir)) }));
     ses.setPermissionRequestHandler((_w, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false);
     const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: part } });
     const wc = view.webContents;

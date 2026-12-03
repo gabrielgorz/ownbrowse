@@ -22,6 +22,7 @@ const createNotes = require("./noteshost.js");
 const createPasswords = require("./passwordshost.js");
 const createSecurity = require("./securityhost.js");
 const createUpdateBanner = require("./updatebannerhost.js");
+const { resetCustomizations } = require("./resethost.js");
 const createCodeUpdate = require("./codeupdatehost.js");
 const ARCHIVE_RULES = require("./archive.js");
 const { newKey, keyOk } = require("./seals.js");
@@ -673,6 +674,45 @@ function setFactory(on, refresh = true) {   // the toggle in the gear: pauses/re
   if (interfaceInfo().use !== before && win && !win.isDestroyed()) loadInterface().then(() => loadConfig()).catch(() => {});   // reloads only when a copy of the interface was involved
   if (refresh) { try { refreshWelcome(); } catch { /* starting */ } }
 }
+// Factory reset is separate from the reversible factory view.
+let resetPending = false;
+const resetTitle = "Restore factory customizations…";
+async function restoreCustomizations(confirm) {
+  if (resetPending || !agent || agent.running) return { message: tr("Wait for the agent to finish editing before restoring customizations.") };
+  resetPending = true;
+  let backup;
+  const translate = (key, ...args) => i18n.withLanguage(language, () => tr(key, ...args));
+  const language = i18n.language;
+  try {
+    if (!await confirm() || windowClosed) return {};
+    if (agent.running) return { message: tr("Wait for the agent to finish editing before restoring customizations.") };
+    backup = resetCustomizations(CONFIG, app.getPath("userData"), path.join(ROOT, "defaults"), CONFIG_FILES);
+    plugins.loadAll();
+    closeInvalidPanels();
+    boosts.check();
+    loadConfig();
+    if (currentInterface.use !== interfaceInfo().use) {
+      await loadInterface();
+      loadConfig(); // send the restored configuration to the newly loaded interface
+    }
+    refreshWelcome();
+    return { backup, message: translate("Factory customizations restored. Your previous files are backed up at: {0}", backup) };
+  } catch (e) {
+    if (backup) return { failed: true, message: translate("Customizations were reset on disk, but the browser could not finish applying them. Restart Ownbrowse to load the defaults. Your previous files are backed up at: {0}", backup) };
+    return { failed: true, message: e.backup ? translate("Could not finish restoring customizations. Check the backup for any files that were moved: {0}", e.backup) : translate("Could not restore customizations. No customization files were moved.") };
+  } finally { resetPending = false; }
+}
+ipcMain.handle("customizations-reset", async (e, ...args) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents || e.senderFrame !== win.webContents.mainFrame || args.length) return;
+  const result = await restoreCustomizations(async () => (await dialog.showMessageBox(win, {
+    type: "warning", title: tr(resetTitle), message: tr("Restore factory customizations?"),
+    detail: tr("Settings, shortcuts, styles, the interface copy, logos, plugins and other customization files will move to a recoverable backup. Browsing data, sealed approvals and the update-check preference will stay as they are."),
+    buttons: [tr("Cancel"), tr("Restore")], defaultId: 0, cancelId: 0, noLink: true,
+  })).response === 1);
+  if (result.message && win && !win.isDestroyed()) {
+    await dialog.showMessageBox(win, { type: result.failed || !result.backup ? "warning" : "info", title: tr(resetTitle), message: result.message, buttons: [tr("OK")] });
+  }
+});
 // Update check (opt-in). Dormant until package.json names a GitHub repository (ownbrowse.updateRepo). It only asks api.github.com for the latest release
 // (no cookies, no account, no data of ours) and tells the person; it never downloads or installs anything. The page to open comes from here, never from the interface.
 const UPDATE_REPO = () => (TEST_MODE && process.env.OWNBROWSE_UPDATE_REPO) || (() => { try { return require("../../package.json").ownbrowse?.updateRepo || ""; } catch { return ""; } })();
@@ -2208,6 +2248,16 @@ async function selftest() {
     const bmp = pag ? pag.toBitmap() : Buffer.alloc(0), colors = new Set();
     for (let i = 0; i < bmp.length; i += 28) colors.add((bmp[i] << 16) | (bmp[i + 1] << 8) | bmp[i + 2]);
     ok(tr("the page is really drawn (several colors)"), colors.size > 10, tr("{0} colors", colors.size));
+    // [selftest:customizations-reset] Run last: this intentionally resets the synthetic config.
+    const resetOriginal = "/* synthetic customization to reset */";
+    fs.writeFileSync(css, resetOriginal);
+    await restoreCustomizations(async () => false);
+    ok("customization reset: cancel leaves edits in place", fs.readFileSync(css, "utf8") === resetOriginal);
+    const resetResult = await restoreCustomizations(async () => true);
+    ok("customization reset: confirmation applies defaults and keeps a backup", !!resetResult.backup &&
+      fs.readFileSync(path.join(resetResult.backup, "style.css"), "utf8") === resetOriginal &&
+      cfg.css === fs.readFileSync(path.join(ROOT, "defaults", "style.css"), "utf8"));
+    if (resetResult.backup) fs.rmSync(resetResult.backup, { recursive: true, force: true });
     const everything = checks.every(Boolean);
     exitApp(everything ? 0 : 1, everything ? "OK" : tr("FAILED"));
   } catch (e) { fs.writeFileSync(settingsPath, settingsOrig); fs.writeFileSync(css, cssOrig); exitApp(1, tr("FAILED: ") + e.message + "\n" + String(e.stack).split("\n").slice(0, 6).join("\n")); }

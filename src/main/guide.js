@@ -159,6 +159,7 @@ The person can bring bookmarks and history from Chrome, Edge, Brave, Firefox or 
 - \`ownbrowse --import\` lists the sources that exist (only the existence of folders; nothing is read). \`ownbrowse --import chrome\` (or \`firefox\`, \`edge\`, \`brave\`, or the full path of an Arc file) **reads a copy and shows the counts, importing nothing**.
 - It imports bookmarks (the source folder becomes a text used in search) and the most recent history (up to 5000). **Passwords, extensions, cookies and open tabs are not imported.** What the person already has is never deleted.
 - **Arc:** the format is undocumented and was not verified; reading is tolerant and brings every link, as bookmarks. The official file is \`Arc Data Export.md\` (Arc > Settings > Advanced > Export data).
+- **Saved passwords are not available to you and must not be requested.** The browser keeps them encrypted in its own data folder, outside this one. Never ask the person to paste a password, never look for \`passwords.json\`, and never write a plugin, boost or terminal that reads or sends a password. The setting \`password_manager\` only turns the feature on or off.
 - If reading fails ("close the other browser", "I did not understand the database"), tell them the error; do not try to open or copy the other browser's files on your own.
 
 ## Requests made through the browser's "+"

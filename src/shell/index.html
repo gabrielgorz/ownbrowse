@@ -25,6 +25,11 @@
         <label id="permission-option"><input type="checkbox" id="permission-remember" checked> Remember for this site</label>
         <div id="permission-buttons"><button id="permission-allow">Allow</button><button id="permission-deny">Deny</button></div>
       </div>
+      <div id="password-bar" hidden role="alertdialog" aria-labelledby="password-text">
+        <div id="password-text"></div>
+        <select id="password-user" hidden aria-label="Username"></select>
+        <div id="password-buttons"><button id="password-yes"></button><button id="password-no"></button><button id="password-never"></button></div>
+      </div>
       <div id="find-bar" hidden>
         <input id="find-input" type="text" spellcheck="false" autocomplete="off" placeholder="Find in page" aria-label="Find in page">
         <span id="find-count"></span>

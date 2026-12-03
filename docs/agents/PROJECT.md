@@ -44,7 +44,7 @@ Fixed emergency exit: `Control+Alt+Shift+Escape` restores the default (the old c
 
 ## Security rules (non-negotiable)
 
-- Site content runs **with no Node, no preload, in a sandbox**. Nothing from the interface leaks to it. Do not change that.
+- Site content runs **with no Node, in a sandbox**; its only preload is `src/preload/page-preload.js` (passwords), isolated and exposing nothing to the page. Nothing from the interface leaks to it. Do not change that.
 - The interface only sees `window.nav` (`src/preload/preload.js`). Every new command is one line there and an `ipcMain.on` in `src/main/main.js`, validating the input.
 - Only `http:`/`https:`/`about:blank` open (`src/main/url.js`). Never allow `file:`, `javascript:` or `data:`.
 - Do not use `shell.openExternal` with a URL coming from a page, do not install extensions, do not turn off `sandbox`/`contextIsolation`/`webSecurity`.

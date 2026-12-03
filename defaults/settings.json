@@ -13,5 +13,6 @@
   "sleep_after_min": 30,
   "archive_after_hours": 0,
   "history": true,
+  "password_manager": true,
   "session_per_space": true
 }

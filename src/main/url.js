@@ -37,6 +37,7 @@ const ACTION_DESCRIPTIONS = {
   "ask-agent": "opens the command bar to describe a change to the browser; your AI agent makes it (with a snapshot before and an undo button)",
   "settings": "opens the security settings (the gear): by default plugins, boosts and proposed terminals take effect without an approval screen; there you can turn on \"Require my approval\"",
   "welcome": "opens the welcome page: how to use the browser (command bar, spaces, the agent, tools, where your files are)",
+  "passwords": "opens the saved passwords: see, copy, edit, delete, import and export (CSV) your logins; they are encrypted with the system keychain and never available to the AI agent",
   "notes": "opens the notes: type a text and press Enter to save a note (private, only on this computer); the list below opens and removes the existing ones",
   "archived-tabs": "opens the archive: loose tabs that sat idle (settings.archive_after_hours) and left the sidebar; pick one to reopen",
   "boosts": "opens the Boosts: per-site styles (CSS) that the agent proposes in boosts.json; they only apply after you review and approve",
@@ -68,6 +69,7 @@ const SETTINGS_FIELDS = {
   archive_after_hours: { kind: "number", min: 0, max: 8760, defaultValue: 0, desc: "hours idle until a loose (unpinned) tab goes to the archive, from where it can be reopened; 0 turns it off (default). Nothing is deleted" },
   history: { kind: "boolean", defaultValue: true, desc: "keep the page history on this computer (it never leaves here); false stops recording (what already exists stays until you clear it)" },
   title_bar: { kind: "string", values: ["native", "custom"], defaultValue: "native", desc: 'Windows and Linux: "native" = system bar (default); "custom" = the window buttons sit over the interface, like on the Mac. **Not yet tested on those systems.** Takes effect on restart; on macOS it is always integrated' },
+  password_manager: { kind: "boolean", defaultValue: true, desc: "offer to save logins and to fill saved ones (stored encrypted with the system keychain, on this computer only); false turns saving and filling off entirely" },
   session_per_space: { kind: "boolean", defaultValue: true, desc: "each space has its own cookies and logins (like separate profiles); false = all spaces share the same session" },
 };
 function validateSettings(a) {
@@ -81,6 +83,7 @@ function validateSettings(a) {
   if (a.history !== undefined && typeof a.history !== "boolean") return tr("settings.history must be true or false");
   if (a.session_per_space !== undefined && typeof a.session_per_space !== "boolean") return tr("settings.session_per_space must be true or false");
   if (a.archive_after_hours !== undefined && !(typeof a.archive_after_hours === "number" && a.archive_after_hours >= 0 && a.archive_after_hours <= 8760)) return tr("settings.archive_after_hours must be a number of hours between 0 and 8760");
+  if (a.password_manager !== undefined && typeof a.password_manager !== "boolean") return tr("settings.password_manager must be true or false");
   if (a.show_logo !== undefined && typeof a.show_logo !== "boolean") return tr("settings.show_logo must be true or false");
   if (a.check_updates !== undefined && typeof a.check_updates !== "boolean") return tr("settings.check_updates must be true or false");
   if (a.agent !== undefined && !SETTINGS_FIELDS.agent.values.includes(a.agent)) return tr('settings.agent must be "auto", "claude", "codex" or "gemini"');

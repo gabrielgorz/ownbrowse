@@ -82,7 +82,8 @@ const pathsByList = new WeakMap();
 function pathOf(folders, id) {
   let paths = pathsByList.get(folders);
   if (!paths) {
-    const byId = new Map(folders.map(f => [f.id, f]));
+    const byId = new Map();
+    for (const f of folders) if (!byId.has(f.id)) byId.set(f.id, f);
     paths = new Map();
     for (const [folderId, folder] of byId) {
       const parts = [];

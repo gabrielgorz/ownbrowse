@@ -719,6 +719,17 @@ test("bookmark paths are reused until the folder list is replaced", () => {
   const loaded = BM.cleanBookmarks({ version: 2, folders: [{ id: "f2", name: "Loaded", parent: "" }], items: [] });
   assert.equal(BM.pathOf(loaded.folders, "f2"), "Loaded");
 });
+test("bookmark paths keep the first folder when import produces a duplicate ID", () => {
+  const id = "f9007199254740992";
+  const { folders } = BM.cleanBookmarks({ version: 2, folders: [
+    { id, name: "Original", parent: "" },
+    { id: "f1", name: "Child", parent: id },
+  ], items: [] });
+  const imported = BM.fromPaths(folders, [{ folder: "Imported" }]);
+  assert.equal(imported.items[0].folder, id);
+  assert.equal(BM.pathOf(imported.folders, id), "Original");
+  assert.equal(BM.pathOf(imported.folders, "f1"), "Original / Child");
+});
 test("bookmark folders: a v1 file (folder as a path text) migrates to folder ids", () => {
   const r = BM.cleanBookmarks({ version: 1, items: [{ url: "https://a.com", t: 1, folder: "Bar / Work" }, { url: "https://b.com", t: 2, folder: "Bar" }, { url: "https://c.com", t: 3 }] });
   assert.deepEqual(r.folders, [{ id: "f1", name: "Bar", parent: "" }, { id: "f2", name: "Work", parent: "f1" }]);

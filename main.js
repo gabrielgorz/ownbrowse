@@ -1396,6 +1396,7 @@ async function selftest() {
     const panelTab = tabs.at(-1);
     ok(tr("panels: opening creates a panel tab, with the PLUGIN NAME in front of the title"), tabs.length === nTabsPanel + 1 && panelTab.kind === "panel" && panelTab.title === "Clock Panel: Clock");
     const wcPanel = panelTab.view.webContents; await until(() => !wcPanel.isLoading(), 8000); await wcPanel.loadURL(wcPanel.getURL().split("#")[0] + "#" + srvPanel2.address().port).catch(() => {}); await wait(600);
+    await until(async () => (await wcPanel.executeJavaScript("typeof window.__probe")) === "object", 15000);   // the probe makes network attempts first: a slow machine needs longer
     const panelProbe = await wcPanel.executeJavaScript("window.__probe");
     ok(tr("panels: the panel page does NOT have the browser bridge, nor Node, nor network, nor outside files; only the plugin's own"), panelProbe.nav === "undefined" && panelProbe.plugin === "undefined" && panelProbe.req === "undefined" && panelProbe.proc === "undefined" && panelProbe.network === "blocked" && panelProbe.outside === "blocked" && panelProbe.inside === "ok" && panelHits === 0, JSON.stringify(panelProbe));
     srvPanel2.close();

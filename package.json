@@ -2,7 +2,8 @@
   "name": "ownbrowse",
   "version": "0.2.4",
   "ownbrowse": {
-    "updateRepo": "gabrielgorz/ownbrowse"
+    "updateRepo": "gabrielgorz/ownbrowse",
+    "codeUpdate": false
   },
   "description": "An Electron browser whose interface (layout, style, keys) is made of files that an AI agent edits",
   "main": "src/boot.js",
@@ -19,7 +20,8 @@
     "review-plugin": "electron . --review-plugin",
     "import": "electron . --import",
     "probe-pty": "electron . --probe-pty",
-    "postinstall": "node scripts/dev-app-name.js"
+    "postinstall": "node scripts/dev-app-name.js",
+    "probe-copilot": "electron . --probe-copilot"
   },
   "license": "MIT",
   "private": true,
@@ -83,7 +85,9 @@
     },
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "asarUnpack": [
-      "**/node_modules/node-pty/**"
+      "**/node_modules/node-pty/**",
+      "**/node_modules/@microsoft/copilot-sdk-*/**",
+      "**/node_modules/@koromix/koffi-*/**"
     ],
     "afterPack": "scripts/adhoc-sign.js"
   },
@@ -93,6 +97,7 @@
     "url": "https://github.com/gabrielgorz"
   },
   "dependencies": {
+    "@microsoft/copilot-sdk": "2.0.7",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "node-pty": "^1.1.0"

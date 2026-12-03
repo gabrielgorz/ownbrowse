@@ -569,7 +569,7 @@ async function checkUpdates() {
   return res;
 }
 function autoUpdateCheck() {   // only when the person turned it on, once a day
-  if (TEST_MODE || windowClosed || !UPDATE_REPO() || cfg.settings?.check_updates !== true) return;
+  if (TEST_MODE || windowClosed || !UPDATE_REPO() || cfg.settings?.check_updates === false) return;
   let last = 0; try { last = Number(fs.readFileSync(UPDATE_STAMP(), "utf8")) || 0; } catch { /* never checked */ }
   if (Date.now() - last > 24 * 3600 * 1000) checkUpdates();
 }
@@ -1706,7 +1706,7 @@ async function selftest() {
     releaseJson = { tag_name: "v0.0.1", html_url: "https://github.com/test/ownbrowse/releases/tag/v0.0.1" }; const older = await js("nav.updateCheck()");
     srvRel.close(); delete process.env.OWNBROWSE_UPDATE_REPO; delete process.env.OWNBROWSE_UPDATE_API;
     ok(tr("updates: asks the (local) release server; a newer version is announced with the release page, a hostile page or an older version is not, and nothing is opened by itself"), stateBefore.configured === true && newer.state === "newer" && newer.version === "9.9.9" && /Update available: 9\.9\.9/.test(inList) && evil.state === "unavailable" && older.state === "current" && tabs.length === tabsBeforeUpdate, JSON.stringify([stateBefore.configured, newer.state, newer.reason, evil.state, older.state, inList.slice(0, 80)]));
-    ok(tr("updates: the automatic check is OFF by default and the build has no update source yet"), JSON.parse(fs.readFileSync(path.join(__dirname, "defaults", "settings.json"), "utf8")).check_updates === false && (await js("nav.updateState()")).configured === false);
+    ok(tr("updates: the automatic check is ON by default, can be turned off, and does nothing while the build has no update source"), JSON.parse(fs.readFileSync(path.join(__dirname, "defaults", "settings.json"), "utf8")).check_updates === true && (await js("nav.updateState()")).configured === false);
     // ================= LANGUAGE: English is the source; pt-BR comes from locales/pt-BR.json. The agent guide always stays English.
     ok("language: the interface starts in English (tests) and the static texts are English", (await js("document.querySelector('#back').title")) === "Back" && (await js("document.querySelector('#permission-allow').textContent")) === "Allow");
     fs.writeFileSync(settingsPath, settingsOrig.replace('"language": "auto"', '"language": "pt-BR"'));

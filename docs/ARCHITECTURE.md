@@ -12,7 +12,7 @@ the configuration inspiration is Herdr (the interface as files, and a guide the 
 
 ### Principles
 
-1. **100% offline by default.** No account, no telemetry, no cloud sync, no update checks on its own. Everything that talks to the network is the user's browsing and whatever they turn on.
+1. **Offline by default, with one disclosed exception.** No account, no telemetry, no cloud sync. The exception is the update check (on by default, notify-only, see below): once a day it asks GitHub for the latest release, which sees an IP address and nothing else, and it can be turned off in the gear or with `"check_updates": false`. Everything that talks to the network is the user's browsing and whatever they turn on.
 2. **The user is in charge.** Every setting is a file of theirs, which no update overwrites.
 3. **Security before convenience.** Sites and plugins are third-party code and run isolated. Whatever can hurt the user needs a declared, approved permission.
 4. **Light.** The weight of Chromium is unavoidable; everything else has a measured budget (section 9).
@@ -368,7 +368,7 @@ The installer only shrinks by switching engines (Tauri), which loses consistency
 - **[TODAY]** `.github/workflows/release.yml`: when a `vX.Y.Z` tag is published, builds the installers on the three systems, generates `SHA256SUMS.txt` and creates the Release. **No code signing.**
 - **[PROPOSAL]** `brew install --cask`, `winget` and an install script with checksum verification: they depend on a published Release existing.
 - **Code signing** costs money (an Apple developer account; a certificate on Windows). Without it, macOS and Windows show an untrusted-app warning. Pending decision: launch without signing, warning about it, or fund the signing.
-- **Update check (opt-in, notify only).** `settings.check_updates` (default **false**) or "Check now" in the gear / "Check for updates…" in the command bar asks `api.github.com` for the latest release of the repository named in `package.json` (`ownbrowse.updateRepo`, **empty today: the feature is dormant until the project has a repository**), using its own in-memory session (no cookies; the interface's session has no network on purpose). It sees only the IP address. It compares versions, accepts only a release page inside that repository on github.com, announces it in the command bar and opens the page when the person chooses. It **never downloads or installs anything**: the person downloads the installer. Real automatic updating needs signed installers (macOS refuses to replace an unsigned app by itself) and stays out of scope.
+- **Update check (on by default, notify only).** `settings.check_updates` (default **true**, a decision of the maintainer; it does nothing while there is no repository) or "Check now" in the gear / "Check for updates…" in the command bar asks `api.github.com` for the latest release of the repository named in `package.json` (`ownbrowse.updateRepo`, **empty today: the feature is dormant until the project has a repository**), using its own in-memory session (no cookies; the interface's session has no network on purpose). It sees only the IP address. It compares versions, accepts only a release page inside that repository on github.com, announces it in the command bar and opens the page when the person chooses. It **never downloads or installs anything**: the person downloads the installer. Real automatic updating needs signed installers (macOS refuses to replace an unsigned app by itself) and stays out of scope.
 
 ## 11. Known risks
 

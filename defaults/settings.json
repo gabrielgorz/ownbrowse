@@ -5,7 +5,7 @@
   "search": "https://www.google.com/search?q=%s",
   "home": "https://www.google.com",
   "favorites_view": "icons",
-  "check_updates": false,
+  "check_updates": true,
   "agent": "auto",
   "quick_links": [],
   "language": "auto",

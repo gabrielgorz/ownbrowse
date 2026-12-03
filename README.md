@@ -33,7 +33,7 @@ On macOS the window has no title bar (the three buttons sit over the sidebar). O
 250 MB installed (almost all of it is Chromium); a 113 MB .dmg installer. Memory with 6 tabs: 942 MB; with 5 sleeping: 460 MB (-51%). Dropping languages saved only 3 MB on the Mac (the weight is the engine). The app's own code is ~6 MB. Sleeping tabs is the only big memory lever.
 
 ## What it does NOT have (it is a prototype)
-Extensions, passwords, profiles, automatic updates (there is an opt-in check that only tells you a new version exists), an incognito window. The session does not persist between launches.
+Extensions, passwords, profiles, automatic updates (there is a check, on by default, that only tells you a new version exists; turn it off with `"check_updates": false`), an incognito window. The session does not persist between launches.
 
 ## Windows
 No Mac-specific code. **It has not run on Windows yet**: it was developed and tested on macOS. To package an `.exe`, use

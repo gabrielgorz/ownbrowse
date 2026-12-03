@@ -4,6 +4,7 @@
   "CommandOrControl+W": "close-tab",
   "CommandOrControl+D": "pin-tab",
   "CommandOrControl+Alt+Right": "next-space",
+  "CommandOrControl+Alt+N": "new-private-space",
   "CommandOrControl+R": "reload",
   "CommandOrControl+[": "back",
   "CommandOrControl+]": "forward",

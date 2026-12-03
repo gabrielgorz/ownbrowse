@@ -602,3 +602,18 @@ test("updates: versions compare right, only a safe release page is accepted, and
   assert.equal((await UP.check({ repo: "me/ownbrowse", current: "0.1.0", fetchText: async () => { throw new Error("offline"); } })).state, "unavailable");
   assert.equal((await UP.check({ repo: "", current: "0.1.0", fetchText: async () => { throw new Error("must not be called"); } })).reason, "no update source");
 });
+
+test("private space: partition is non-persistent and the space never reaches state.json", () => {
+  const P = require("../src/main/private.js"), S = require("../src/main/spellcheck.js");
+  assert.equal(P.privatePartition(7), "private-7");
+  assert.ok(!P.privatePartition(7).startsWith("persist:"));
+  P.markPrivate(7); assert.ok(P.isPrivateSpace(7) && !P.isPrivateSpace(8)); P.unmarkPrivate(7); assert.ok(!P.isPrivateSpace(7));
+  const list = [{ id: 1 }, { id: 2, private: true }];
+  assert.deepEqual(P.persistable(list), [{ id: 1 }]);
+  const saved = cleanState({ version: 1, activeSpace: 2, spaces: [{ id: 1, name: "a", color: "#112233", pinnedTabs: [] }, { id: 2, name: "p", color: "#4c1d95", private: true, pinnedTabs: [] }] });
+  assert.deepEqual(saved.spaces.map(e => e.id), [1]);
+  assert.equal(saved.activeSpace, 1);
+  assert.equal(validateSettings({ tab_layout: "arc", spellcheck: "yes" }) !== undefined, true);
+  assert.deepEqual(S.languages("pt-BR", ["en-US", "pt-BR", "fr"]), ["pt-BR", "en-US"]);
+  assert.deepEqual(S.languages("de", ["en-US"]), ["en-US"]);
+});

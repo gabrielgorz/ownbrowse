@@ -67,6 +67,7 @@ function render(e) {
   $("#tabs").replaceChildren(el("button", { className: "new-tab-row", onclick: () => openPalette("new") }, icon("plus"), tr("New tab")), ...lines);
   // footer: spaces
   $("#footer").replaceChildren(...(currentLogo ? [el("img", { className: "app-logo", src: currentLogo, alt: "", draggable: false })] : []), ...e.spaces.map(x => el("button", { className: "space-dot" + (x.id === e.space ? " active" : ""), title: x.name, style: `--c:${x.color}`, onclick: () => nav.selectSpace(x.id) }, el("span"))),
+    ...e.spaces.filter(x => x.private && x.id === e.space).map(x => el("button", { className: "private-badge", title: tr("Close the private space and erase its data"), onclick: () => nav.closePrivateSpace(x.id) }, tr("Private"), " ×")),
     el("button", { className: "icon", title: tr("New space"), "aria-label": tr("New space"), onclick: () => openPalette("new-space") }, icon("space")),
     el("button", { id: "btn-downloads", className: "icon" + (D.some(d => d.state === "downloading") ? " active" : ""), title: "Downloads", "aria-label": "Downloads", style: D.length ? "" : "display:none", onclick: () => { $("#downloads-panel").hidden = !$("#downloads-panel").hidden; } }, icon("download")),
     currentFactory && el("button", { className: "factory-pill", title: tr("Your settings, style and plugin styles are paused. Click to open the settings."), onclick: () => openSettings() }, tr("Factory version")),
@@ -455,6 +456,7 @@ function computeItems() {
     for (const a of E.tabs.filter(x => x.id !== E.active && x.space === E.space && (!q || tr("{0} {1}", x.title, x.url).toLowerCase().includes(ql))).slice(0, 8)) r.push({ label: tr("Split with {0}", a.title || a.url), hint: tr("tab"), tabItem: a, f: () => nav.split(a.id) });
     return r;
   }
+  if (/^priv/i.test(q)) r.push({ label: tr("New private space"), hint: "⌘/Ctrl+Alt+N", f: () => nav.newPrivateSpace() });
   const isNewSpace = /^space\s/i.test(q);
   if (isNewSpace) r.push({ label: tr("Create space «{0}»", q.replace(/^space\s+/i, "")), hint: "Enter", f: () => nav.newSpace(q.replace(/^space\s+/i, "")) });
   else if (q) r.push({ label: `${mode === "current" ? tr("Go to") : tr("Open")} «${q}»`, hint: "Enter", f: () => nav.open(q, mode) });

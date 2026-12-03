@@ -23,6 +23,7 @@ const { newKey, keyOk } = require("./seals.js");
 const { isValidMime, toDataUrl, key, isDataUrlOk, LIMIT: FAVICON_LIMIT } = require("./favicon.js");
 const { API_INTERFACE, withDefaults, missingShortcuts, chooseInterface, interfaceRequest } = require("./layers.js");
 const { searchHistory, trim } = require("./history.js");
+const PRIVATE = require("./private.js"), SPELL = require("./spellcheck.js");
 const { safeName, unique } = require("./downloads.js");
 const { cleanBookmarks, toggle, VERSION: BOOKMARKS_VERSION } = require("./bookmarks.js");
 const createImporter = require("./importhost.js");
@@ -159,7 +160,7 @@ function loadConfig() {
   cfg = newThing;   // only what passed validation changes; the rest stays on the last good version
   const filePath = path.join(CONFIG, "error.txt");
   if (errors.length) fs.writeFileSync(filePath, errors.join("\n") + "\n"); else fs.rmSync(filePath, { force: true });
-  buildMenu(); applyIcon();   // the icon follows icon.png in the config folder (it reloads by itself like everything else)
+  applySpell(); buildMenu(); applyIcon();   // the icon follows icon.png in the config folder (it reloads by itself like everything else)
   if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("config", { factory, settings: cfg.settings, css: cssTotal(), logo: readLogo(), language: i18n.language, catalog: i18n.catalogOf(i18n.language), errors: currentInterface.notice ? [...errors, currentInterface.notice] : errors });   // the interface notice is not a config error: it only shows, it does not go to error.txt
 }
 const marks = () => [...CONFIG_FILES, ...BR.LOGO_FILES, BR.ICON_FILE].map(n => { try { return fs.statSync(path.join(CONFIG, n)).mtimeMs; } catch { return 0; } }).join(",");
@@ -215,7 +216,10 @@ function recordVisit(url, title) {
 }
 
 // ---------------------------------------------------------------- downloads (always in the system's Downloads folder, with no prompt window)
-const downloads = []; let nextDl = 1; const sessionsOn = new WeakSet();
+const downloads = []; let nextDl = 1; const sessionsOn = new Set();   // Set: spellcheck is re-applied to all of them when the setting changes
+const spellOn = () => cfg.settings?.spellcheck !== false;
+const spellApply = s => SPELL.apply(s, spellOn(), i18n.language === "en" ? "en-US" : i18n.language);
+const applySpell = () => sessionsOn.forEach(spellApply);
 const sendDownloads = () => win?.webContents.send("downloads", downloads.map(({ item, ...d }) => d));
 // ---------------------------------------------------------------- site permissions (camera, microphone, location, notifications...)
 // Electron approves EVERYTHING if nobody handles it. Here: what does not expose the person is allowed; what they can decide becomes a request in the sidebar;
@@ -233,7 +237,7 @@ function replyRequest(allow, remember) {
   const p = currentRequest; if (!p) return;
   currentRequest = null;
   try { p.cb(allow); } catch { /* the page was already closed */ }
-  if (remember) { (permSites[p.origin] ||= {})[p.permission] = allow ? "allow" : "deny"; savePermissions(); }
+  if (remember && !PRIVATE.isPrivateSpace(p.space)) { (permSites[p.origin] ||= {})[p.permission] = allow ? "allow" : "deny"; savePermissions(); }
   win?.webContents.send("permission-request", null);
   showRequest();
 }
@@ -244,7 +248,7 @@ function askPermission(wc, permission, cb, det) {
   const d = decision(permSites, origin, permission);
   if (d) return cb(d === "allow");
   if (requests.length >= 5) return cb(false);                               // a page that insists does not fill the queue
-  const p = { id: nextAsk++, origin, permission, cb, wc, text: requestText(origin, permission, det?.mediaTypes) };
+  const p = { id: nextAsk++, origin, permission, cb, wc, space: tabs.find(t => t.view?.webContents === wc)?.space, text: requestText(origin, permission, det?.mediaTypes) };
   requests.push(p);
   wc.once("destroyed", () => {                                             // closed or sleeping tab: the request goes away
     const i = requests.indexOf(p); if (i >= 0) requests.splice(i, 1);
@@ -269,7 +273,7 @@ function hookThemeHint(ses) {
 }
 function hookDownloads(ses) {   // once per session (each space has its own)
   if (sessionsOn.has(ses)) return;
-  sessionsOn.add(ses);
+  sessionsOn.add(ses); spellApply(ses);
   ses.setPermissionRequestHandler(askPermission);
   ses.setPermissionCheckHandler((_wc, permission, requestOrigin) => ALLOWED.has(permission) || (permission in ASKS && decision(permSites, originOf(requestOrigin) || "", permission) === "allow"));
   ses.on("will-download", (_e, item) => {
@@ -330,7 +334,7 @@ let saving;
 function save() {
   clearTimeout(saving);
   saving = setTimeout(() => {
-    const payload = { version: STATE_VERSION, activeSpace: space, spaces: spaces.map(e => ({ id: e.id, name: e.name, color: e.color,
+    const payload = { version: STATE_VERSION, activeSpace: PRIVATE.isPrivateSpace(space) ? spaces.find(e => !e.private).id : space, spaces: PRIVATE.persistable(spaces).map(e => ({ id: e.id, name: e.name, color: e.color,
       pinnedTabs: tabs.filter(a => a.pinned && a.space === e.id && ((a.kind || "page") === "page" || a.kind === "home")).map(a => ({ url: a.url, title: a.title, favicon: a.favicon || "" })) })) };
     try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.writeFileSync(STATE_FILE(), JSON.stringify(payload, null, 2)); } catch (e) { console.error(tr("could not save the state:"), e.message); }
   }, 400);
@@ -343,7 +347,7 @@ const HANDLERS = {
   "toggle-sidebar": () => win?.webContents.send("sidebar-toggle"),
   "split-screen": () => openPalette("split"), "exit-split": () => exitSplit(),
   "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "settings": () => { focusInterface(); win?.webContents.send("settings-open"); }, "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
-  "pin-tab": () => active && pinTab(active), "find-in-page": () => { focusInterface(); win.webContents.send("find-open"); }, "next-space": () => goSpace(1),
+  "pin-tab": () => active && pinTab(active), "find-in-page": () => { focusInterface(); win.webContents.send("find-open"); }, "next-space": () => goSpace(1), "new-private-space": () => createSpace("", true),
   "reload": () => activeWC()?.reload(), "back": () => activeWC()?.navigationHistory.goBack(), "forward": () => activeWC()?.navigationHistory.goForward(),
   "next-tab": () => go(1), "previous-tab": () => go(-1), "inspect-interface": () => win.webContents.toggleDevTools(),
 };
@@ -361,7 +365,7 @@ function buildMenu() {
 const activeWC = () => { const a = tabs.find(x => x.id === active); return a && (a.kind || "page") === "page" ? a.view?.webContents : undefined; };
 const activeTab = () => tabs.find(a => a.id === active);
 function state() {
-  win?.webContents.send("tabs", { active, space, splitView: splitView ? splitView.ids : null, spaces: spaces.map(({ id, name, color }) => ({ id, name, color })),
+  win?.webContents.send("tabs", { active, space, splitView: splitView ? splitView.ids : null, spaces: spaces.map(({ id, name, color, private: priv }) => ({ id, name, color, private: !!priv })),
     tabs: tabs.map(a => ({ id: a.id, title: a.title, url: a.url, loading: a.loading, sleeping: a.sleeping, favicon: a.faviconData || "", kind: a.kind || "page", pinned: !!a.pinned, space: a.space, isBookmarked: bookmarked.has(a.url) })) });
 }
 // Which pages are in the window right now: none with the command bar open, one, or two side by side (split view).
@@ -396,7 +400,7 @@ function split(otherId) {
 function exitSplit() { if (!splitView) return; splitView = null; sync(); state(); }
 
 // Creates (or recreates, on wake) the page of a tab. Site content: no Node, no preload, isolated and sandboxed. Nothing from the interface leaks to it.
-const partitionOf = space => cfg.settings?.session_per_space === false ? "persist:main" : tr("persist:space-{0}", space);
+const partitionOf = space => PRIVATE.isPrivateSpace(space) ? PRIVATE.privatePartition(space) : cfg.settings?.session_per_space === false ? "persist:main" : tr("persist:space-{0}", space);
 function createView(a) {
   // Session (cookies, logins) per space, like profiles; settings.session_per_space=false merges them into one.
   const partition = partitionOf(a.space);
@@ -406,11 +410,11 @@ function createView(a) {
   hookDownloads(wc.session); hookThemeHint(wc.session);
   a.view = view;
   wc.on("page-title-updated", (_e, t) => { a.title = t; state(); if (a.pinned) save(); });
-  wc.on("page-favicon-updated", (_e, icons) => { const f = icons.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; a.faviconData = ""; loadIcon(a, wc.session); if (a.pinned) save(); } });   // the URL is kept; the icon arrives as data:
+  wc.on("page-favicon-updated", (_e, icons) => { const f = icons.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; a.faviconData = ""; if (!PRIVATE.isPrivateSpace(a.space)) loadIcon(a, wc.session); if (a.pinned) save(); } });   // the URL is kept; the icon arrives as data:
   wc.on("focus", () => { if (splitView?.ids.includes(a.id) && active !== a.id) { active = a.id; a.lastUsed = Date.now(); state(); } });   // clicking on the other side of the split makes it the active tab
   wc.on("found-in-page", (_e, r) => { if (a.id === active) win?.webContents.send("find-result", { enabled: r.activeMatchOrdinal, total: r.matches }); });
   wc.on("did-start-loading", () => { a.loading = true; state(); });
-  wc.on("did-stop-loading", () => { a.loading = false; state(); recordVisit(wc.getURL(), wc.getTitle()); });
+  wc.on("did-stop-loading", () => { a.loading = false; state(); if (!PRIVATE.isPrivateSpace(a.space)) recordVisit(wc.getURL(), wc.getTitle()); });
   wc.on("dom-ready", () => boosts?.apply(wc));   // Boosts: the CSS approved for this site (CSS only; goes away on navigation and comes back here)
   wc.on("did-navigate", (_e, u) => { a.url = u; state(); });
   wc.on("did-navigate-in-page", (_e, u) => { a.url = u; state(); });
@@ -523,12 +527,27 @@ function activateSpace(id) {
   if (target) activateTab(target.id); else { active = null; newTab(); }
 }
 function goSpace(d) { const i = spaces.findIndex(e => e.id === space); activateSpace(spaces[(i + d + spaces.length) % spaces.length].id); }
-function createSpace(name) {
-  const n = String(name || "").trim().slice(0, 40) || tr("Space {0}", spaces.length + 1);
+let lastSpaceId = 0;   // ids never come back, so a closed private space cannot meet an old session
+function createSpace(name, priv = false) {
+  const n = String(name || "").trim().slice(0, 40) || (priv ? tr("Private") : tr("Space {0}", spaces.length + 1));
   if (spaces.length >= 20) return;
-  const id = Math.max(...spaces.map(e => e.id)) + 1;
-  spaces.push({ id, name: n, color: COLORS[spaces.length % COLORS.length], pinnedTabs: [] });
+  const id = lastSpaceId = Math.max(lastSpaceId, ...spaces.map(e => e.id)) + 1;
+  if (priv) PRIVATE.markPrivate(id);
+  spaces.push({ id, name: n, color: priv ? PRIVATE.PRIVATE_COLOR : COLORS[spaces.length % COLORS.length], pinnedTabs: [], ...(priv && { private: true }) });
   activateSpace(id);
+  if (priv && !privateWarned) { privateWarned = true; win?.webContents.send("plugin-message", { plugin: tr("Private"), text: tr("Private space: nothing is saved, but files you download stay in your Downloads folder.") }); }
+}
+let privateWarned = false;
+async function closePrivateSpace(id) {
+  if (!PRIVATE.isPrivateSpace(id)) return;
+  const other = spaces.find(e => !e.private);
+  activateSpace(other.id);
+  for (const a of tabs.filter(x => x.space === id)) { tabs.splice(tabs.indexOf(a), 1); if (a.view) { detach(a.view); a.view.webContents.close(); } }
+  spaces = spaces.filter(e => e.id !== id);
+  const ses = session.fromPartition(PRIVATE.privatePartition(id));
+  PRIVATE.unmarkPrivate(id); sessionsOn.delete(ses);
+  try { await ses.clearStorageData(); await ses.clearCache(); } catch { /* the session dies with the app anyway */ }
+  state();
 }
 // The page of the active tab holds the keyboard focus: give it to the interface first, or the box that opens would need a click before typing.
 const focusInterface = () => { try { win.webContents.focus(); } catch { /* window closing */ } };
@@ -604,6 +623,8 @@ ipcMain.on("reorder-tab", (_e, id, targetId, pin) => { if (Number.isInteger(id) 
 ipcMain.on("pin", (_e, id) => pinTab(id));
 ipcMain.on("space-select", (_e, id) => activateSpace(id));
 ipcMain.on("space-create", (_e, name) => createSpace(name));
+ipcMain.on("space-create-private", () => createSpace("", true));
+ipcMain.on("space-close-private", (_e, id) => closePrivateSpace(id));
 ipcMain.handle("history", (_e, q) => searchHistory([...hist.values()], String(q || "").slice(0, 200), 6));
 ipcMain.on("history-clear", () => { hist.clear(); fs.rmSync(HISTORY_FILE(), { force: true }); });
 ipcMain.on("download-show", (_e, id) => { const d = downloads.find(x => x.id === id); if (d && d.state === "completed") shell.showItemInFolder(d.pathStr); });   // only a download the app itself created
@@ -671,7 +692,7 @@ function sleepIdleTabs() {
 function archiveIdleTabs() {   // loose tabs idle for `archive_after_hours` leave the bar and go to the archive (reopen from the command bar); nothing is deleted
   const hours = cfg.settings?.archive_after_hours;
   if (!hours) return;
-  const v = ARCHIVE_RULES.chooseToArchive(tabs, { now: Date.now(), hours, active, splitView: splitView?.ids || [], playing: a => { try { return !a.sleeping && a.view.webContents.isCurrentlyAudible(); } catch { return false; } } });
+  const v = ARCHIVE_RULES.chooseToArchive(tabs.filter(a => !PRIVATE.isPrivateSpace(a.space)), { now: Date.now(), hours, active, splitView: splitView?.ids || [], playing: a => { try { return !a.sleeping && a.view.webContents.isCurrentlyAudible(); } catch { return false; } } });
   if (!v.length) return;
   archiveHost.store(v.map(a => ({ url: a.url, title: a.title, at: Date.now() })));   // writes BEFORE closing: if it fails, the tab stays open
   for (const a of v) closeTab(a.id);
@@ -1505,6 +1526,29 @@ async function selftest() {
     closeTab(boostTab.id); srvB.close();
 
     // [selftest:private] (new checks of that work package go right here)
+    {
+      const srvP = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html", "set-cookie": "pv=1; Path=/" }); r.end("<html><body>private</body></html>"); });
+      await new Promise(r => srvP.listen(0, "127.0.0.1", r));
+      const urlP = "http://127.0.0.1:" + srvP.address().port + "/privpage", spaceBefore = space, nSpaces = spaces.length;
+      await js("nav.newPrivateSpace()"); await wait(800);
+      const ps = spaces.find(e => e.private);
+      ok(tr("private space: created with a non-persistent partition and the violet color"), !!ps && space === ps.id && partitionOf(ps.id) === "private-" + ps.id && ps.color === PRIVATE.PRIVATE_COLOR);
+      newTab(urlP); await wait(1500);
+      const privSes = session.fromPartition(PRIVATE.privatePartition(ps.id));
+      ok(tr("private space: the page's cookie lives in its session and not in another space's"), (await privSes.cookies.get({ name: "pv" })).length === 1 && (await session.fromPartition(partitionOf(spaceBefore)).cookies.get({ name: "pv" })).length === 0);
+      await wait(900);
+      const stateText = fs.existsSync(STATE_FILE()) ? fs.readFileSync(STATE_FILE(), "utf8") : "", histText = fs.existsSync(HISTORY_FILE()) ? fs.readFileSync(HISTORY_FILE(), "utf8") : "";
+      ok(tr("private space: state.json and history.jsonl hold nothing from it"), !stateText.includes("privpage") && !stateText.includes(String(ps.color)) && !histText.includes("privpage") && ![...hist.keys()].some(k => k.includes("privpage")));
+      await js(`nav.closePrivateSpace(${ps.id})`); await wait(1000);
+      ok(tr("private space: closing removes the space and its tabs, and wipes the session storage"), spaces.length === nSpaces && !tabs.some(a => a.space === ps.id) && !PRIVATE.isPrivateSpace(ps.id) && (await privSes.cookies.get({ name: "pv" })).length === 0 && space !== ps.id);
+      srvP.close();
+      const spellSes = session.fromPartition(partitionOf(space)), spellBefore = cfg.settings.spellcheck;
+      cfg.settings.spellcheck = false; applySpell();
+      const off = spellSes.isSpellCheckerEnabled();
+      cfg.settings.spellcheck = true; applySpell();
+      ok(tr("spellcheck: the setting turns the session's spellchecker off and on"), off === false && spellSes.isSpellCheckerEnabled() === true);
+      cfg.settings.spellcheck = spellBefore;
+    }
     // ================= EMBEDDED TERMINAL (phase 5): hermetic, only /bin/sh and /bin/sleep (never your shell nor Claude Code)
     if (process.platform === "win32") ok(tr("terminal (selftest): skipped on Windows (the test shell is /bin/sh); the real terminal is checked by the probe-pty step"), true);
     else {

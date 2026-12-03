@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld("nav", {
   windowButtons: visible => ipcRenderer.send("window-buttons", !!visible),
   area: r => ipcRenderer.send("area", { x: r.x, y: r.y, width: r.width, height: r.height }),
   newTab: u => ipcRenderer.send("new-tab", u), closeTabAction: id => ipcRenderer.send("close-tab", id), selectTab: id => ipcRenderer.send("select-tab", id),
-  pin: id => ipcRenderer.send("pin", id), selectSpace: id => ipcRenderer.send("space-select", id), newSpace: name => ipcRenderer.send("space-create", name),
+  pin: id => ipcRenderer.send("pin", id), selectSpace: id => ipcRenderer.send("space-select", id), newSpace: name => ipcRenderer.send("space-create", name), newPrivateSpace: () => ipcRenderer.send("space-create-private"), closePrivateSpace: id => ipcRenderer.send("space-close-private", id),
   history: q => ipcRenderer.invoke("history", q), clearHistory: () => ipcRenderer.send("history-clear"),
   showDownload: id => ipcRenderer.send("download-show", id), cancelDownload: id => ipcRenderer.send("download-cancel", id),
   findInPageAction: (text, direction) => ipcRenderer.send("find-page", text, direction), findInPageEnd: () => ipcRenderer.send("find-page-end"),

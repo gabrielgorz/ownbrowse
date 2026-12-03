@@ -1500,6 +1500,8 @@ async function selftest() {
     closeTab(boostTab.id); srvB.close();
 
     // ================= EMBEDDED TERMINAL (phase 5): hermetic, only /bin/sh and /bin/sleep (never your shell nor Claude Code)
+    if (process.platform === "win32") ok(tr("terminal (selftest): skipped on Windows (the test shell is /bin/sh); the real terminal is checked by the probe-pty step"), true);
+    else {
     const proposalsFile = path.join(CONFIG, "terminals.json"), termApprovalFile = terminals.APPROVED_FILE;
     const listTerminals = () => js("nav.terminalList()"), termSessions = () => [...terminals.sessions.values()];
     const screenText = s => s.wc.executeJavaScript(tr("window.__text()"));
@@ -1583,6 +1585,7 @@ async function selftest() {
     const ptyCli = cp.spawnSync(process.execPath, [__dirname, ...SUB_FLAGS, "--probe-pty"], { encoding: "utf8", timeout: 40000 });
     ok(tr("--probe-pty: proves the terminal on this system and exits with 0 (also runs in the packaged app and in CI)"), ptyCli.status === 0 && /^OK$/m.test(ptyCli.stdout), `${ptyCli.status}`);
 
+    }
     // ================= AUTOMATIC APPROVAL (default) and the LOCK in the gear. Everything above ran with the lock ON (define(true) at the start).
     const securityFile = security.FILE;
     ok(tr("lock: in the earlier tests the lock was on (they ask for review, like a person who turns it on)"), security.askFor() === true);

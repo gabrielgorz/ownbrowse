@@ -24,6 +24,7 @@ const createSecurity = require("./securityhost.js");
 const createUpdateBanner = require("./updatebannerhost.js");
 const { resetCustomizations } = require("./resethost.js");
 const createCodeUpdate = require("./codeupdatehost.js");
+const createInstallerUpdate = require("./installerupdatehost.js");
 const ARCHIVE_RULES = require("./archive.js");
 const { newKey, keyOk } = require("./seals.js");
 const { isValidMime, toDataUrl, key, isDataUrlOk, LIMIT: FAVICON_LIMIT } = require("./favicon.js");
@@ -764,14 +765,15 @@ async function checkUpdates() {
   const res = await UPDATES.check({ repo: UPDATE_REPO(), current: codeVersion(), fetchText, url: TEST_MODE ? process.env.OWNBROWSE_UPDATE_API : undefined });
   if (res.state !== "unavailable") { try { fs.writeFileSync(UPDATE_STAMP(), String(Date.now())); } catch { /* only a timestamp */ } }
   const info = res.state === "newer" ? { version: res.version, url: res.url, code: await codeUpdate.inspect(res) } : null;
-  if (id !== updateCheckId) return info ? { ...res, code: info.code } : res;
+  const { assets: _assets, ...summary } = res;
+  if (id !== updateCheckId) return info ? { ...summary, code: info.code } : summary;
   updateRelease = info ? res : null;
   updateInfo = info;
   if (win && !win.isDestroyed()) {
     win.webContents.send("update", updateInfo);
     updateBanner.render(updateInfo);
   }
-  return updateInfo ? { ...res, code: updateInfo.code } : res;
+  return updateInfo ? { ...summary, code: updateInfo.code } : summary;
 }
 function autoUpdateCheck() {   // only when the person turned it on, once a day
   if (TEST_MODE || windowClosed || !UPDATE_REPO() || cfg.settings?.check_updates === false) return;
@@ -780,10 +782,18 @@ function autoUpdateCheck() {   // only when the person turned it on, once a day
 }
 ipcMain.handle("update-state", () => ({ configured: !!UPDATE_REPO(), info: updateInfo, version: codeVersion() }));
 ipcMain.handle("update-check", () => checkUpdates());   // pressing "Check now" is the person's own action: it works even with the automatic check off
-const codeUpdate = createCodeUpdate({ app, session, repo: UPDATE_REPO, TEST_MODE, release: () => updateRelease, isInterface: e => !!win && !win.isDestroyed() && e.sender === win.webContents, running: codeVersion });
+const isUpdateInterface = e => !!win && !win.isDestroyed() && e.sender === win.webContents && e.senderFrame === win.webContents.mainFrame;
+const codeUpdate = createCodeUpdate({ app, session, repo: UPDATE_REPO, TEST_MODE, release: () => updateRelease, isInterface: isUpdateInterface, running: codeVersion });
+const updateInstaller = createInstallerUpdate({ session, dialog, shell, TEST_MODE });
+function installFullUpdate(version) {
+  if (!win || win.isDestroyed() || updateInfo?.code?.state !== "full" || updateRelease?.version !== version || !UPDATES.isNewer(version, codeVersion())) return false;
+  return updateInstaller(win, updateRelease, url => newTab(url));
+}
+ipcMain.handle("installer-update-start", (e, ...args) => isUpdateInterface(e) && !args.length && installFullUpdate(updateInfo?.version));
 function openUpdateRelease() { if (updateInfo?.url) newTab(updateInfo.url); return !!updateInfo; }
-ipcMain.handle("update-open", openUpdateRelease);
+ipcMain.handle("update-open", (e, ...args) => isUpdateInterface(e) && !args.length && openUpdateRelease());
 async function installBannerUpdate(version) {
+  if (updateInfo?.code?.state === "full") return installFullUpdate(version);
   const window = win;
   const result = await codeUpdate.start(version);
   if (window.isDestroyed()) return;
@@ -2522,16 +2532,90 @@ async function selftest() {
     await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
     ok(tr("Cmd/Ctrl+T: typing a space name lists it to switch to"), spaceHits.some(t => /Switch to space «Zebra»/.test(t)), JSON.stringify(spaceHits));
     // [selftest:code-update] (new checks of that work package go right here)
-    // ================= UPDATE CHECK (opt-in; here against a local server standing in for GitHub; nothing is downloaded or installed)
-    let releaseJson = { tag_name: "v9.9.9", html_url: "https://github.com/test/ownbrowse/releases/tag/v9.9.9", name: "Test" };
-    const srvRel = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "application/json" }); r.end(JSON.stringify(releaseJson)); }); await new Promise(r => srvRel.listen(0, "127.0.0.1", r));
-    process.env.OWNBROWSE_UPDATE_REPO = "test/ownbrowse"; process.env.OWNBROWSE_UPDATE_API = `http://127.0.0.1:${srvRel.address().port}/latest`;
+    // ================= UPDATE CHECK (local release fixture; never opens a real installer)
+    const releasePage = "https://github.com/test/ownbrowse/releases/tag/v9.9.9";
+    let releaseJson = { tag_name: "v9.9.9", html_url: releasePage, name: "Test" };
+    // [selftest:installer-update] Synthetic bytes only. The OS handoff is intercepted.
+    const installerName = UPDATES.installerName("9.9.9", process.platform, process.arch, !!process.env.APPIMAGE);
+    const installerBytes = "synthetic installer fixture";
+    const installerHash = require("node:crypto").createHash("sha256").update(installerBytes).digest("hex");
+    let installerRequests = 0, installerChecksum = "0".repeat(64), installerRedirect = false;
+    const srvRel = require("node:http").createServer((q, r) => {
+      if (q.url === "/dl/SHA256SUMS.txt") return r.end(`${installerChecksum}  ${installerName}\n`);
+      if (q.url === `/dl/${installerName}`) {
+        installerRequests++;
+        if (installerRedirect) { r.writeHead(302, { location: `http://fixture@127.0.0.1:${srvRel.address().port}/unexpected` }); return r.end(); }
+        return r.end(installerBytes);
+      }
+      if (q.url !== "/latest") { r.writeHead(404); return r.end(); }
+      r.writeHead(200, { "content-type": "application/json" }); r.end(JSON.stringify(releaseJson));
+    });
+    await new Promise(r => srvRel.listen(0, "127.0.0.1", r));
+    const releaseOrigin = `http://127.0.0.1:${srvRel.address().port}`;
+    process.env.OWNBROWSE_UPDATE_REPO = "test/ownbrowse"; process.env.OWNBROWSE_UPDATE_API = releaseOrigin + "/latest";
+    const releaseAsset = name => ({ name, browser_download_url: `${releaseOrigin}/dl/${name}` });
+    releaseJson.assets = ["SHA256SUMS.txt", installerName].map(releaseAsset);
     const stateBefore = await js("nav.updateState()"), tabsBeforeUpdate = tabs.length;
     // [selftest:update-banner]
     const newer = await js("nav.updateCheck()"); await wait(400);
     const releaseBanner = win.contentView.children.at(-1);
     ok("update banner: sits above the tab without hiding it", releaseBanner.getVisible() && win.contentView.children.includes(activeTab().view) &&
       (await releaseBanner.webContents.executeJavaScript("document.body.textContent")).includes("9.9.9"));
+    {
+      const before = [settingsPath, css].map(f => fs.readFileSync(f, "utf8"));
+      const show = dialog.showMessageBox, open = shell.openPath, reveal = shell.showItemInFolder;
+      const dialogs = [], opened = [];
+      let proceed = false;
+      dialog.showMessageBox = (_win, options) => {
+        dialogs.push(options.message);
+        if (options.signal) return new Promise(resolve => options.signal.addEventListener("abort", () => resolve({ response: 0 }), { once: true }));
+        return Promise.resolve({ response: proceed && [tr("Open installer"), tr("Show file")].includes(options.buttons?.[1]) ? 1 : 0 });
+      };
+      shell.showItemInFolder = file => opened.push(file);
+      shell.openPath = async file => { opened.push(file); return ""; };
+      try {
+        ok("installer: checking does not download or send the installer URL to the interface", installerRequests === 0 && !newer.assets);
+        const contents = releaseBanner.webContents;
+        const { x, y } = await contents.executeJavaScript("(() => { const r = document.querySelector('#update').getBoundingClientRect(); return { x: r.x + r.width/2, y: r.y + r.height/2 }; })()");
+        contents.debugger.attach("1.3");
+        try {
+          await contents.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+          await contents.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+          ok("installer: a real banner click reaches main and gives feedback for a bad checksum",
+            await until(() => dialogs.includes(tr("The installer could not be downloaded, verified or opened. No update was applied."))) && installerRequests === 1 && !opened.length,
+            JSON.stringify({ dialogs, installerRequests }));
+        } finally { contents.debugger.detach(); }
+        installerChecksum = installerHash;
+        installerRedirect = true;
+        const badRedirect = await js("nav.installerUpdateStart()");
+        ok("installer: redirect with credentials is refused", !badRedirect.ok && !opened.length);
+        installerRedirect = false;
+        releaseJson.assets = ["SHA256SUMS.txt", installerName + ".wrong"].map(releaseAsset);
+        await js("nav.updateCheck()");
+        await js("openSettings()");
+        await js(`[...document.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(tr("Update app"))} && b.getClientRects().length)?.click()`);
+        ok("installer: Settings reports a missing compatible asset without fetching it",
+          await until(() => dialogs.includes(tr("No compatible installer could be found for this release."))) && installerRequests === 2);
+        releaseJson.assets = ["SHA256SUMS.txt", installerName].map(releaseAsset);
+        await js("nav.updateCheck()");
+        const cancelled = await js("nav.installerUpdateStart()");
+        ok("installer: cancelling the verified installer leaves it unopened", !cancelled.ok && !opened.length && installerRequests === 3);
+        proceed = true;
+        await js("(async () => { await openPalette('new'); const q = document.querySelector('#palette-input'); q.value = 'update'; q.dispatchEvent(new Event('input')); })()");
+        const command = `[...document.querySelectorAll('#palette-list li')].find(li => li.textContent.includes(${JSON.stringify(tr("Update app"))}))`;
+        const listed = await until(() => js(`!!(${command})`));
+        if (listed) await js(`(${command}).click()`);
+        else await js("closePalette()");
+        ok("installer: the command bar offers the complete verified file without modifying the profile",
+          listed && await until(() => opened.length === 1) && path.basename(opened[0]) === installerName &&
+          fs.readFileSync(opened[0], "utf8") === installerBytes &&
+          [settingsPath, css].every((f, i) => fs.readFileSync(f, "utf8") === before[i]) &&
+          !fs.existsSync(path.join(app.getPath("userData"), "code", "9.9.9")));
+      } finally {
+        dialog.showMessageBox = show; shell.openPath = open; shell.showItemInFolder = reveal;
+        for (const file of opened) fs.rmSync(path.dirname(file), { recursive: true, force: true });
+      }
+    }
     await releaseBanner.webContents.executeJavaScript("document.querySelector('#dismiss').click()");
     ok("update banner: dismissal hides only the banner", await until(() => !releaseBanner.getVisible()) &&
       (await js("nav.updateState()")).info?.version === "9.9.9");

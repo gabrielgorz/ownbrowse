@@ -6,33 +6,19 @@ const { tr } = require("./i18n.js");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { net, ipcMain } = require("electron");
+const { ipcMain } = require("electron");
 const CU = require("./codeupdate.js");
 const { isNewer } = require("./updates.js");
 
-const REDIRECT_HOSTS = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+const { download, hostOk, parse, local } = require("./updatedownload.js");
 
 module.exports = function createCodeUpdate({ app, session, repo, TEST_MODE, release, isInterface, running }) {
   const dir = () => path.join(app.getPath("userData"), "code");
-  const hostOk = u => u.protocol === "https:" && REDIRECT_HOSTS.includes(u.hostname) || (TEST_MODE && u.protocol === "http:" && u.hostname === "127.0.0.1");
-  const parse = s => { try { return new URL(s); } catch { return null; } };
-  const firstOk = s => { const u = parse(s); return !!u && hostOk(u) && (TEST_MODE && u.hostname === "127.0.0.1" || (u.hostname === "github.com" && u.pathname.startsWith(`/${repo()}/releases/download/`))); };
   let busy = false, applied = null;
-
-  function get(url, max, timeout = 20000) {   // -> Buffer; redirects are checked one by one, no cookies
-    return new Promise((resolve, reject) => {
-      if (!firstOk(url)) return reject(new Error("not a release address"));
-      const req = net.request({ url, session: session.fromPartition("update-check"), redirect: "manual", useSessionCookies: false });
-      const chunks = []; let size = 0, hops = 0;
-      const fail = e => { clearTimeout(timer); try { req.abort(); } catch { /* done */ } reject(e); }, timer = setTimeout(() => fail(new Error("timeout")), timeout);
-      req.on("redirect", (_s, _m, to) => { const u = parse(to); if (!u || !hostOk(u) || ++hops > 5) return fail(new Error("redirect refused")); req.followRedirect(); });
-      req.on("response", res => {
-        if (res.statusCode !== 200) return fail(new Error(`HTTP ${res.statusCode}`));
-        res.on("data", c => { size += c.length; if (size > max) return fail(new Error("too big")); chunks.push(c); });
-        res.on("end", () => { clearTimeout(timer); resolve(Buffer.concat(chunks)); }); res.on("error", fail);
-      });
-      req.on("error", fail); req.end();
-    });
+  async function get(url, max, timeout) {
+    const u = parse(url);
+    if (!hostOk(u, TEST_MODE) || !(local(u, TEST_MODE) || u.hostname === "github.com" && u.pathname.startsWith(`/${repo()}/releases/download/`))) throw new Error("not a release address");
+    return download(session, url, { max, timeout, redirect: to => hostOk(parse(to), TEST_MODE) });
   }
   const assets = rel => { const a = rel?.assets || {}, d = x => (a[x] || "").replace(/[^/]*$/, ""); return a.manifest && a.sums && a.pack && d("manifest") === d("sums") && d("sums") === d("pack") ? a : null; };
   const manifestOf = async rel => { const a = assets(rel); if (!a) return null; const m = CU.readManifest(JSON.parse((await get(a.manifest, 16 * 1024, 8000)).toString("utf8"))); return m && m.version === rel.version ? m : null; };

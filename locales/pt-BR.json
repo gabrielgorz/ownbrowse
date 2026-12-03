@@ -1055,5 +1055,17 @@
  "This customization cannot be undone now.": "Não é possível desfazer esta personalização agora.",
  "The file was edited after applying. Undo left it untouched.": "O arquivo foi editado após a aplicação. A tentativa de desfazer não o alterou.",
  "Review customization to {0}": "Revisar personalização de {0}",
- "Customization applied": "Personalização aplicada"
+ "Customization applied": "Personalização aplicada",
+ "An installer update is already running.": "Já há uma atualização por instalador em andamento.",
+ "No compatible installer could be found for this release.": "Não foi encontrado um instalador compatível para esta versão.",
+ "Downloading and checking the installer…": "Baixando e verificando o instalador…",
+ "Open the disk image and replace Ownbrowse.app in Applications. Do not uninstall Ownbrowse first.": "Abra a imagem de disco e substitua Ownbrowse.app na pasta Aplicativos. Não desinstale o Ownbrowse antes.",
+ "Open the installer and install over the existing Ownbrowse installation.": "Abra o instalador e instale por cima da instalação atual do Ownbrowse.",
+ "Use the verified AppImage as a portable app. Ownbrowse will not run it for you.": "Use o AppImage verificado como aplicativo portátil. O Ownbrowse não vai executá-lo por você.",
+ "Use your package manager to install the verified .deb over the existing installation.": "Use o gerenciador de pacotes para instalar o .deb verificado por cima da instalação atual.",
+ "The verified installer is ready.": "O instalador verificado está pronto.",
+ "Show file": "Mostrar arquivo",
+ "Open installer": "Abrir instalador",
+ "The installer could not be downloaded, verified or opened. No update was applied.": "Não foi possível baixar, verificar ou abrir o instalador. Nenhuma atualização foi aplicada.",
+ "Version {0} is available. Open the command bar and choose «Update app».": "A versão {0} está disponível. Abra a barra de comandos e escolha «Atualizar»."
 }

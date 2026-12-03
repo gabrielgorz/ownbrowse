@@ -14,6 +14,19 @@ function isNewer(latest, current) {
   return !a.pre && !!b.pre;
 }
 const apiUrl = repo => (REPO_RE.test(repo || "") ? `https://api.github.com/repos/${repo}/releases/latest` : null);
+// Match electron-builder's artifactName and the architecture spellings for each target.
+function installerName(version, platform, arch, portable) {
+  if (!/^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z.-]{1,40})?$/.test(version) || !["arm64", "x64"].includes(arch)) return null;
+  if (platform === "darwin") return `Ownbrowse-${version}-mac-${arch}.dmg`;
+  if (platform === "win32") return `Ownbrowse-${version}-win-${arch}.exe`;
+  if (platform === "linux") return portable
+    ? `Ownbrowse-${version}-linux-${arch === "x64" ? "x86_64" : arch}.AppImage`
+    : `Ownbrowse-${version}-linux-${arch === "x64" ? "amd64" : arch}.deb`;
+  return null;
+}
+function installerAddress(address, page, name) {
+  return address === page.replace(/\/releases\/tag\/([^/]+)$/, "/releases/download/$1") + "/" + name;
+}
 // What GitHub answered -> { version, url, name } or null. Only open this repository's page for the announced tag.
 function readRelease(json, repo) {
   if (!json || typeof json !== "object" || json.draft === true || json.prerelease === true || !REPO_RE.test(repo || "")) return null;
@@ -23,8 +36,12 @@ function readRelease(json, repo) {
   try { page = new URL(url); } catch { return null; }
   if (page.href !== `https://github.com/${repo}/releases/tag/${tag}` || page.href !== url) return null;
   // Asset addresses are only collected here (checked again by codeupdatehost before any download): the code pack, its manifest and the checksums.
-  const assets = {}, want = { "code-manifest.json": "manifest", "SHA256SUMS.txt": "sums", [`ownbrowse-code-${version}.tar.gz`]: "pack" };
-  for (const a of Array.isArray(json.assets) ? json.assets : []) { const k = Object.hasOwn(want, a?.name) ? want[a.name] : null, u = String(a?.browser_download_url || ""); if (k && u.length <= 400) assets[k] = u; }
+  const assets = {}, installer = installerName(version, process.platform, process.arch, !!process.env.APPIMAGE), want = { "code-manifest.json": "manifest", "SHA256SUMS.txt": "sums", [`ownbrowse-code-${version}.tar.gz`]: "pack" };
+  if (installer) want[installer] = "installer";
+  for (const a of Array.isArray(json.assets) ? json.assets : []) {
+    const k = Object.hasOwn(want, a?.name) ? want[a.name] : null, u = String(a?.browser_download_url || "");
+    if (k && u && u.length <= 400) assets[k] = Object.hasOwn(assets, k) ? null : u;
+  }
   return { version, url, name: String(json.name || "").slice(0, 80), assets };
 }
 // fetchText(url) -> Promise<string>. Returns { state: "newer" | "current" | "unavailable", ... }; never throws.
@@ -36,4 +53,4 @@ async function check({ repo, current, fetchText, url }) {
     return isNewer(release.version, current) ? { state: "newer", ...release } : { state: "current", version: release.version };
   } catch (e) { return { state: "unavailable", reason: String(e.message || e).slice(0, 120) }; }
 }
-module.exports = { REPO_RE, MAX_BODY, parseVersion, isNewer, apiUrl, readRelease, check };
+module.exports = { REPO_RE, MAX_BODY, parseVersion, isNewer, apiUrl, installerName, installerAddress, readRelease, check };

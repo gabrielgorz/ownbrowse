@@ -817,7 +817,7 @@ async function selftest() {
     const spaceItems = await js("[...document.querySelectorAll('#palette-list li')].map(li => li.textContent)");
     await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
     ok(tr("footer +: opens a box that only creates spaces (nothing else is offered)"), emptyList === 0 && spaceItems.length === 1 && /Create space/.test(spaceItems[0]), JSON.stringify(spaceItems));
-    HANDLERS["toggle-sidebar"](); await wait(700);
+    HANDLERS["toggle-sidebar"](); await until(() => activeTab().view.getBounds().x < 30, 8000); await wait(200);   // polled: the page moves after the interface measures itself, which a slow machine does late
     const xHidden = activeTab().view.getBounds().x, revealShown = await js("!document.querySelector('#sidebar-reveal').hidden && getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
     const buttonsHiddenCollapsed = windowButtonsHidden;
     const revealOnlyWhenCollapsed = await js("document.querySelector('#sidebar-reveal').hidden");   // (false while collapsed)
@@ -828,7 +828,7 @@ async function selftest() {
     let exitAnim = "none"; for (let n = 0; n < 40 && exitAnim !== "sidebar-out"; n++) { await wait(40); exitAnim = await js("getComputedStyle(document.querySelector('#sidebar')).animationName"); }   // polled: a slow machine moves the moment the exit starts
     await wait(500);
     const peekEnds = (await js("getComputedStyle(document.querySelector('#sidebar')).display === 'none'")) && !peeking;
-    HANDLERS["toggle-sidebar"](); await wait(700);
+    HANDLERS["toggle-sidebar"](); await until(() => activeTab().view.getBounds().x > 200, 8000);
     const xBack = activeTab().view.getBounds().x;
     ok(tr("sidebar collapses (the page takes the space and a button to show it appears) and comes back"), xHidden < 30 && revealShown && xBack > 200 && peeks && peekEnds && (exitAnim === "sidebar-out" || reducedMotion) && buttonsHiddenCollapsed && !windowButtonsHidden, `${xHidden} ${revealShown} ${xBack} peek=${peeks}/${peekEnds} exit=${exitAnim}${reducedMotion ? "(reduced motion)" : ""} buttons=${buttonsHiddenCollapsed}/${windowButtonsHidden}`);
 

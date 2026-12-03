@@ -14,11 +14,14 @@ function isNewer(latest, current) {
   return !a.pre && !!b.pre;
 }
 const apiUrl = repo => (REPO_RE.test(repo || "") ? `https://api.github.com/repos/${repo}/releases/latest` : null);
-// What GitHub answered -> { version, url, name } or null. The page to open must be on github.com, inside this repository's releases: the answer is data, never a link to trust.
+// What GitHub answered -> { version, url, name } or null. Only open this repository's page for the announced tag.
 function readRelease(json, repo) {
   if (!json || typeof json !== "object" || json.draft === true || json.prerelease === true || !REPO_RE.test(repo || "")) return null;
-  const version = String(json.tag_name || "").replace(/^v/i, ""), url = String(json.html_url || "");
-  if (!parseVersion(version) || !url.startsWith(`https://github.com/${repo}/releases/`) || url.length > 300) return null;
+  const tag = String(json.tag_name || ""), version = tag.replace(/^v/i, ""), url = String(json.html_url || "");
+  if (!parseVersion(version) || url.length > 300) return null;
+  let page;
+  try { page = new URL(url); } catch { return null; }
+  if (page.href !== `https://github.com/${repo}/releases/tag/${tag}` || page.href !== url) return null;
   // Asset addresses are only collected here (checked again by codeupdatehost before any download): the code pack, its manifest and the checksums.
   const assets = {}, want = { "code-manifest.json": "manifest", "SHA256SUMS.txt": "sums", [`ownbrowse-code-${version}.tar.gz`]: "pack" };
   for (const a of Array.isArray(json.assets) ? json.assets : []) { const k = Object.hasOwn(want, a?.name) ? want[a.name] : null, u = String(a?.browser_download_url || ""); if (k && u.length <= 400) assets[k] = u; }

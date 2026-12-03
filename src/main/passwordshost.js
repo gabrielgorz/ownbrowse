@@ -11,7 +11,9 @@ module.exports = function createPasswords({ DATA_DIR, TEST_MODE, enabled, shell,
   const FILE = path.join(DATA_DIR, "passwords.json"), CLIP_MS = TEST_MODE ? 400 : 30000;
   // The test double exists only under --test (the real keychain would ask the person for access); it still hides the text.
   let noKeychain = false;
-  const real = { ok: () => safeStorage.isEncryptionAvailable(), enc: s => safeStorage.encryptString(s).toString("base64"), dec: b => safeStorage.decryptString(Buffer.from(b, "base64")) };
+  // On Linux without a keyring Electron still "encrypts", with a key that is public (backend "basic_text"): that is not protection, so it counts as unavailable.
+  const weakBackend = () => process.platform === "linux" && ["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend?.() || "");
+  const real = { ok: () => safeStorage.isEncryptionAvailable() && !weakBackend(), enc: s => safeStorage.encryptString(s).toString("base64"), dec: b => safeStorage.decryptString(Buffer.from(b, "base64")) };
   const fake = { ok: () => !noKeychain, enc: s => Buffer.from(s).map(b => b ^ 0x5a).toString("base64"), dec: b => Buffer.from(b, "base64").map(x => x ^ 0x5a).toString() };
   const crypt = TEST_MODE ? fake : real;
   const NO_KEYCHAIN = () => tr("Passwords cannot be saved: this computer has no system keychain available, and they are never stored as plain text.");
@@ -80,7 +82,14 @@ module.exports = function createPasswords({ DATA_DIR, TEST_MODE, enabled, shell,
   const navigated = wc => { forms.delete(wc.id); refresh(); };
 
   // ---- the interface only (the page has no way to send these)
-  const confirmOwner = async why => { if (!TEST_MODE && process.platform === "darwin" && systemPreferences.canPromptTouchID?.()) await systemPreferences.promptTouchID(why); };
+  // Showing, copying or exporting a password needs the person at the keyboard: Touch ID on macOS when available, otherwise a NATIVE dialog (drawn by the system, not by the interface).
+  // The interface can be a copy the AI agent edited, so its own "are you sure" button proves nothing.
+  const confirmOwner = async why => {
+    if (TEST_MODE) return;
+    if (process.platform === "darwin" && systemPreferences.canPromptTouchID?.()) { await systemPreferences.promptTouchID(why); return; }
+    const r = await dialog.showMessageBox(BrowserWindow.getFocusedWindow() || undefined, { type: "warning", buttons: [tr("Cancel"), tr("Continue")], defaultId: 0, cancelId: 0, title: tr("Passwords"), message: tr("Do you want to {0}?", why), detail: tr("Only continue if you asked for this just now.") });
+    if (r.response !== 1) throw new Error(tr("cancelled"));
+  };
   const fromShell = e => { const s = shell(); return !!s && e.sender === s && e.senderFrame === s.mainFrame; };
   const attempt = fn => async (e, ...a) => { try { if (!fromShell(e)) throw new Error("not allowed"); return { ok: true, ...(await fn(e, ...a)) }; } catch (x) { return { ok: false, error: x.message }; } };
   const str = v => typeof v === "string" ? v : "";

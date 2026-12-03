@@ -975,5 +975,9 @@
  "Offer to save and fill passwords": "Oferecer para salvar e preencher senhas",
  "Stored encrypted on this computer only. The AI agent cannot read them.": "Guardadas criptografadas só neste computador. O agente de IA não consegue lê-las.",
  "Never save for these sites": "Nunca salvar para estes sites",
- "Import and export": "Importar e exportar"
+ "Import and export": "Importar e exportar",
+ "Continue": "Continuar",
+ "Do you want to {0}?": "Você quer {0}?",
+ "Only continue if you asked for this just now.": "Só continue se foi você que pediu isso agora.",
+ "cancelled": "cancelado"
 }

@@ -366,7 +366,7 @@ function save() { clearTimeout(saving); saving = setTimeout(writeState, 400); }
 // ---------------------------------------------------------------- menu = keys.json
 const HANDLERS = {
   "new-tab": () => newTab(), "close-tab": () => active && closeTab(active),
-  "focus-address": () => openPalette("current"), "palette-address": () => openPalette("current"), "palette-new-tab": () => openPalette("new"),
+  "focus-address": () => openPalette("current"), "palette-address": () => openPalette("current"), "palette-new-tab": () => openPalette("new", true),
   "toggle-sidebar": () => win?.webContents.send("sidebar-toggle"),
   "split-screen": () => openPalette("split"), "exit-split": () => exitSplit(),
   "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "passwords": () => { focusInterface(); win?.webContents.send("passwords-open"); }, "bookmarks-page": () => openLibrary("bookmarks"), "history-page": () => openLibrary("history"), "downloads-page": () => openLibrary("downloads"), "settings": () => { focusInterface(); win?.webContents.send("settings-open"); }, "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
@@ -656,7 +656,22 @@ async function pageSnapshot(width = 640) {
   const a = activeTab(); if (!a?.view || a.view.webContents.isDestroyed()) return "";
   try { const img = await Promise.race([a.view.webContents.capturePage(), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 350))]); return img.isEmpty() ? "" : "data:image/jpeg;base64," + img.resize({ width }).toJPEG(55).toString("base64"); } catch { return ""; }   // a failed picture just means a plain dark background
 }
-async function openPalette(mode) { focusInterface(); const shot = await pageSnapshot(); win?.webContents.send("palette", mode, shot); }
+let paletteShotId = 0;
+async function openPalette(mode, immediate = false) {
+  focusInterface();
+  const wc = win?.webContents;
+  const snapshot = pageSnapshot();
+  // Existing clones expect the backdrop in the original open event.
+  if (immediate && currentInterface.use === "default") {
+    const id = ++paletteShotId;
+    wc?.send("palette", mode, "", id);
+    const shot = await snapshot;
+    if (shot && win?.webContents === wc && currentInterface.use === "default" && !wc.isDestroyed()) wc.send("palette-shot", id, shot);
+  } else {
+    const shot = await snapshot;
+    if (win?.webContents === wc && wc && !wc.isDestroyed()) wc.send("palette", mode, shot);
+  }
+}
 
 // ---------------------------------------------------------------- bridge with the interface (only these commands exist)
 // Small interface choices of this person (sidebar width / collapsed): a file in userData, not localStorage, which is lost if the app quits before the browser engine flushes it.
@@ -1056,6 +1071,21 @@ async function selftest() {
     const osActive = win.isFocused();   // when someone is using another app the OS may refuse to activate our window, and then no view can hold the keyboard focus: that case is skipped, not failed
     ok(tr("Cmd/Ctrl+T: the command bar opens with the keyboard already in its box (no click needed)"), !osActive || (win.webContents.isFocused() && (await js("document.activeElement?.id")) === "palette-input"), osActive ? `focused=${win.webContents.isFocused()}` : "skipped: the OS did not activate the window");
     await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
+    // Hold capture past the open IPC to check that it cannot block Cmd/Ctrl+T.
+    {
+      const wc = activeTab().view.webContents, capture = wc.capturePage;
+      const pixel = nativeImage.createFromBitmap(Buffer.from([0, 0, 255, 255]), { width: 1, height: 1 });
+      let finishCapture;
+      wc.capturePage = () => new Promise(resolve => { finishCapture = () => resolve(pixel); });
+      try {
+        HANDLERS["palette-new-tab"]();
+        const opened = await until(() => palette && !inWindow.size, 300);
+        const beforeShot = await js("document.documentElement.style.getPropertyValue('--page-shot')");
+        finishCapture();
+        const withShot = await until(() => js("document.documentElement.style.getPropertyValue('--page-shot').startsWith('url(')"));
+        ok("Cmd/Ctrl+T opens before capture and applies the backdrop when it arrives", opened && beforeShot === "none" && withShot);
+      } finally { wc.capturePage = capture; await js("closePalette()"); await until(() => !palette); }
+    }
     await js("document.querySelector('#pill').click()");   // opens the command bar by clicking
     await wait(400);
     ok(tr("command bar opens and hides the page"), (await js("!document.querySelector('#palette').hidden")) && !win.contentView.children.includes(activeTab().view));

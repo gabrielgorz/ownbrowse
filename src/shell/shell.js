@@ -400,8 +400,13 @@ function measureArea() {
 let mode = "new", selected = 0, items = [], suggestions = [], favs = [], sitePerm = { host: "", n: 0 }, pluginCmds = [], pluginPanels = [], pluginList = [], importSources = [], termList = { items: [], refused: [] }, boostList = { items: [], refused: [] }, archiveList = [], notesListState = [], requireApprovalState = false;   // suggestions = history that matches what was typed
 let request = 0;
 function fetchSuggestions() { nav.securityRead().then(r => { requireApprovalState = r.requireApproval; }); nav.notesListState().then(r => { notesListState = r; if (!$("#palette").hidden) renderList(); }); nav.archiveList().then(r => { archiveList = r; if (!$("#palette").hidden) renderList(); }); nav.boostsGetList().then(r => { boostList = r; if (!$("#palette").hidden) renderList(); }); nav.terminalList().then(r => { termList = r; if (!$("#palette").hidden) renderList(); }); if (mode === "import") nav.importDiscover().then(r => { importSources = r; if (!$("#palette").hidden) renderList(); }); nav.pluginCommands().then(r => { pluginCmds = r; if (!$("#palette").hidden) renderList(); }); nav.listPluginPanels().then(r => { pluginPanels = r; if (!$("#palette").hidden) renderList(); }); if (mode === "plugins") nav.listPlugins().then(r => { pluginList = r; if (!$("#palette").hidden) renderList(); }); { const q = $("#palette-input").value.trim(), n = request + 1; nav.bookmarks(q).then(r => { if (n >= request && !$("#palette").hidden) { favs = r; renderList(); } }); } nav.sitePermissions().then(r => { sitePerm = r; if (!$("#palette").hidden) renderList(); }); const q = $("#palette-input").value.trim(), n = ++request; nav.history(q).then(r => { if (n === request && !$("#palette").hidden) { suggestions = r; renderList(); } }); }
-function openPalette(m, prefix = "", shot = "") {
+let paletteShotId;
+function setPaletteShot(shot) {
   document.documentElement.style.setProperty("--page-shot", /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(shot) ? `url(${shot})` : "none");   // the blurred picture of the page behind the command bar
+}
+function openPalette(m, prefix = "", shot = "", id) {
+  paletteShotId = id;
+  setPaletteShot(shot);
   mode = m;
   const a = E.tabs.find(x => x.id === E.active);
   $("#palette").hidden = false;
@@ -411,7 +416,7 @@ function openPalette(m, prefix = "", shot = "") {
   selected = 0; suggestions = []; renderList(); fetchSuggestions();
   $("#palette-input").focus(); $("#palette-input").select();
 }
-function closePalette() { $("#palette").hidden = true; nav.palette(false); document.documentElement.style.removeProperty("--page-shot"); }
+function closePalette() { paletteShotId = undefined; $("#palette").hidden = true; nav.palette(false); document.documentElement.style.removeProperty("--page-shot"); }
 function computeItems() {
   const q = $("#palette-input").value.trim(), ql = q.toLowerCase(), r = [];
   const currentTab = E.tabs.find(x => x.id === E.active);
@@ -597,7 +602,8 @@ new ResizeObserver(measureArea).observe($("#content"));
 nav.onTabsChanged(render);
 nav.onConfigChanged(applyConfig);
 nav.onDownloadsChanged(renderDownloads);
-nav.onOpenPalette((m, shot) => openPalette(m, "", shot));
+nav.onOpenPalette((m, shot, id) => openPalette(m, "", shot, id));
+nav.onPaletteShot((id, shot) => { if (id === paletteShotId && !$("#palette").hidden) setPaletteShot(shot); });
 nav.onOpenSettings(() => openSettings());
 nav.onOpenPasswords(() => openPasswords());
 

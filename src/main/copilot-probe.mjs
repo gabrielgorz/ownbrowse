@@ -1,7 +1,8 @@
 // Run in Electron's main process with a fresh HOME and no inherited credentials.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { app } from "electron";
 import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
@@ -57,9 +58,10 @@ try {
   console.error(error);
 } finally {
   try {
-    await client.stop();
+    const errors = await client.stop();
+    if (errors.length) throw new AggregateError(errors, "Copilot probe shutdown failed");
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 if (status === 0) console.log(`Copilot FFI and tool metadata verified on Electron ${process.versions.electron} (${process.platform}/${process.arch}); no model call`);

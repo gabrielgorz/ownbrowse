@@ -247,6 +247,8 @@ async function openSettings() {   // the gear: preferences in groups; the approv
       updateInfo?.code?.state === "full" ? el("div", { className: "rev-note", textContent: tr("Version {0} needs the full installer (it changes more than the code).", updateInfo.version) }) : null),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Factory version") }),
       el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Use the factory version") }), el("span", { className: "rev-note", textContent: tr("The browser as it ships. Your settings, style, shortcuts, interface copy, logo and plugin styles are paused, not deleted: turn this off to get them back.") })), factorySwitch)),
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("Customizations") }),
+      el("button", { className: "rev-button", textContent: tr("Restore factory customizations…"), onclick: () => { closeAgentOverlay(); nav.resetCustomizations(); } })),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Security") }),
       el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Require my approval before turning on plugins, boosts and proposed terminals") }), note), box), warning)], tr("Save"), tr("Cancel"));
   lockAppearance(currentFactory);

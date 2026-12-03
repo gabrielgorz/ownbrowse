@@ -821,3 +821,40 @@ test("code update: the release asset addresses are collected by name only", () =
   const UP = require("../src/main/updates.js"), json = { tag_name: "v0.3.0", html_url: "https://github.com/me/ownbrowse/releases/tag/v0.3.0", assets: [{ name: "code-manifest.json", browser_download_url: "https://x/m" }, { name: "ownbrowse-code-0.3.0.tar.gz", browser_download_url: "https://x/p" }, { name: "evil", browser_download_url: "https://x/e" }, { name: "SHA256SUMS.txt", browser_download_url: "y".repeat(500) }] };
   assert.deepEqual(UP.readRelease(json, "me/ownbrowse").assets, { manifest: "https://x/m", pack: "https://x/p" });
 });
+
+test("customization reset moves only the managed layer into a recoverable backup", t => {
+  const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
+  const { resetCustomizations } = require("../src/main/resethost.js");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-reset-test-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const config = path.join(root, "config"), data = path.join(root, "profile");
+  const defaults = path.join(__dirname, "../defaults");
+  const write = (dir, name, value) => { const file = path.join(dir, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, value); };
+  const read = (dir, name) => fs.readFileSync(path.join(dir, name), "utf8");
+  const edits = ["settings.json", "style.css", "interface/local.html", "my-plugins/demo/plugin.json", "logo.svg", "boosts.json"];
+  const untouched = ["plugins.lock.json", "unknown.css", "reference/example.txt"];
+  for (const name of [...edits, ...untouched]) write(config, name, name);
+  const profile = ["state.json", "history.jsonl", "bookmarks.json", "Login Data", "Cookies", "downloads/example", "boosts-approved.json", "terminals-approved.json", "agent.json", "seal-key"];
+  for (const name of profile) write(data, name, name);
+
+  const realLink = fs.linkSync;
+  const link = t.mock.method(fs, "linkSync", (from, to) => {
+    if (path.basename(to) === "keys.json") throw new Error("fixture write failure");
+    return realLink(from, to);
+  });
+  const required = ["settings.json", "keys.json", "style.css"];
+  assert.throws(() => resetCustomizations(config, data, defaults, required), /fixture write failure/);
+  for (const name of edits) assert.equal(read(config, name), name);
+  assert.ok(!fs.existsSync(path.join(config, "keys.json")));
+  link.mock.restore();
+
+  const settings = '{"check_updates":false,"theme":"light"}';
+  write(config, "settings.json", settings);
+  const backup = resetCustomizations(config, data, defaults, required);
+  for (const name of edits) assert.equal(read(backup, name), name === "settings.json" ? settings : name);
+  for (const name of required.filter(n => n !== "settings.json")) assert.equal(read(config, name), read(defaults, name));
+  assert.deepEqual(JSON.parse(read(config, "settings.json")), { ...JSON.parse(read(defaults, "settings.json")), check_updates: false });
+  for (const name of edits.filter(n => !required.includes(n))) assert.ok(!fs.existsSync(path.join(config, name)));
+  for (const name of untouched) assert.equal(read(config, name), name);
+  for (const name of profile) assert.equal(read(data, name), name);
+});

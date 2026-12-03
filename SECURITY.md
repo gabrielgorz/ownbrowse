@@ -4,7 +4,7 @@ Ownbrowse runs third-party web content and optional third-party plugins, and it 
 
 ## Reporting
 
-Please **do not open a public issue** for a vulnerability. Report it privately through the repository's *Security advisories* ("Report a vulnerability") on GitHub. Say what the impact is, how to reproduce it, and the version.
+Please **do not open a public issue** for a vulnerability. Report it privately through the repository's *Security advisories* ("Report a vulnerability") on GitHub. Say what the impact is, how to reproduce it, and the version. If you cannot use advisories, write to **gabrielpriesgorz@gmail.com** (put "Ownbrowse security" in the subject and do not include exploit details in public places).
 
 ## What counts
 

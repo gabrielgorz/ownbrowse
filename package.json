@@ -106,7 +106,7 @@
         "deb"
       ],
       "category": "Network",
-      "maintainer": "Ownbrowse contributors <noreply@ownbrowse.invalid>",
+      "maintainer": "gabrielgorz <gabrielgorz@users.noreply.github.com>",
       "files": [
         "!**/node_modules/node-pty/prebuilds/{darwin,win32}-*/**"
       ]
@@ -117,7 +117,9 @@
     ]
   },
   "author": {
-    "name": "Ownbrowse contributors"
+    "name": "gabrielgorz",
+    "email": "gabrielpriesgorz@gmail.com",
+    "url": "https://github.com/gabrielgorz"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",

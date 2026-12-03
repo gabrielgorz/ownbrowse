@@ -789,13 +789,6 @@ async function selftest() {
     const spaceItems = await js("[...document.querySelectorAll('#palette-list li')].map(li => li.textContent)");
     await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
     ok(tr("footer +: opens a box that only creates spaces (nothing else is offered)"), emptyList === 0 && spaceItems.length === 1 && /Create space/.test(spaceItems[0]), JSON.stringify(spaceItems));
-    // Cmd/Ctrl+T: typing the name of another space finds it in the list ("Switch to space")
-    await js("nav.newSpace('Zebra')"); await wait(800); await js("nav.selectSpace(E.spaces[0].id)"); await wait(500);
-    await js("openPalette('new')"); await wait(300);
-    await js("(() => { const q = document.querySelector('#palette-input'); q.value = 'zeb'; q.dispatchEvent(new Event('input')); })()"); await wait(500);
-    const spaceHits = await js("[...document.querySelectorAll('#palette-list li')].map(li => li.textContent)");
-    await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
-    ok(tr("Cmd/Ctrl+T: typing a space name lists it to switch to"), spaceHits.some(t => /Switch to space «Zebra»/.test(t)), JSON.stringify(spaceHits));
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xHidden = activeTab().view.getBounds().x, revealShown = await js("!document.querySelector('#sidebar-reveal').hidden && getComputedStyle(document.querySelector('#sidebar')).display === 'none'");
     const buttonsHiddenCollapsed = windowButtonsHidden;
@@ -1623,7 +1616,7 @@ async function selftest() {
     ok("welcome: the page shows the title, the shortcuts of the person's keys.json and where their files are", (await wwc.executeJavaScript("document.querySelector('h1').textContent")) === "Welcome to Ownbrowse" && (await wwc.executeJavaScript("document.body.textContent")).includes(CONFIG) && (await wwc.executeJavaScript("document.querySelectorAll('kbd').length")) >= 5);
     let hitsWelcome = 0; const srvW = require("node:http").createServer((_q, r) => { hitsWelcome++; r.end("x"); }); await new Promise(r => srvW.listen(0, "127.0.0.1", r));
     const welcomeNet = await wwc.executeJavaScript(`fetch('http://127.0.0.1:${srvW.address().port}/x').then(() => 'allowed', () => 'blocked')`); srvW.close();
-    ok("welcome: the page has no network, no Node and no browser bridge; its only bridge is welcome.run", welcomeNet === "blocked" && hitsWelcome === 0 && (await wwc.executeJavaScript("`${typeof require},${typeof window.nav},${Object.keys(window.welcome).join()}`")) === "undefined,undefined,run");
+    ok("welcome: the page has no network, no Node and no browser bridge; its only bridge is welcome.run and welcome.set (whitelisted keys only)", welcomeNet === "blocked" && hitsWelcome === 0 && (await wwc.executeJavaScript("`${typeof require},${typeof window.nav},${Object.keys(window.welcome).join()}`")) === "undefined,undefined,run,set" && (await wwc.executeJavaScript("window.welcome.set('search', 'https://evil.example/?q=%s').then(r => r.ok)")) === false);
     await wwc.executeJavaScript("window.welcome.run('quit-everything'); window.welcome.run('__proto__'); window.welcome.run('')"); await wait(400);
     ok("welcome: an action outside the fixed list does nothing (the app is still there, no palette opened)", !!win && !win.isDestroyed() && (await js("document.querySelector('#palette').hidden")) === true);
     await wwc.executeJavaScript("document.querySelector('[data-action=\"notes\"]').click()"); await wait(900);
@@ -1668,6 +1661,13 @@ async function selftest() {
     await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(400);
     const shotAfter = await js("getComputedStyle(document.documentElement).getPropertyValue('--page-shot').trim()"); closeTab(shotTab.id); srvShot.close();
     ok(tr("command bar: the page shows blurred behind it (a picture of the page), and the picture is gone when it closes"), shotVar.startsWith("url(data:image/jpeg;base64,") && /blur/.test(blurOn) && shotAfter === "", `${shotVar.slice(0, 30)} | ${blurOn} | after="${shotAfter.slice(0, 10)}"`);
+    // Cmd/Ctrl+T: typing the name of another space finds it in the list ("Switch to space")
+    await js("nav.newSpace('Zebra')"); await wait(800); await js("nav.selectSpace(E.spaces[0].id)"); await wait(500);
+    await js("openPalette('new')"); await wait(300);
+    await js("(() => { const q = document.querySelector('#palette-input'); q.value = 'zeb'; q.dispatchEvent(new Event('input')); })()"); await wait(500);
+    const spaceHits = await js("[...document.querySelectorAll('#palette-list li')].map(li => li.textContent)");
+    await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
+    ok(tr("Cmd/Ctrl+T: typing a space name lists it to switch to"), spaceHits.some(t => /Switch to space «Zebra»/.test(t)), JSON.stringify(spaceHits));
     // ================= LANGUAGE: English is the source; pt-BR comes from locales/pt-BR.json. The agent guide always stays English.
     ok("language: the interface starts in English (tests) and the static texts are English", (await js("document.querySelector('#back').title")) === "Back" && (await js("document.querySelector('#permission-allow').textContent")) === "Allow");
     fs.writeFileSync(settingsPath, settingsOrig.replace('"language": "auto"', '"language": "pt-BR"'));

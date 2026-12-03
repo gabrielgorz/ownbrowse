@@ -1168,6 +1168,8 @@ async function paletteChecks(ok) {
   const priv = activeTab();
   const restorePrivate = hold(priv);
   try {
+    // Observe the transition, not the expected CSS value. An unset style can still mean the open IPC is pending.
+    const revokedAt = tab => until(() => js(`E.active === ${tab.id} && !document.querySelector("#palette").hidden && paletteShotId === undefined`));
     for (const returnEarly of [false, true]) {
       const pending = HANDLERS["palette-new-tab"]();
       const finish = captures.shift();
@@ -1175,9 +1177,14 @@ async function paletteChecks(ok) {
       if (returnEarly) activateTab(priv.id);
       finish();
       await pending;
+      const switched = await revokedAt(returnEarly ? priv : common);
       const afterCapture = await shot();
       if (!returnEarly) activateTab(priv.id);
-      ok(`Private capture is discarded after switching out (returned before capture: ${returnEarly})`, afterCapture === "none" && await shot() === "none");
+      const returned = returnEarly ? switched : await revokedAt(priv);
+      const afterReturn = await shot();
+      ok(`Private capture is discarded after switching out (returned before capture: ${returnEarly})`,
+        switched && afterCapture === "none" && returned && afterReturn === "none",
+        `switched=${switched}/${shotKind(afterCapture)} returned=${returned}/${shotKind(afterReturn)}`);
       await clear();
     }
 
@@ -1204,7 +1211,7 @@ async function paletteChecks(ok) {
     activateTab(priv.id);
     captures.shift()();
     await sameSpace;
-    ok("Switching tabs in the same space also invalidates the capture", await shot() === "none");
+    ok("Switching tabs in the same space also invalidates the capture", await revokedAt(priv) && await shot() === "none");
     await clear();
 
     cloneInterface();

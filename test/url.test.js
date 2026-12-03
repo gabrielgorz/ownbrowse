@@ -616,6 +616,7 @@ test("private space: partition is non-persistent and the space never reaches sta
   assert.equal(validateSettings({ tab_layout: "arc", spellcheck: "yes" }) !== undefined, true);
   assert.deepEqual(S.languages("pt-BR", ["en-US", "pt-BR", "fr"]), ["pt-BR", "en-US"]);
   assert.deepEqual(S.languages("de", ["en-US"]), ["en-US"]);
+});
 
 const { buildUserAgent, clientHints, validUserAgent } = require("../src/main/compat.js");
 test("compat: Chrome-shaped user agent and hints, no Electron, same major", () => {

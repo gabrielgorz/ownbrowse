@@ -5,7 +5,7 @@ const UPDATES = require("./updates.js");
 const BR = require("./branding.js");
 const WELCOME = require("./welcome.js");
 const INTERNAL = require("./internalpages.js"), LIBRARY = require("./librarypages.js");
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session, shell, nativeTheme, nativeImage, net } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, dialog, session, shell, nativeTheme, nativeImage, net } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -21,6 +21,7 @@ const createPageUx = require("./pageuxhost.js");
 const createNotes = require("./noteshost.js");
 const createPasswords = require("./passwordshost.js");
 const createSecurity = require("./securityhost.js");
+const createUpdateBanner = require("./updatebannerhost.js");
 const createCodeUpdate = require("./codeupdatehost.js");
 const ARCHIVE_RULES = require("./archive.js");
 const { newKey, keyOk } = require("./seals.js");
@@ -55,7 +56,7 @@ if (TEST_MODE || MEASURE) { app.commandLine.appendSwitch("disable-backgrounding-
 const MAC = process.platform === "darwin";
 const COLORS = ["#7c7cf5", "#f5a623", "#34c759", "#ff5c8a", "#4cc9f0", "#b07cf5"];
 let welcomePinned = false;   // state.json had the welcome page as a favorite
-let win, tabs = [], active = null, nextId = 1, area = { x: 0, y: 80, width: 800, height: 600 };
+let win, updateBanner, tabs = [], active = null, nextId = 1, area = { x: 0, y: 80, width: 800, height: 600 };
 let cfg = { settings: null, keys: null, css: "" };
 // Key of the approval seals: in the app's DATA folder, OUTSIDE the config folder the AI agent writes to (mode 0600).
 const KEY_FILE = () => path.join(app.getPath("userData"), "seal-key");
@@ -165,6 +166,7 @@ function loadConfig() {
   nativeTheme.themeSource = { light: "light", dark: "dark", system: "system" }[newThing.settings?.theme] || "dark";   // applies to the interface and to the sites' prefers-color-scheme
   const langBefore = i18n.language; i18n.setLanguage(i18n.resolveLanguage(newThing.settings?.language, TEST_MODE ? "en" : app.getLocale()));   // the language of the interface (tests start in English)
   if (i18n.language !== langBefore) { try { refreshWelcome(); } catch { /* the app is still starting */ } }   // the welcome page follows the language
+  if (i18n.language !== langBefore) updateBanner?.render(updateInfo);
   cfg = newThing;   // only what passed validation changes; the rest stays on the last good version
   const filePath = path.join(CONFIG, "error.txt");
   if (errors.length) fs.writeFileSync(filePath, errors.join("\n") + "\n"); else fs.rmSync(filePath, { force: true });
@@ -409,6 +411,7 @@ function sync() {   // puts in the window exactly the pages that should be there
   for (const v of [...inWindow]) if (!wants.has(v)) { try { win.contentView.removeChildView(v); } catch { /* already removed */ } inWindow.delete(v); }
   for (const v of wants) if (!inWindow.has(v)) { win.contentView.addChildView(v); try { v.setBorderRadius(10); } catch { /* unsupported version: square corner */ } inWindow.add(v); }
   position();
+  updateBanner?.sync(palette || peeking);
   if (!palette) activeTab()?.view?.webContents.focus();
 }
 function detach(v) { if (v && inWindow.has(v)) { try { win.contentView.removeChildView(v); } catch { /* already removed */ } inWindow.delete(v); } }
@@ -674,17 +677,23 @@ function setFactory(on, refresh = true) {   // the toggle in the gear: pauses/re
 // (no cookies, no account, no data of ours) and tells the person; it never downloads or installs anything. The page to open comes from here, never from the interface.
 const UPDATE_REPO = () => (TEST_MODE && process.env.OWNBROWSE_UPDATE_REPO) || (() => { try { return require("../../package.json").ownbrowse?.updateRepo || ""; } catch { return ""; } })();
 const UPDATE_STAMP = () => path.join(app.getPath("userData"), "update-checked");
-let updateInfo = null, updateRelease = null;   // updateInfo goes to the interface; updateRelease keeps the asset addresses in the main process
+let updateInfo = null, updateRelease = null, updateCheckId = 0;   // updateInfo goes to the interface; updateRelease keeps the asset addresses in the main process
 async function fetchText(url) {
   const r = await session.fromPartition("update-check").fetch(url, { headers: { Accept: "application/vnd.github+json", "User-Agent": "Ownbrowse-update-check" }, credentials: "omit", redirect: "error", signal: AbortSignal.timeout(8000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`); return await r.text();
 }
 async function checkUpdates() {
+  const id = ++updateCheckId;
   const res = await UPDATES.check({ repo: UPDATE_REPO(), current: codeVersion(), fetchText, url: TEST_MODE ? process.env.OWNBROWSE_UPDATE_API : undefined });
   if (res.state !== "unavailable") { try { fs.writeFileSync(UPDATE_STAMP(), String(Date.now())); } catch { /* only a timestamp */ } }
-  updateRelease = res.state === "newer" ? res : null;
-  updateInfo = updateRelease ? { version: res.version, url: res.url, code: await codeUpdate.inspect(res) } : null;
-  if (win && !win.isDestroyed()) win.webContents.send("update", updateInfo);
+  const info = res.state === "newer" ? { version: res.version, url: res.url, code: await codeUpdate.inspect(res) } : null;
+  if (id !== updateCheckId) return info ? { ...res, code: info.code } : res;
+  updateRelease = info ? res : null;
+  updateInfo = info;
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("update", updateInfo);
+    updateBanner.render(updateInfo);
+  }
   return updateInfo ? { ...res, code: updateInfo.code } : res;
 }
 function autoUpdateCheck() {   // only when the person turned it on, once a day
@@ -695,7 +704,21 @@ function autoUpdateCheck() {   // only when the person turned it on, once a day
 ipcMain.handle("update-state", () => ({ configured: !!UPDATE_REPO(), info: updateInfo, version: codeVersion() }));
 ipcMain.handle("update-check", () => checkUpdates());   // pressing "Check now" is the person's own action: it works even with the automatic check off
 const codeUpdate = createCodeUpdate({ app, session, repo: UPDATE_REPO, TEST_MODE, release: () => updateRelease, isInterface: e => !!win && !win.isDestroyed() && e.sender === win.webContents, running: codeVersion });
-ipcMain.handle("update-open", () => { if (updateInfo?.url) newTab(updateInfo.url); return !!updateInfo; });
+function openUpdateRelease() { if (updateInfo?.url) newTab(updateInfo.url); return !!updateInfo; }
+ipcMain.handle("update-open", openUpdateRelease);
+async function installBannerUpdate(version) {
+  const window = win;
+  const result = await codeUpdate.start(version);
+  if (window.isDestroyed()) return;
+  if (!result.ok) {
+    await dialog.showMessageBox(window, { type: "error", message: tr("The update was not applied: {0}", result.error) });
+    return;
+  }
+  const answer = await dialog.showMessageBox(window, { type: "info", message: tr("Restart to apply"),
+    detail: tr("Version {0} is ready. Restart Ownbrowse to start using it. Your settings and files are not touched.", result.version),
+    buttons: [tr("Restart now"), tr("Later")], defaultId: 0, cancelId: 1 });
+  if (answer.response === 0) codeUpdate.restart();
+}
 // The gear edits a few plain preferences of settings.json (whitelisted, validated, other keys untouched). The security choice is NOT here: it lives sealed outside the folder.
 const GEAR_BOOLEANS = ["check_updates"];
 function writeSetting(key, value) {
@@ -878,6 +901,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
     ...(MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: BUTTONS_AT }
       : customTitleBar() ? { titleBarStyle: "hidden", titleBarOverlay: { color: "#14141a", symbolColor: "#f2f2f6", height: 36 } } : {}),   // Windows/Linux: only if the person turned it on (not tested there)
     webPreferences: { preload: path.join(SRC, "preload", "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, ...(TEST_MODE || MEASURE ? { backgroundThrottling: false } : {}) } });
+  updateBanner = createUpdateBanner({ win, file: path.join(app.getPath("userData"), "update-banner-dismissed"), openRelease: openUpdateRelease, install: installBannerUpdate });
   if (!MAC) win.setMenuBarVisibility(false);   // no menu bar; the keys.json shortcuts still work
   loadInterface();
   win.webContents.on("will-navigate", e => e.preventDefault());                 // the interface never navigates away
@@ -2112,7 +2136,17 @@ async function selftest() {
     const srvRel = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "application/json" }); r.end(JSON.stringify(releaseJson)); }); await new Promise(r => srvRel.listen(0, "127.0.0.1", r));
     process.env.OWNBROWSE_UPDATE_REPO = "test/ownbrowse"; process.env.OWNBROWSE_UPDATE_API = `http://127.0.0.1:${srvRel.address().port}/latest`;
     const stateBefore = await js("nav.updateState()"), tabsBeforeUpdate = tabs.length;
+    // [selftest:update-banner]
     const newer = await js("nav.updateCheck()"); await wait(400);
+    const releaseBanner = win.contentView.children.at(-1);
+    ok("update banner: sits above the tab without hiding it", releaseBanner.getVisible() && win.contentView.children.includes(activeTab().view) &&
+      (await releaseBanner.webContents.executeJavaScript("document.body.textContent")).includes("9.9.9"));
+    await releaseBanner.webContents.executeJavaScript("document.querySelector('#dismiss').click()");
+    ok("update banner: dismissal hides only the banner", await until(() => !releaseBanner.getVisible()) &&
+      (await js("nav.updateState()")).info?.version === "9.9.9");
+    await js("openSettings()");
+    ok("update banner: manual release action survives dismissal in Settings", await js("Array.from(document.querySelectorAll('button')).some(b => b.textContent === 'What changed' && b.getClientRects().length)"));
+    await js("closeAgentOverlay()");
     const inList = await js("(async () => { await openPalette('new'); const q = document.querySelector('#palette-input'); q.value = 'update'; q.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 400)); const t = [...document.querySelectorAll('#palette-list li')].map(li => li.textContent).join('|'); closePalette(); return t; })()");
     releaseJson = { ...releaseJson, html_url: "https://evil.example/releases/" }; const evil = await js("nav.updateCheck()");
     releaseJson = { tag_name: "v0.0.1", html_url: "https://github.com/test/ownbrowse/releases/tag/v0.0.1" }; const older = await js("nav.updateCheck()");

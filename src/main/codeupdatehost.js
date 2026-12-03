@@ -66,21 +66,22 @@ module.exports = function createCodeUpdate({ app, session, repo, TEST_MODE, rele
   }
 
   // The interface asks (only the interface window; a page or a plugin cannot).
-  ipcMain.handle("code-update-start", async e => {
-    if (!isInterface(e)) return { ok: false, error: "" };
-    const rel = release(); if (!rel) return { ok: false, error: tr("no newer version is known: check for updates first") };
+  async function start(version) {
+    const rel = release(); if (!rel || (version && rel.version !== version)) return { ok: false, error: tr("no newer version is known: check for updates first") };
     if (busy) return { ok: false, error: tr("an update is already running") };
     busy = true;
     try { applied = await install(rel); return { ok: true, version: applied }; }
     catch (err) { return { ok: false, error: String(err.message || err).slice(0, 160) }; }
     finally { busy = false; }
-  });
-  ipcMain.handle("code-update-restart", e => { if (!isInterface(e) || !applied) return false; app.relaunch(); app.quit(); return true; });   // quit() lets before-quit stop the terminals first
+  }
+  function restart() { if (!applied) return false; app.relaunch(); app.quit(); return true; }
+  ipcMain.handle("code-update-start", e => isInterface(e) ? start() : { ok: false, error: "" });
+  ipcMain.handle("code-update-restart", e => isInterface(e) && restart());   // quit() lets before-quit stop the terminals first
 
   // main.js calls this when the interface has loaded: this start of an updated code is good, so the attempts counter goes back to zero.
   function markBootOk() {
     const b = globalThis.ownbrowseBoot; if (!b) return;
     try { fs.writeFileSync(path.join(b.dir, "boot-state.json"), JSON.stringify({ version: b.version, attempts: 0 })); } catch { /* the counter stays: worst case one extra fallback */ }
   }
-  return { inspect, install, markBootOk };
+  return { inspect, install, start, restart, markBootOk };
 };

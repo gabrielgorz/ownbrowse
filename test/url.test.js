@@ -638,6 +638,21 @@ test("updates: versions compare right, only a safe release page is accepted, and
   assert.equal(UP.apiUrl("me/ownbrowse"), "https://api.github.com/repos/me/ownbrowse/releases/latest"); assert.equal(UP.apiUrl(""), null); assert.equal(UP.apiUrl("a/b/c"), null); assert.equal(UP.apiUrl("../x"), null);
   const good = { tag_name: "v0.2.0", html_url: "https://github.com/me/ownbrowse/releases/tag/v0.2.0", name: "Second" };
   assert.deepEqual(UP.readRelease(good, "me/ownbrowse"), { version: "0.2.0", url: good.html_url, name: "Second", assets: {} });
+  const releasePath = "https://github.com/me/ownbrowse/releases";
+  for (const tag of ["0.2.0", "V0.2.0", "v0.2.0-rc.1"]) {
+    const html_url = `${releasePath}/tag/${tag}`;
+    assert.equal(UP.readRelease({ ...good, tag_name: tag, html_url }, "me/ownbrowse")?.url, html_url);
+  }
+  for (const html_url of [
+    `${releasePath}/tag/../../issues`,
+    `${releasePath}/tag/./v0.2.0`,
+    `${releasePath}/tag/v0.2.1`,
+    `${good.html_url}/extra`, `${good.html_url}?tab=readme`, `${good.html_url}#notes`, `${good.html_url}?`, `${good.html_url}#`,
+    good.html_url.replace("https:", "http:"),
+    good.html_url.replace("github.com", "github.com.example"),
+    good.html_url.replace("github.com", "user:pass@github.com"),
+    good.html_url.replace("github.com", "github.com:444"),
+  ]) assert.equal(UP.readRelease({ ...good, html_url }, "me/ownbrowse"), null, html_url);
   for (const bad of [{ ...good, html_url: "https://evil.example/releases/" }, { ...good, html_url: "https://github.com/other/repo/releases/tag/v1" }, { ...good, html_url: "javascript:alert(1)" }, { ...good, draft: true }, { ...good, prerelease: true }, { ...good, tag_name: "banana" }, null, "x"])
     assert.equal(UP.readRelease(bad, "me/ownbrowse"), null, JSON.stringify(bad));
   const ok = body => UP.check({ repo: "me/ownbrowse", current: "0.1.0", fetchText: async () => body });

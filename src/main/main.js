@@ -4,6 +4,7 @@ const i18n = require("./i18n.js"); const { tr } = i18n;
 const UPDATES = require("./updates.js");
 const BR = require("./branding.js");
 const WELCOME = require("./welcome.js");
+const INTERNAL = require("./internalpages.js"), LIBRARY = require("./librarypages.js");
 const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session, shell, nativeTheme, nativeImage, net } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -22,10 +23,10 @@ const ARCHIVE_RULES = require("./archive.js");
 const { newKey, keyOk } = require("./seals.js");
 const { isValidMime, toDataUrl, key, isDataUrlOk, LIMIT: FAVICON_LIMIT } = require("./favicon.js");
 const { API_INTERFACE, withDefaults, missingShortcuts, chooseInterface, interfaceRequest } = require("./layers.js");
-const { searchHistory, trim } = require("./history.js");
+const { searchHistory, trim, dayKey, deleteEntry, deleteDay } = require("./history.js");
 const PRIVATE = require("./private.js"), SPELL = require("./spellcheck.js");
-const { safeName, unique } = require("./downloads.js");
-const { cleanBookmarks, toggle, VERSION: BOOKMARKS_VERSION } = require("./bookmarks.js");
+const { safeName, unique, runnable } = require("./downloads.js");
+const BM = require("./bookmarks.js"), { cleanBookmarks, toggle, VERSION: BOOKMARKS_VERSION } = BM;
 const createImporter = require("./importhost.js");
 const { mergeBookmarks, mergeHistory } = require("./importer.js");
 const compat = require("./compat.js");
@@ -221,7 +222,7 @@ const downloads = []; let nextDl = 1; const sessionsOn = new Set();   // Set: sp
 const spellOn = () => cfg.settings?.spellcheck !== false;
 const spellApply = s => SPELL.apply(s, spellOn(), i18n.language === "en" ? "en-US" : i18n.language);
 const applySpell = () => sessionsOn.forEach(spellApply);
-const sendDownloads = () => win?.webContents.send("downloads", downloads.map(({ item, ...d }) => d));
+const sendDownloads = () => { win?.webContents.send("downloads", downloads.map(({ item, ...d }) => d)); libraryChanged(); };
 // ---------------------------------------------------------------- site permissions (camera, microphone, location, notifications...)
 // Electron approves EVERYTHING if nobody handles it. Here: what does not expose the person is allowed; what they can decide becomes a request in the sidebar;
 // the rest is silently denied. The "remember" decision is kept per site in permissions.json.
@@ -318,18 +319,19 @@ function pruneFavicons() {   // disk cache: removes what has not been used for 6
 const loadIcon = (a, ses) => { if (a.favicon) faviconData(a.favicon, ses).then(d => { if (d && a.favicon) { a.faviconData = d; state(); } }); };
 
 // ---------------------------------------------------------------- bookmarks (userData/bookmarks.json; global, not per space)
-let bookmarks = [], bookmarked = new Set();
+let bookmarks = [], bookFolders = [], bookmarked = new Set();
 const BOOKMARKS_FILE = () => path.join(app.getPath("userData"), "bookmarks.json");
-function loadBookmarks() { try { bookmarks = cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"))); } catch { bookmarks = []; } bookmarked = new Set(bookmarks.map(m => m.url)); }
+function loadBookmarks() { try { ({ items: bookmarks, folders: bookFolders } = cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")))); } catch { bookmarks = []; bookFolders = []; } bookmarked = new Set(bookmarks.map(m => m.url)); }
 function toggleBookmark() {   // always the page of the active tab: the interface does not choose which
   const a = activeTab(); if (!a || (a.kind || "page") !== "page") return;   // welcome, terminals and panels are not web pages
-  const r = toggle(bookmarks, { url: a.url, title: a.title }, Date.now());
-  bookmarks = r.list; saveBookmarks();
+  const adding = !bookmarked.has(a.url) && /^https?:\/\//.test(a.url), f = adding ? BM.ensurePath(bookFolders, BM.UNSORTED) : { folders: bookFolders, id: "" };   // a new star goes into "Unsorted"
+  const r = toggle(bookmarks, { url: a.url, title: a.title, folder: f.id }, Date.now());
+  bookmarks = r.list; bookFolders = f.folders; saveBookmarks();
   state();
 }
 function saveBookmarks() {
   bookmarked = new Set(bookmarks.map(m => m.url));
-  try { fs.writeFileSync(BOOKMARKS_FILE() + ".tmp", JSON.stringify({ version: BOOKMARKS_VERSION, items: bookmarks }, null, 2)); fs.renameSync(BOOKMARKS_FILE() + ".tmp", BOOKMARKS_FILE()); } catch (e) { console.error(tr("could not save bookmarks:"), e.message); }   // writes and swaps: never leaves a half-written file
+  try { fs.writeFileSync(BOOKMARKS_FILE() + ".tmp", JSON.stringify({ version: BOOKMARKS_VERSION, folders: bookFolders, items: bookmarks }, null, 2)); fs.renameSync(BOOKMARKS_FILE() + ".tmp", BOOKMARKS_FILE()); } catch (e) { console.error(tr("could not save bookmarks:"), e.message); }   // writes and swaps: never leaves a half-written file
 }
 function saveHistory() {   // rewrites the whole log (after an import), the same way: temporary file and rename
   try { fs.writeFileSync(HISTORY_FILE() + ".tmp", [...hist.values()].map(e => JSON.stringify(e)).join("\n") + (hist.size ? "\n" : "")); fs.renameSync(HISTORY_FILE() + ".tmp", HISTORY_FILE()); } catch (e) { console.error(tr("could not save history:"), e.message); }
@@ -351,7 +353,7 @@ const HANDLERS = {
   "focus-address": () => openPalette("current"), "palette-address": () => openPalette("current"), "palette-new-tab": () => openPalette("new"),
   "toggle-sidebar": () => win?.webContents.send("sidebar-toggle"),
   "split-screen": () => openPalette("split"), "exit-split": () => exitSplit(),
-  "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "settings": () => { focusInterface(); win?.webContents.send("settings-open"); }, "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
+  "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "bookmarks-page": () => openLibrary("bookmarks"), "history-page": () => openLibrary("history"), "downloads-page": () => openLibrary("downloads"), "settings": () => { focusInterface(); win?.webContents.send("settings-open"); }, "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
   "pin-tab": () => active && pinTab(active), "find-in-page": () => { focusInterface(); win.webContents.send("find-open"); }, "next-space": () => goSpace(1), "new-private-space": () => createSpace("", true),
   "reload": () => activeWC()?.reload(), "back": () => activeWC()?.navigationHistory.goBack(), "forward": () => activeWC()?.navigationHistory.goForward(),
   "next-tab": () => go(1), "previous-tab": () => go(-1), "inspect-interface": () => win.webContents.toggleDevTools(),
@@ -464,19 +466,76 @@ function openPanelTab(view, { title, plugin, panel }) {
   tabs.push(a); activateTab(a.id); return a.id;
 }
 // The welcome page ("how to use"): a built-in tab, isolated like a panel (no network, no file access). Its buttons can only ask for the actions in WELCOME.ACTIONS.
-const welcomeUrl = () => "data:text/html;charset=utf-8," + encodeURIComponent(WELCOME.welcomeHtml({ tr, keys: cfg.keys, mac: MAC, version: app.getVersion(), configDir: CONFIG, dataDir: app.getPath("userData"), logo: readLogo(), language: i18n.language, settings: cfg.settings, factory }));
+const welcomeUrl = () => INTERNAL.dataUrl(WELCOME.welcomeHtml({ tr, keys: cfg.keys, mac: MAC, version: app.getVersion(), configDir: CONFIG, dataDir: app.getPath("userData"), logo: readLogo(), language: i18n.language, settings: cfg.settings, factory }));
 const welcomeTab = () => tabs.find(a => a.kind === "home");
-function refreshWelcome() { const a = welcomeTab(); if (a?.view && !a.view.webContents.isDestroyed()) a.view.webContents.loadURL(welcomeUrl()); }
+const libraryUrl = page => INTERNAL.dataUrl(LIBRARY.libraryHtml({ tr, page, language: i18n.language }));
+function refreshWelcome() {   // the built-in pages (welcome and library) are rebuilt when the language or the settings change
+  for (const a of tabs.filter(x => x.kind === "home" || x.kind === "library")) if (a.view && !a.view.webContents.isDestroyed()) { if (a.library) a.title = tr(LIBRARY.TITLES[a.library]); a.view.webContents.loadURL(a.library ? libraryUrl(a.library) : welcomeUrl()); }
+  state();
+}
+// A built-in tab (welcome, library pages): an isolated page that never sleeps, is not archived and cannot navigate; `tab` adds its own fields.
+function openBuiltin({ part, preload, url, pinned = false, activate = true, tab }) {
+  const view = INTERNAL.isolatedView(part, path.join(SRC, "preload", preload)), wc = view.webContents;
+  const a = { id: nextId++, view, favicon: "", faviconData: "", loading: false, lastUsed: Date.now(), sleeping: false, pinned, space, ...tab };
+  wc.on("focus", () => { if (splitView?.ids.includes(a.id) && active !== a.id) { active = a.id; a.lastUsed = Date.now(); state(); } });
+  tabs.push(a); wc.loadURL(url); if (activate) activateTab(a.id); else state(); return a.id;
+}
 function openWelcome(pinned = false, activate = true) {   // pinned: the first launch puts it in the favorites (not kept across restarts: it is not a site)
   const have = welcomeTab(); if (have) { refreshWelcome(); if (activate) activateTab(have.id); return have.id; }
-  const part = "welcome", ses = session.fromPartition(part);   // no "persist:": nothing stays on disk
-  ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|devtools):/.test(d.url) })); ses.setPermissionRequestHandler((_w, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false);
-  const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: part, preload: path.join(SRC, "preload", "welcome-preload.js") } });
-  const wc = view.webContents; wc.on("will-navigate", e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: "deny" }));
-  const a = { id: nextId++, view, title: tr("Welcome"), url: "ownbrowse:welcome", favicon: "", faviconData: "", loading: false, lastUsed: Date.now(), sleeping: false, pinned, space, kind: "home" };
-  wc.on("focus", () => { if (splitView?.ids.includes(a.id) && active !== a.id) { active = a.id; a.lastUsed = Date.now(); state(); } });
-  tabs.push(a); wc.loadURL(welcomeUrl()); if (activate) activateTab(a.id); else state(); return a.id;
+  return openBuiltin({ part: "welcome", preload: "welcome-preload.js", url: welcomeUrl(), pinned, activate, tab: { title: tr("Welcome"), url: "ownbrowse:welcome", kind: "home" } });
 }
+// The library pages: one tab per page (bookmarks, history, downloads). Their bridge accepts only the verbs in LIBRARY.VERBS for that page, from that page's own tab.
+function openLibrary(page) {
+  const have = tabs.find(a => a.library === page); if (have) return activateTab(have.id);
+  openBuiltin({ part: "library", preload: "library-preload.js", url: libraryUrl(page), tab: { title: tr(LIBRARY.TITLES[page]), url: "ownbrowse:" + page, kind: "library", library: page } });
+}
+const libraryChanged = () => { for (const a of tabs) if (a.library && a.view && !a.view.webContents.isDestroyed()) a.view.webContents.send("library-changed"); };
+const asText = (v, n) => typeof v === "string" && v.length <= n ? v : null;
+function openFromLibrary(url, mode) {   // "current" = the page tab used last in this space (the library tab itself never navigates)
+  const t = mode === "current" && tabs.filter(a => (a.kind || "page") === "page" && a.space === space && a.view).sort((x, y) => y.lastUsed - x.lastUsed)[0];
+  if (t) { t.view.webContents.loadURL(url); activateTab(t.id); } else newTab(url);
+}
+const bookmarksChanged = () => { saveBookmarks(); state(); return { ok: true }; };
+const LIBRARY_RUN = {
+  bookmarks(verb, arg) {
+    const q = asText(arg.q ?? "", 200), url = asText(arg.url, 3000), id = asText(arg.id, 20), withPath = m => ({ ...m, path: BM.pathOf(bookFolders, m.folder) });
+    if (verb === "list") {
+      if (q === null) return { ok: false };
+      const hits = new Set(searchHistory(bookmarks.map(m => ({ url: m.url, title: `${m.title} ${BM.pathOf(bookFolders, m.folder)}`, t: m.t })), q, MAX_LIBRARY).map(h => h.url));
+      return { ok: true, data: { folders: bookFolders.map(f => ({ ...f, path: BM.pathOf(bookFolders, f.id) })), items: bookmarks.filter(m => !q || hits.has(m.url)).map(withPath) } };
+    }
+    if (verb === "folder-create") { const r = BM.createFolder(bookFolders, arg.name, arg.parent ?? ""); if (!r) return { ok: false }; bookFolders = r.folders; return bookmarksChanged(); }
+    if (verb === "folder-rename") { const r = BM.renameFolder(bookFolders, id, arg.name); if (!r) return { ok: false }; bookFolders = r; return bookmarksChanged(); }
+    if (verb === "folder-move") { const r = BM.moveFolder(bookFolders, id, arg.parent); if (!r) return { ok: false }; bookFolders = r; return bookmarksChanged(); }
+    if (verb === "folder-delete") { const r = BM.deleteFolder(bookFolders, bookmarks, id); if (!r) return { ok: false }; ({ folders: bookFolders, items: bookmarks } = r); return bookmarksChanged(); }
+    if (verb === "move") { const r = BM.moveBookmark(bookFolders, bookmarks, url, arg.folder); if (!r) return { ok: false }; bookmarks = r; return bookmarksChanged(); }
+    if (verb === "delete") { if (!bookmarked.has(url)) return { ok: false }; bookmarks = bookmarks.filter(m => m.url !== url); return bookmarksChanged(); }
+    if (verb === "open") { if (!bookmarked.has(url)) return { ok: false }; openFromLibrary(url, arg.mode); return { ok: true }; }
+  },
+  history(verb, arg) {
+    const q = asText(arg.q ?? "", 200), url = asText(arg.url, 3000);
+    if (verb === "list") { if (q === null) return { ok: false }; return { ok: true, data: { items: searchHistory([...hist.values()], q, MAX_LIBRARY).map(h => ({ ...hist.get(h.url), day: dayKey(hist.get(h.url).t) })) } }; }
+    if (verb === "open") { if (!hist.has(url)) return { ok: false }; openFromLibrary(url, arg.mode); return { ok: true }; }
+    if (verb === "clear") { hist.clear(); fs.rmSync(HISTORY_FILE(), { force: true }); return { ok: true }; }
+    const n = verb === "delete" ? deleteEntry(hist, url) : deleteDay(hist, arg.day);
+    if (n) saveHistory();
+    return { ok: n > 0 };
+  },
+  downloads(verb, arg) {
+    if (verb === "list") return { ok: true, data: { items: downloads.map(({ item, pathStr, ...d }) => ({ ...d, canOpen: d.state === "completed" && !runnable(d.name) })) } };
+    if (verb === "clear") { for (let i = downloads.length - 1; i >= 0; i--) if (downloads[i].state !== "downloading") downloads.splice(i, 1); sendDownloads(); return { ok: true }; }
+    const i = downloads.findIndex(x => x.id === arg.id);   // an id the app gave out, never a path; the file itself is never deleted
+    if (i < 0) return { ok: false };
+    const d = downloads[i];
+    if (verb === "remove") { if (d.state === "downloading") return { ok: false }; downloads.splice(i, 1); sendDownloads(); return { ok: true }; }
+    if (d.state !== "completed" || !fs.existsSync(d.pathStr)) return { ok: false };
+    if (verb === "show") { shell.showItemInFolder(d.pathStr); return { ok: true }; }
+    if (verb === "open" && !runnable(d.name)) { shell.openPath(d.pathStr); return { ok: true }; }
+    return { ok: false };
+  },
+};
+const MAX_LIBRARY = 5000;
+INTERNAL.bridge("library-call", id => tabs.find(a => a.library && a.view?.webContents.id === id), tab => LIBRARY.VERBS[tab.library], (tab, verb, arg) => { const r = LIBRARY_RUN[tab.library](verb, arg) || { ok: false }; if (r.ok && verb !== "list" && verb !== "open") libraryChanged(); return r; });
 ipcMain.on("welcome-action", (e, action) => {   // only the welcome tab, and only an action from the fixed list
   const t = welcomeTab(); if (!t || t.view?.webContents.id !== e.sender.id || !WELCOME.ACTIONS.includes(action) || typeof HANDLERS[action] !== "function") return;
   HANDLERS[action]();
@@ -645,9 +704,9 @@ ipcMain.on("permission-answer", (_e, id, allow, remember) => { if (currentReques
 ipcMain.handle("permissions-site", () => { const o = originOf(activeTab()?.url || ""); return { host: o ? new URL(o).host : "", n: o ? Object.keys(permSites[o] || {}).length : 0 }; });
 ipcMain.on("permission-revoke", () => { const o = originOf(activeTab()?.url || ""); if (o && permSites[o]) { delete permSites[o]; savePermissions(); } });   // always the active tab's site: the interface does not choose which
 ipcMain.handle("bookmarks", (_e, q) => {   // the folder also enters the search ("work" finds what is in the Work folder)
-  const findings = searchHistory(bookmarks.map(m => ({ url: m.url, title: tr("{0} {1}", m.title, m.folder || ""), t: m.t })), String(q || "").slice(0, 200), 6);
+  const findings = searchHistory(bookmarks.map(m => ({ url: m.url, title: tr("{0} {1}", m.title, BM.pathOf(bookFolders, m.folder)), t: m.t })), String(q || "").slice(0, 200), 6);
   const byUrl = new Map(bookmarks.map(m => [m.url, m]));
-  return findings.map(a => ({ url: a.url, title: byUrl.get(a.url)?.title || "", folder: byUrl.get(a.url)?.folder || "" }));
+  return findings.map(a => ({ url: a.url, title: byUrl.get(a.url)?.title || "", folder: BM.pathOf(bookFolders, byUrl.get(a.url)?.folder) }));
 });
 // Import from another browser: read (a COPY) and show first; only applies after the person's "yes".
 ipcMain.handle("import-discover", () => importer.sources());
@@ -656,7 +715,7 @@ ipcMain.on("import-discard", (_e, id) => importer.discard(Number(id)));
 ipcMain.handle("import-apply", (_e, id, choice) => {
   const p = importer.consume(Number(id)); if (!p) return { ok: false, error: tr("the review expired: read it again") };
   const result = {};
-  if (choice?.bookmarks === true && p.bookmarks.length) { const r = mergeBookmarks(bookmarks, p.bookmarks); bookmarks = r.list; saveBookmarks(); state(); result.bookmarks = { added: r.added, droppedByLimit: r.droppedByLimit }; }
+  if (choice?.bookmarks === true && p.bookmarks.length) { const adopted = BM.fromPaths(bookFolders, p.bookmarks), r = mergeBookmarks(bookmarks, adopted.items); bookmarks = r.list; bookFolders = adopted.folders; saveBookmarks(); state(); result.bookmarks = { added: r.added, droppedByLimit: r.droppedByLimit }; }
   if (choice?.history === true && p.history.length) {
     const had = new Set(hist.keys()), r = mergeHistory(hist, p.history); trim(hist); saveHistory();
     result.history = { added: [...hist.keys()].filter(u => !had.has(u)).length, updated: r.updated };   // counts only what is LEFT after the cap of 5000 (the most recent pages)
@@ -1342,7 +1401,7 @@ async function selftest() {
     ok(tr("import (screen): the review shows from where, how many bookmarks and history, and that only a copy was read"), await until(async () => await js("!document.querySelector('#review').hidden"), 8000) && (await js("document.querySelector('#review-title').textContent")).includes(tr("Import from Chrome")) && (await js("document.querySelector('#review-body').textContent")).includes("Favorites") && (await js("document.querySelector('#review-body').textContent")).includes("5000") && (await js("document.querySelector('#review-body').textContent")).includes(tr("COPY")));
     await js("document.querySelector('#imp-history').click()");   // the person unchecks the history
     await js("document.querySelector('#review-yes').click()");
-    ok(tr("import (screen): only the bookmarks get in, the history does not (it was unchecked), and what you had does not change"), await until(() => bookmarks.length === 4, 6000) && hist.size === historyBefore && bookmarks[0].title === "MY title" && bookmarks[0].url === "https://already-have.com/" && bookmarks.some(m => m.url.includes("b.com") && m.folder === "Bookmarks bar / Work")
+    ok(tr("import (screen): only the bookmarks get in, the history does not (it was unchecked), and what you had does not change"), await until(() => bookmarks.length === 4, 6000) && hist.size === historyBefore && bookmarks[0].title === "MY title" && bookmarks[0].url === "https://already-have.com/" && bookmarks.some(m => m.url.includes("b.com") && BM.pathOf(bookFolders, m.folder) === "Bookmarks bar / Work")
       && JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")).items.length === 4);
     ok(tr("import: the folder shows up in the command bar search"), (await js(tr("nav.bookmarks('work')"))).some(m => m.url.includes("b.com") && m.folder.includes(tr("Work"))));
     // again, now WITH history, twice: the second adds nothing
@@ -1521,6 +1580,69 @@ async function selftest() {
     for (const a of tabs.filter(x => x.url.startsWith("http://127.0.0.1:" + srvA.address().port))) { a.pinned = false; closeTab(a.id); } srvA.close(); await wait(300);
 
     // [selftest:library] (new checks of that work package go right here)
+    // ================= LIBRARY PAGES: bookmarks (folders), history and downloads are isolated built-in tabs with a whitelisted bridge
+    const libCall = (t, verb, arg) => t.view.webContents.executeJavaScript(`window.library.call(${JSON.stringify(verb)}, ${JSON.stringify(arg || {})})`);
+    const libJs = (t, code) => t.view.webContents.executeJavaScript(code);
+    const libTab = name => tabs.find(a => a.library === name);
+    const libBookmarksFile = () => JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"));
+    bookmarks = [{ url: "https://lib-a.test/", title: "Lib A", t: 1 }, { url: "https://lib-b.test/", title: "Lib B", t: 2 }]; bookFolders = []; saveBookmarks();
+    hist.clear(); const dayAt = (d, h) => new Date(2024, 4, d, h).getTime();
+    for (const [u, t] of [["https://old-1.test/", dayAt(1, 9)], ["https://old-2.test/", dayAt(1, 18)], ["https://new-1.test/", dayAt(2, 10)]]) hist.set(u, { url: u, title: "H " + u, t }); saveHistory();
+    const nLib0 = tabs.length; HANDLERS["bookmarks-page"](); await wait(1500);
+    const libB = libTab("bookmarks");
+    ok("library: the bookmarks action opens ONE tab of kind library, active, that is not bookmarkable nor navigable", !!libB && libB.kind === "library" && active === libB.id && tabs.length === nLib0 + 1 && libB.url === "ownbrowse:bookmarks" && (HANDLERS["pin-tab"](), !libB.pinned) && (HANDLERS["bookmark-page"](), !bookmarked.has(libB.url)));
+    ok("library: the page shows the two bookmarks", await until(async () => (await libJs(libB, "document.querySelectorAll('.row').length")) === 2));
+    ok("library: no Node and no browser bridge in the page; its only bridge is library.call / library.onChange", await libJs(libB, "typeof require === 'undefined' && typeof process === 'undefined' && typeof nav === 'undefined' && Object.keys(window.library).sort().join() === 'call,onChange'"));
+    const libNet = await libJs(libB, "fetch('http://127.0.0.1:9/x').then(() => 'allowed', () => 'blocked')");
+    ok("library: the page has no network", libNet === "blocked");
+    HANDLERS["history-page"](); await wait(1000); HANDLERS["bookmarks-page"](); await wait(500);
+    ok("library: a second action focuses the same tab (no duplicate)", active === libB.id && tabs.filter(a => a.library === "bookmarks").length === 1 && tabs.length === nLib0 + 2);
+    // folders: create, move a bookmark in, refuse a cycle
+    const fNew = await libCall(libB, "folder-create", { name: "Work", parent: "" }), listed = (await libCall(libB, "list")).data, fWork = listed.folders[0];
+    const fChild = await libCall(libB, "folder-create", { name: "Deep", parent: fWork.id }), fChildId = (await libCall(libB, "list")).data.folders.find(f => f.name === "Deep").id;
+    const mv = await libCall(libB, "move", { url: "https://lib-a.test/", folder: fWork.id });
+    ok("library: create a folder and move a bookmark into it (saved as v2, with ids)", fNew.ok && mv.ok && libBookmarksFile().version === 2 && libBookmarksFile().folders.length === 2 && libBookmarksFile().items.find(m => m.url === "https://lib-a.test/").folder === fWork.id && (await js("nav.bookmarks('work')")).some(m => m.url === "https://lib-a.test/" && m.folder === "Work"));
+    const cyc = await libCall(libB, "folder-move", { id: fWork.id, parent: fChildId }), cyc2 = await libCall(libB, "folder-move", { id: fWork.id, parent: fWork.id });
+    ok("library: moving a folder into itself or into its own child is refused", !cyc.ok && !cyc2.ok && bookFolders.find(f => f.id === fWork.id).parent === "");
+    ok("library: the page draws folder and bookmarks after a change", await until(async () => (await libJs(libB, "document.querySelectorAll('.row').length")) === 4));
+    // history: a verb that is not on the bookmarks list, and arguments that are not valid, do nothing
+    const histN = hist.size, bmN = bookmarks.length;
+    const bad = [await libCall(libB, "clear"), await libCall(libB, "delete-day", { day: "2024-05-01" }), await libCall(libB, "open", { url: "https://not-saved.test/" }), await libCall(libB, "delete", { url: "https://not-saved.test/" }), await libCall(libB, "move", { url: "https://lib-b.test/", folder: "f99" }), await libCall(libB, "folder-create", { name: { x: 1 } }), await libCall(libB, "__proto__"), await libCall(libB, "constructor")];
+    ok("library: a verb outside the page's whitelist, an unknown id or a bad argument does nothing", bad.every(r => r.ok === false) && hist.size === histN && bookmarks.length === bmN && tabs.length === nLib0 + 2);
+    const fDel = await libCall(libB, "folder-delete", { id: fWork.id }), afterDel = libBookmarksFile();
+    ok("library: deleting a folder moves what is inside up, and never deletes a bookmark", fDel.ok && afterDel.items.length === 2 && afterDel.folders.length === 1 && afterDel.folders[0].parent === "" && !("folder" in afterDel.items.find(m => m.url === "https://lib-a.test/")));
+    const dBm = await libCall(libB, "delete", { url: "https://lib-b.test/" });
+    ok("library: delete a bookmark", dBm.ok && libBookmarksFile().items.length === 1);
+    // star keeps working and files into Unsorted
+    const starTab = newTab("about:blank"); starTab.url = "https://star.test/x"; toggleBookmark(); await wait(300);
+    const starred2 = libBookmarksFile(), uns = starred2.folders.find(f => f.name === "Unsorted");
+    ok("library: the star bookmarks into the 'Unsorted' folder", !!uns && starred2.items.find(m => m.url === "https://star.test/x")?.folder === uns.id);
+    closeTab(starTab.id);
+    // a version 1 file is migrated on load
+    fs.writeFileSync(BOOKMARKS_FILE(), JSON.stringify({ version: 1, items: [{ url: "https://v1.test/", title: "v1", t: 5, folder: "Bar / Work" }] })); loadBookmarks();
+    ok("library: a v1 bookmarks file migrates (folder path text -> folders with ids)", bookFolders.length === 2 && bookmarks[0].folder === bookFolders[1].id && BM.pathOf(bookFolders, bookmarks[0].folder) === "Bar / Work");
+    // history page
+    HANDLERS["history-page"](); await wait(1200);
+    const libH = libTab("history");
+    ok("library: the history page lists by day (2 days, 3 entries)", !!libH && await until(async () => (await libJs(libH, "document.querySelectorAll('h2').length + ':' + document.querySelectorAll('.row').length")) === "2:3"));
+    const hOne = await libCall(libH, "delete", { url: "https://old-1.test/" }), hDay = await libCall(libH, "delete-day", { day: "2024-05-01" }), hBadDay = await libCall(libH, "delete-day", { day: "x" });
+    ok("library: delete one history entry and a whole day (and the file follows)", hOne.ok && hDay.ok && !hBadDay.ok && [...hist.keys()].join() === "https://new-1.test/" && fs.readFileSync(HISTORY_FILE(), "utf8").trim().split("\n").length === 1);
+    const hVerbBad = await libCall(libH, "folder-create", { name: "x" });
+    ok("library: a bookmarks verb on the history page does nothing", !hVerbBad.ok);
+    // downloads page: remove from the list never deletes the file
+    const dlFile = path.join(app.getPath("downloads"), "lib-test.txt"); fs.writeFileSync(dlFile, "keep me");
+    downloads.unshift({ id: nextDl++, name: "lib-test.txt", pathStr: dlFile, received: 7, total: 7, state: "completed", item: null }, { id: nextDl++, name: "run-me.sh", pathStr: dlFile, received: 7, total: 7, state: "completed", item: null }); sendDownloads();
+    HANDLERS["downloads-page"](); await wait(1200);
+    const libD = libTab("downloads"), dTxt = downloads.find(d => d.name === "lib-test.txt"), dSh = downloads.find(d => d.name === "run-me.sh");
+    ok("library: the downloads page lists them, and a script cannot be opened from it", !!libD && await until(async () => (await libJs(libD, "document.querySelectorAll('.row').length")) === downloads.length) && (await libCall(libD, "list")).data.items.find(x => x.id === dSh.id).canOpen === false && !(await libCall(libD, "open", { id: dSh.id })).ok);
+    const dPath = await libCall(libD, "remove", { id: dlFile }), dRm = await libCall(libD, "remove", { id: dTxt.id }), dClr = await libCall(libD, "clear");
+    ok("library: remove from the list keeps the file; a path is not an id; clear empties the list", !dPath.ok && dRm.ok && dClr.ok && !downloads.some(d => d.name === "lib-test.txt") && downloads.length === 0 && fs.readFileSync(dlFile, "utf8") === "keep me");
+    // language: the page follows it
+    fs.writeFileSync(settingsPath, settingsOrig.replace('"language": "auto"', '"language": "pt-BR"'));
+    ok("library: it follows the language (pt-BR)", await until(async () => (await libJs(libD, "document.querySelector('h1').textContent")) === "Downloads" && (await libJs(libTab("bookmarks"), "document.querySelector('h1').textContent")) === "Favoritos", 10000));
+    fs.writeFileSync(settingsPath, settingsOrig); await wait(1500);
+    for (const a of tabs.filter(x => x.library)) closeTab(a.id); await wait(400);
+    ok("library: closing the tabs is a normal close", !tabs.some(a => a.library));
     // ================= BOOSTS (phase 6): CSS per site, proposed by the agent and turned on only by the person. Hermetic: only 127.0.0.1.
     const boostsFile = path.join(CONFIG, "boosts.json"), boostsApprovedFile = boosts.APPROVED_FILE, listBoosts = () => js("nav.boostsGetList()");
     const srvB = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<html><body><p id='p'>boost</p></body></html>"); }); await new Promise(r => srvB.listen(0, "127.0.0.1", r));

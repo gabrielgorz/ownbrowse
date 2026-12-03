@@ -128,8 +128,8 @@ test("bookmarks: toggling bookmarks and unbookmarks, and only accepts a real pag
 });
 test("bookmarks: cleaning the file discards junk and repeats", () => {
   const d = { version: 1, items: [{ url: "https://ok.com", title: "ok", t: 1 }, { url: "https://ok.com", title: "dup", t: 2 }, { url: "javascript:1", t: 3 }, { url: "file:///x", t: 4 }, { url: "https://no-t.com" }, null, { url: 5, t: 1 }] };
-  assert.deepEqual(cleanBookmarks(d), [{ url: "https://ok.com", title: "ok", t: 1 }]);
-  assert.deepEqual(cleanBookmarks(null), []); assert.deepEqual(cleanBookmarks({ version: 9, items: [] }), []); assert.deepEqual(cleanBookmarks({ items: "x" }), []);
+  assert.deepEqual(cleanBookmarks(d).items, [{ url: "https://ok.com", title: "ok", t: 1 }]);
+  for (const bad of [null, { version: 9, items: [] }, { items: "x" }]) assert.deepEqual(cleanBookmarks(bad), { folders: [], items: [] });
 });
 
 const { API_INTERFACE, settingsDefaults, withDefaults, missingShortcuts, chooseInterface, interfaceRequest } = require("../src/main/layers.js");
@@ -637,4 +637,56 @@ test("compat: user_agent setting is empty or 20..300 printable ASCII", () => {
   assert.equal(validateSettings({ ...base, user_agent: "Mozilla/5.0 (X11; Linux) Test/1" }), null);
   for (const bad of ["short", "x".repeat(301), "Mozilla/5.0 é accent long enough", "Mozilla/5.0 line\nbreak enough", 5]) assert.ok(validateSettings({ ...base, user_agent: bad }), String(bad));
   assert.ok(validUserAgent("") && !validUserAgent(null));
+});
+
+const BM = require("../src/main/bookmarks.js");
+test("bookmark folders: a v1 file (folder as a path text) migrates to folder ids", () => {
+  const r = BM.cleanBookmarks({ version: 1, items: [{ url: "https://a.com", t: 1, folder: "Bar / Work" }, { url: "https://b.com", t: 2, folder: "Bar" }, { url: "https://c.com", t: 3 }] });
+  assert.deepEqual(r.folders, [{ id: "f1", name: "Bar", parent: "" }, { id: "f2", name: "Work", parent: "f1" }]);
+  assert.deepEqual(r.items.map(m => m.folder), ["f2", "f1", undefined]);
+  assert.equal(BM.pathOf(r.folders, "f2"), "Bar / Work");
+});
+test("bookmark folders: create, rename, move, delete; a cycle and junk are refused", () => {
+  let f = BM.createFolder([], " Work ").folders; assert.deepEqual(f, [{ id: "f1", name: "Work", parent: "" }]);
+  f = BM.createFolder(f, "Deep", "f1").folders;
+  for (const bad of [["", ""], ["x", "f9"], [{}, ""], ["a".repeat(5), 5]]) assert.equal(BM.createFolder(f, bad[0], bad[1]), null, JSON.stringify(bad));
+  assert.equal(BM.renameFolder(f, "f2", "\u0000 "), null); assert.equal(BM.renameFolder(f, "f9", "x"), null); assert.equal(BM.renameFolder(f, "f2", "Renamed")[1].name, "Renamed");
+  assert.equal(BM.moveFolder(f, "f1", "f1"), null); assert.equal(BM.moveFolder(f, "f1", "f2"), null);   // into itself, into its own child
+  assert.equal(BM.moveFolder(f, "f2", "")[1].parent, "");
+  let deep = []; for (let i = 0; i < 8; i++) deep = BM.createFolder(deep, "n", deep.at(-1)?.id ?? "").folders;
+  assert.equal(BM.createFolder(deep, "too deep", deep.at(-1).id), null);
+  const items = [{ url: "https://a.com", title: "", t: 1, folder: "f2" }, { url: "https://b.com", title: "", t: 2 }];
+  assert.equal(BM.moveBookmark(f, items, "https://b.com", "f9"), null); assert.equal(BM.moveBookmark(f, items, "https://zzz.com", "f1"), null);
+  assert.equal(BM.moveBookmark(f, items, "https://b.com", "f1")[1].folder, "f1"); assert.equal("folder" in BM.moveBookmark(f, items, "https://a.com", "")[0], false);
+  const d = BM.deleteFolder(f, items, "f1");   // the child folder and the bookmarks go up; nothing is deleted
+  assert.deepEqual(d.folders, [{ id: "f2", name: "Deep", parent: "" }]); assert.equal(d.items.length, 2); assert.equal(BM.deleteFolder(f, items, "f9"), null);
+  assert.equal(BM.deleteFolder(f, items, "f2").items[0].folder, "f1");
+});
+test("bookmark folders: the v2 file drops cycles, orphans and bookmarks in unknown folders; the star files into Unsorted", () => {
+  const r = BM.cleanBookmarks({ version: 2, folders: [{ id: "f1", name: "A", parent: "f2" }, { id: "f2", name: "B", parent: "f1" }, { id: "f3", name: "C", parent: "f9" }, { id: "f4", name: "ok", parent: "" }, { id: "f4", name: "dup", parent: "" }, { id: "x", name: "bad id", parent: "" }],
+    items: [{ url: "https://a.com", t: 1, folder: "f4" }, { url: "https://b.com", t: 1, folder: "f1" }] });
+  assert.deepEqual(r.folders, [{ id: "f4", name: "ok", parent: "" }]); assert.deepEqual(r.items.map(m => m.folder), ["f4", undefined]);
+  const u = BM.ensurePath([], BM.UNSORTED); assert.equal(BM.ensurePath(u.folders, BM.UNSORTED).folders.length, 1);   // it is created once
+});
+const H = require("../src/main/history.js");
+test("history: delete one entry and a whole day (local days); a bad day removes nothing", () => {
+  const at = (d, h) => new Date(2024, 4, d, h).getTime(), m = new Map([["https://a.com", { url: "https://a.com", title: "", t: at(1, 9) }], ["https://b.com", { url: "https://b.com", title: "", t: at(1, 23) }], ["https://c.com", { url: "https://c.com", title: "", t: at(2, 0) }]]);
+  assert.equal(H.dayKey(at(1, 23)), "2024-05-01");
+  for (const bad of ["", "2024-5-1", "x", undefined, null, { a: 1 }]) assert.equal(H.deleteDay(m, bad), 0);
+  assert.equal(H.deleteEntry(m, "https://zzz.com"), 0); assert.equal(H.deleteDay(m, "2024-05-01"), 2); assert.deepEqual([...m.keys()], ["https://c.com"]);
+  assert.equal(H.deleteEntry(m, "https://c.com"), 1); assert.equal(m.size, 0);
+});
+test("downloads: programs and scripts are never opened from the page", () => {
+  const { runnable } = require("../src/main/downloads.js");
+  for (const n of ["a.exe", "b.APP", "c.sh", "d.command", "e.bat", "f.jar"]) assert.ok(runnable(n), n);
+  for (const n of ["a.pdf", "b.png", "exe", "c.txt"]) assert.ok(!runnable(n), n);
+});
+test("library pages: the verbs the page script uses are all on the whitelist, translations cannot close the script, no innerHTML", () => {
+  const L = require("../src/main/librarypages.js"), all = new Set(Object.values(L.VERBS).flat());
+  assert.deepEqual(L.PAGES, ["bookmarks", "history", "downloads"]);
+  for (const p of L.PAGES) {
+    const html = L.libraryHtml({ tr: s => s + "</script><b>", page: p, language: "en" });
+    for (const v of new Set([...html.matchAll(/\b(?:call|act)\("([a-z-]+)"/g)].map(x => x[1]))) assert.ok(all.has(v), v);
+    assert.ok(!html.includes("</script><b>") && !html.includes("innerHTML"));
+  }
 });

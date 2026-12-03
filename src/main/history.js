@@ -21,4 +21,13 @@ function trim(mapObj) {
   const oldOnes = [...mapObj.values()].sort((a, b) => a.t - b.t).slice(0, mapObj.size - MAX);
   for (const e of oldOnes) mapObj.delete(e.url);
 }
-module.exports = { searchHistory, trim, MAX };
+// Local calendar day of a timestamp, "YYYY-MM-DD": what the history page groups by and what "delete a day" names.
+const dayKey = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+// Deletions on the Map (address -> entry). They return how many entries went away; an unknown address or a day that is not a plain date removes nothing.
+const deleteEntry = (mapObj, url) => (mapObj.delete(url) ? 1 : 0);
+function deleteDay(mapObj, day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return 0;
+  let n = 0; for (const [url, e] of mapObj) if (dayKey(e.t) === day) { mapObj.delete(url); n++; }
+  return n;
+}
+module.exports = { searchHistory, trim, dayKey, deleteEntry, deleteDay, MAX };

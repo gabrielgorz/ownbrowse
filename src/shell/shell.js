@@ -384,7 +384,14 @@ function applyConfig({ settings, css, errors, language, catalog, logo, factory }
 // The main process draws the page on top of #content: tell it where that rectangle is.
 // (DOMRect does not cross the secure bridge: it loses the fields. That is why a plain object goes.)
 // (Without requestAnimationFrame: it stands still with the window covered, and getBoundingClientRect already forces the layout.)
-function measureArea() { const r = $("#content").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
+let lastArea;
+function measureArea() {
+  const { x, y, width, height } = $("#content").getBoundingClientRect();
+  if (lastArea && x === lastArea.x && y === lastArea.y && width === lastArea.width && height === lastArea.height) return;
+  const area = { x, y, width, height };
+  nav.area(area);
+  lastArea = area;
+}
 
 // ---------------------------------------------------------------- command bar
 let mode = "new", selected = 0, items = [], suggestions = [], favs = [], sitePerm = { host: "", n: 0 }, pluginCmds = [], pluginPanels = [], pluginList = [], importSources = [], termList = { items: [], refused: [] }, boostList = { items: [], refused: [] }, archiveList = [], notesListState = [], requireApprovalState = false;   // suggestions = history that matches what was typed

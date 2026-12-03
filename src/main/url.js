@@ -53,6 +53,8 @@ const ACTION_DESCRIPTIONS = {
   "next-space": "goes to the next space",
   "new-private-space": "creates a private space (nothing saved: no history, cookies or tabs after you close it) and goes to it",
   "next-tab": "next tab in the space", "previous-tab": "previous tab in the space",
+  "zoom-in": "zooms the current page in (25% to 500%, remembered per site)", "zoom-out": "zooms the current page out", "zoom-reset": "puts the current page back to 100%",
+  "print-page": "prints the current page", "reopen-tab": "reopens the last tab you closed (in its space)",
   "reload": "reloads the page", "back": "goes back in the tab's history", "forward": "goes forward in the tab's history",
   "toggle-sidebar": "hides or shows the sidebar (arc layout)",
   "inspect-interface": "opens the developer tools of the browser's INTERFACE (not of a site)",
@@ -77,6 +79,7 @@ const SETTINGS_FIELDS = {
   title_bar: { kind: "string", values: ["native", "custom"], defaultValue: "native", desc: 'Windows and Linux: "native" = system bar (default); "custom" = the window buttons sit over the interface, like on the Mac. **Not yet tested on those systems.** Takes effect on restart; on macOS it is always integrated' },
   user_agent: { kind: "string", defaultValue: "", desc: 'the user agent sites see: "" = automatic (a Chrome-shaped one built from the real Chromium version); or your own text (printable ASCII, 20 to 300 characters). With your own text the browser sends no client hints (Sec-CH-UA). Applies to tabs opened after the change' },
   password_manager: { kind: "boolean", defaultValue: true, desc: "offer to save logins and to fill saved ones (stored encrypted with the system keychain, on this computer only); false turns saving and filling off entirely" },
+  restore_tabs: { kind: "boolean", defaultValue: true, desc: "open (unpinned) tabs come back after a restart, asleep until you click them; false = only spaces and pinned tabs persist (and no tab address is written to state.json)" },
   session_per_space: { kind: "boolean", defaultValue: true, desc: "each space has its own cookies and logins (like separate profiles); false = all spaces share the same session" },
 };
 function validateSettings(a) {
@@ -92,6 +95,7 @@ function validateSettings(a) {
   if (a.session_per_space !== undefined && typeof a.session_per_space !== "boolean") return tr("settings.session_per_space must be true or false");
   if (a.archive_after_hours !== undefined && !(typeof a.archive_after_hours === "number" && a.archive_after_hours >= 0 && a.archive_after_hours <= 8760)) return tr("settings.archive_after_hours must be a number of hours between 0 and 8760");
   if (a.password_manager !== undefined && typeof a.password_manager !== "boolean") return tr("settings.password_manager must be true or false");
+  if (a.restore_tabs !== undefined && typeof a.restore_tabs !== "boolean") return tr("settings.restore_tabs must be true or false");
   if (a.show_logo !== undefined && typeof a.show_logo !== "boolean") return tr("settings.show_logo must be true or false");
   if (a.check_updates !== undefined && typeof a.check_updates !== "boolean") return tr("settings.check_updates must be true or false");
   if (a.agent !== undefined && !SETTINGS_FIELDS.agent.values.includes(a.agent)) return tr('settings.agent must be "auto", "claude", "codex" or "gemini"');
@@ -113,16 +117,18 @@ function validateKeys(t) {
 
 // State that survives closing the browser (spaces and pinned tabs). Reads from a file that may have been edited/corrupted: cleans everything.
 const COLOR = /^#[0-9a-f]{6}$/i;
-const STATE_VERSION = 1;   // bump it when the format of state.json changes and write the migration in cleanState
+const STATE_VERSION = 2;   // bump it when the format of state.json changes and write the migration in cleanState (2 added the open tabs: `tabs` per space; a version 1 file reads as no open tabs)
 // File written by a NEWER version of the app: do not read or overwrite it (main keeps it aside and starts empty).
 const futureState = d => !!d && Number.isInteger(d.version) && d.version > STATE_VERSION;
 const WELCOME_URL = "ownbrowse:welcome";   // the welcome page can be a favorite: the only internal address allowed in pinnedTabs
 function cleanState(d) {
   if (!d || !Array.isArray(d.spaces) || futureState(d) || (d.version !== undefined && !Number.isInteger(d.version))) return null;   // without "version" = format 1 (before the field)
+  let room = 200;   // open tabs in total, all spaces
   const spaces = d.spaces.filter(e => e && !e.private && Number.isInteger(e.id) && typeof e.name === "string" && COLOR.test(e.color)).slice(0, 20).map(e => ({
     id: e.id, name: e.name.slice(0, 40), color: e.color,
     pinnedTabs: (Array.isArray(e.pinnedTabs) ? e.pinnedTabs : []).filter(f => f && (f.url === WELCOME_URL || isAllowed(f.url))).slice(0, 100).map(f => ({
-      url: f.url, title: String(f.title || "").slice(0, 200), favicon: /^https?:\/\//.test(f.favicon || "") ? f.favicon : "" })) }));
+      url: f.url, title: String(f.title || "").slice(0, 200), favicon: /^https?:\/\//.test(f.favicon || "") ? f.favicon : "" })),
+    tabs: (Array.isArray(e.tabs) ? e.tabs : []).filter(f => f && typeof f.url === "string" && f.url !== "about:blank" && isAllowed(f.url) && room-- > 0).map(f => ({ url: f.url, title: String(f.title || "").slice(0, 200), active: f.active === true })) }));
   if (!spaces.length) return null;
   return { version: STATE_VERSION, spaces, activeSpace: spaces.some(e => e.id === d.activeSpace) ? d.activeSpace : spaces[0].id };
 }

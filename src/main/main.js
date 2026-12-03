@@ -17,6 +17,7 @@ const createAgent = require("./agenthost.js");
 const createTerminals = require("./terminalhost.js");
 const createBoosts = require("./boostshost.js");
 const createArchive = require("./archivehost.js");
+const createPageUx = require("./pageuxhost.js");
 const createNotes = require("./noteshost.js");
 const createPasswords = require("./passwordshost.js");
 const createSecurity = require("./securityhost.js");
@@ -59,7 +60,7 @@ function sealKey(create = true) {
   if (!create) return null;
   const newItem = newKey(); fs.mkdirSync(path.dirname(KEY_FILE()), { recursive: true }); fs.writeFileSync(KEY_FILE(), newItem, { mode: 0o600 }); return newItem;
 }
-let plugins = null, importer = null, agent = null, terminals = null, boosts = null, archiveHost = null, notes = null, passwords = null, security = null;   // created when the window opens
+let plugins = null, importer = null, agent = null, terminals = null, boosts = null, archiveHost = null, pageux = null, notes = null, passwords = null, security = null;   // created when the window opens
 let spaces = [], space = null, palette = false;   // palette = command bar open (the page disappears, because the native view would cover the interface)
 
 // ---------------------------------------------------------------- config folder: seeded with the default, and agent guide rewritten at every start
@@ -189,7 +190,7 @@ function loadState() {
     if (futureState(rawValue)) fs.copyFileSync(STATE_FILE(), tr("{0}.future-version-{1}", STATE_FILE(), Date.now()));   // from a newer version: keeps it aside instead of overwriting
     d = cleanState(rawValue);
   } catch { /* first time or bad file: starts from scratch */ }
-  spaces = d?.spaces || [{ id: 1, name: tr("Main"), color: COLORS[0], pinnedTabs: [] }];
+  spaces = d?.spaces || [{ id: 1, name: tr("Main"), color: COLORS[0], pinnedTabs: [], tabs: [] }];
   space = d?.activeSpace ?? spaces[0].id;
   for (const e of spaces) for (const f of e.pinnedTabs) {
     if (f.url === "ownbrowse:welcome") { welcomePinned = true; continue; }   // the welcome page is rebuilt at startup (openWelcome), not restored as a site
@@ -198,6 +199,12 @@ function loadState() {
     tabs.push(fx);
     setImmediate(() => loadIcon(fx, session.fromPartition(partitionOf(e.id))));   // from the disk cache when there is one; otherwise fetches once
   }
+  let woken = null;
+  if (cfg.settings?.restore_tabs !== false) for (const e of spaces) for (const f of e.tabs) {   // open tabs come back asleep too; the last active one of the active space is woken by the caller
+    const fx = { id: nextId++, view: null, title: f.title || f.url, url: f.url, favicon: "", faviconData: "", loading: false, lastUsed: Date.now(), sleeping: true, pinned: false, space: e.id };
+    tabs.push(fx); if (f.active && e.id === space) woken = fx;
+  }
+  return woken;
 }
 // ---------------------------------------------------------------- history (userData/history.jsonl, only on this computer)
 const hist = new Map();   // address -> { url, title, t }
@@ -339,14 +346,15 @@ function saveHistory() {   // rewrites the whole log (after an import), the same
 }
 
 let saving;
-function save() {
-  clearTimeout(saving);
-  saving = setTimeout(() => {
-    const payload = { version: STATE_VERSION, activeSpace: PRIVATE.isPrivateSpace(space) ? spaces.find(e => !e.private).id : space, spaces: PRIVATE.persistable(spaces).map(e => ({ id: e.id, name: e.name, color: e.color,
-      pinnedTabs: tabs.filter(a => a.pinned && a.space === e.id && ((a.kind || "page") === "page" || a.kind === "home")).map(a => ({ url: a.url, title: a.title, favicon: a.favicon || "" })) })) };
-    try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.writeFileSync(STATE_FILE(), JSON.stringify(payload, null, 2)); } catch (e) { console.error(tr("could not save the state:"), e.message); }
-  }, 400);
+function writeState() {
+  clearTimeout(saving); saving = null;
+  const loose = e => cfg.settings?.restore_tabs === false ? [] : tabs.filter(a => !a.pinned && a.space === e.id && (a.kind || "page") === "page" && !PRIVATE.isPrivateSpace(a.space) && a.url !== "about:blank" && isAllowed(a.url));
+  const payload = { version: STATE_VERSION, activeSpace: PRIVATE.isPrivateSpace(space) ? spaces.find(e => !e.private).id : space, spaces: PRIVATE.persistable(spaces).map(e => { const l = loose(e), last = l.find(a => a.id === active) || l.reduce((m, a) => !m || a.lastUsed > m.lastUsed ? a : m, null); return { id: e.id, name: e.name, color: e.color,
+    pinnedTabs: tabs.filter(a => a.pinned && a.space === e.id && ((a.kind || "page") === "page" || a.kind === "home")).map(a => ({ url: a.url, title: a.title, favicon: a.favicon || "" })),
+    tabs: l.map(a => ({ url: a.url, title: a.title, active: a === last })) }; }) };
+  try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.writeFileSync(STATE_FILE(), JSON.stringify(payload, null, 2)); } catch (e) { console.error(tr("could not save the state:"), e.message); }
 }
+function save() { clearTimeout(saving); saving = setTimeout(writeState, 400); }
 
 // ---------------------------------------------------------------- menu = keys.json
 const HANDLERS = {
@@ -356,6 +364,7 @@ const HANDLERS = {
   "split-screen": () => openPalette("split"), "exit-split": () => exitSplit(),
   "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "passwords": () => { focusInterface(); win?.webContents.send("passwords-open"); }, "bookmarks-page": () => openLibrary("bookmarks"), "history-page": () => openLibrary("history"), "downloads-page": () => openLibrary("downloads"), "settings": () => { focusInterface(); win?.webContents.send("settings-open"); }, "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
   "pin-tab": () => active && pinTab(active), "find-in-page": () => { focusInterface(); win.webContents.send("find-open"); }, "next-space": () => goSpace(1), "new-private-space": () => createSpace("", true),
+  "zoom-in": () => pageux.zoomBy(1), "zoom-out": () => pageux.zoomBy(-1), "zoom-reset": () => pageux.zoomBy(0), "print-page": () => pageux.printPage(), "reopen-tab": () => pageux.reopen(),
   "reload": () => activeWC()?.reload(), "back": () => activeWC()?.navigationHistory.goBack(), "forward": () => activeWC()?.navigationHistory.goForward(),
   "next-tab": () => go(1), "previous-tab": () => go(-1), "inspect-interface": () => win.webContents.toggleDevTools(),
 };
@@ -419,15 +428,16 @@ function createView(a) {
   const wc = view.webContents;
   hookDownloads(wc.session); hookThemeHint(wc.session); wc.session.setUserAgent(compatUA()); wc.setUserAgent(compatUA());
   a.view = view;
-  wc.on("page-title-updated", (_e, t) => { a.title = t; state(); if (a.pinned) save(); });
+  wc.on("page-title-updated", (_e, t) => { a.title = t; state(); save(); });
   wc.on("page-favicon-updated", (_e, icons) => { const f = icons.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; a.faviconData = ""; if (!PRIVATE.isPrivateSpace(a.space)) loadIcon(a, wc.session); if (a.pinned) save(); } });   // the URL is kept; the icon arrives as data:
   wc.on("focus", () => { if (splitView?.ids.includes(a.id) && active !== a.id) { active = a.id; a.lastUsed = Date.now(); state(); } });   // clicking on the other side of the split makes it the active tab
   wc.on("found-in-page", (_e, r) => { if (a.id === active) win?.webContents.send("find-result", { enabled: r.activeMatchOrdinal, total: r.matches }); });
   wc.on("did-start-loading", () => { a.loading = true; state(); });
   wc.on("did-stop-loading", () => { a.loading = false; state(); if (!PRIVATE.isPrivateSpace(a.space)) recordVisit(wc.getURL(), wc.getTitle()); });
   wc.on("dom-ready", () => boosts?.apply(wc));   // Boosts: the CSS approved for this site (CSS only; goes away on navigation and comes back here)
-  wc.on("did-navigate", (_e, u) => { a.url = u; passwords?.navigated(wc); state(); });
-  wc.on("did-navigate-in-page", (_e, u) => { a.url = u; state(); });
+  wc.on("did-navigate", (_e, u) => { a.url = u; passwords?.navigated(wc); state(); save(); });
+  wc.on("did-navigate-in-page", (_e, u) => { a.url = u; state(); save(); });
+  pageux.attach(wc);
   wc.on("will-navigate", (e, u) => { if (!isAllowed(u)) e.preventDefault(); });
   wc.setWindowOpenHandler(({ url: u }) => { if (isAllowed(u)) setImmediate(() => newTab(u)); return { action: "deny" }; });
   return view;
@@ -439,6 +449,7 @@ function newTab(input) {
   tabs.push(a);
   activateTab(a.id);
   a.view.webContents.loadURL(url);
+  save();
   return a;
 }
 function wake(a) { createView(a); a.sleeping = false; a.loading = true; a.view.webContents.loadURL(a.url); }   // reloads the address (shortcut: the tab's back/forward history is lost on sleep)
@@ -450,7 +461,7 @@ function activateTab(id) {
   active = id;
   if (newItem.space !== space) { space = newItem.space; save(); }
   if (newItem.sleeping) wake(newItem);
-  newItem.lastUsed = Date.now();
+  newItem.lastUsed = Date.now(); save();
   sync();
   if (!MAC && (newItem.kind === "terminal") !== lastWasTerminal) { lastWasTerminal = newItem.kind === "terminal"; buildMenu(); }
   state();
@@ -562,6 +573,7 @@ function closeTab(id) {
   }
   if (splitView?.ids.includes(id)) splitView = null;   // closing a tab of the split undoes it
   tabs.splice(i, 1);
+  pageux.onClosed(a); save();
   if (a.view) { detach(a.view); a.view.webContents.close(); }
   if (active === id) {
     const neighbor = inSpace.find(x => tabs.indexOf(x) >= i) || inSpace.at(-1);   // the tab that took the closed one's place, or the last one
@@ -600,7 +612,7 @@ function createSpace(name, priv = false) {
   if (spaces.length >= 20) return;
   const id = lastSpaceId = Math.max(lastSpaceId, ...spaces.map(e => e.id)) + 1;
   if (priv) PRIVATE.markPrivate(id);
-  spaces.push({ id, name: n, color: priv ? PRIVATE.PRIVATE_COLOR : COLORS[spaces.length % COLORS.length], pinnedTabs: [], ...(priv && { private: true }) });
+  spaces.push({ id, name: n, color: priv ? PRIVATE.PRIVATE_COLOR : COLORS[spaces.length % COLORS.length], pinnedTabs: [], tabs: [], ...(priv && { private: true }) });
   activateSpace(id);
   if (priv && !privateWarned) { privateWarned = true; win?.webContents.send("plugin-message", { plugin: tr("Private"), text: tr("Private space: nothing is saved, but files you download stay in your Downloads folder.") }); }
 }
@@ -741,7 +753,7 @@ ipcMain.on("open", (_e, input, mode) => {
   else if (mode === "split" && active !== null) { const before = active, n = newTab(u); active = before; splitView = { ids: [before, n.id] }; sync(); state(); }   // opens next to the current one
   else newTab(u);
 });
-ipcMain.on("action", (_e, name) => { if (["reload", "back", "forward", "inspect-interface"].includes(name)) HANDLERS[name](); });
+ipcMain.on("action", (_e, name) => { if (["reload", "back", "forward", "inspect-interface", "reopen-tab"].includes(name)) HANDLERS[name](); });
 
 // ---------------------------------------------------------------- sleep idle tabs
 function sleepIdleTabs() {
@@ -839,6 +851,8 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   notes = createNotes({ DATA_DIR: app.getPath("userData") });
   passwords = createPasswords({ DATA_DIR: app.getPath("userData"), TEST_MODE, enabled: wc => cfg.settings?.password_manager !== false && !PRIVATE.isPrivateSpace(wc ? tabs.find(a => a.view?.webContents === wc)?.space : space), shell: () => win?.webContents, isPage: wc => tabs.some(a => (a.kind || "page") === "page" && a.view?.webContents === wc), activeWC });
   archiveHost = createArchive({ DATA_DIR: app.getPath("userData"), openIt: u => newTab(u) });
+  pageux = createPageUx({ DATA_DIR: app.getPath("userData"), settings: () => cfg.settings, activeWC, newTab: u => newTab(u), notify: (plugin, text) => win?.webContents.send("plugin-message", { plugin, text }),
+    openIn: (u, sp) => { if (spaces.some(e => e.id === sp)) space = sp; newTab(u); } });
   terminals = createTerminals({ CONFIG, automatic, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), createTab: (view, meta) => openTerminalTab(view, meta) });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Ownbrowse", backgroundColor: "#14141a",
     // macOS: no title bar, with the three buttons over the sidebar. Windows/Linux: native bar (the custom one has not been tested there yet).
@@ -852,12 +866,12 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   applyIcon();   // Windows/Linux: the window icon (macOS uses the Dock)
   win.webContents.once("did-finish-load", () => {
     pruneFavicons();
-    loadState();
+    const restored = loadState();
     loadHistory();
     loadBookmarks();
     loadPermissions();
     const inSpace = tabs.filter(a => a.space === space);
-    inSpace.length ? activateTab(inSpace[0].id) : newTab();
+    restored ? activateTab(restored.id) : inSpace.length ? activateTab(inSpace[0].id) : newTab();
     const seen = path.join(app.getPath("userData"), "welcome-seen");   // the very first launch opens the welcome page once
     if (!TEST_MODE && !fs.existsSync(seen)) { try { fs.mkdirSync(path.dirname(seen), { recursive: true }); fs.writeFileSync(seen, "1"); openWelcome(true); save(); } catch { /* it is only a welcome */ } }
     else if (!TEST_MODE && welcomePinned) openWelcome(true, false);   // it stays in the favorites until the person unpins or closes it
@@ -874,6 +888,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
 app.on("window-all-closed", () => app.quit());
 let quitting = false;
 app.on("before-quit", e => {
+  if (saving) writeState();   // the last 400 ms of changes
   plugins?.cleanAll();
   if (terminals && terminals.sessions.size && !quitting) { e.preventDefault(); quitting = true; terminals.stopAll().finally(() => app.quit()); }   // kills the terminals and WAITS: quitting with a live pty brings the process down
 });
@@ -1641,6 +1656,64 @@ async function selftest() {
     ok(tr("notes (screen): 'Delete the note' MOVES to notes/.removed (the note is not destroyed) and leaves the list"), !(await listNotes()).some(n => n.text === "Buy <i>milk</i>") && fs.readdirSync(notes.REM).length === 1 && fs.readFileSync(path.join(notes.REM, fs.readdirSync(notes.REM)[0]), "utf8").includes("Buy"));
 
     // [selftest:page-ux] (new checks of that work package go right here)
+    // ================= PAGE UX: zoom per origin, right-click menu, print, reopen closed tab, restore tabs
+    const srvP = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<html><title>PX</title><body>px</body></html>"); }); await new Promise(r => srvP.listen(0, "127.0.0.1", r));
+    const urlP = n => `http://127.0.0.1:${srvP.address().port}/${n}`, pxSpace = space, pxCfg = cfg.settings, pxBefore = tabs.slice(), pxSpaces = spaces.slice();
+    const pxZoomFile = path.join(app.getPath("userData"), "zoom.json");
+    const zt = newTab(urlP("z1")); await until(() => !zt.loading, 8000); const zwc = zt.view.webContents;
+    HANDLERS["zoom-in"](); HANDLERS["zoom-in"]();
+    ok("page ux: Cmd+= twice zooms the active page 100% -> 125% (steps 110%, 125%)", Math.abs(zwc.getZoomFactor() - 1.25) < 0.01);
+    ok("page ux: the zoom is remembered per origin in zoom.json (versioned)", (() => { try { const j = JSON.parse(fs.readFileSync(pxZoomFile, "utf8")); return j.version === 1 && j.origins[new URL(urlP("")).origin] === 1.25; } catch { return false; } })());
+    zwc.setZoomFactor(1); await zwc.loadURL(urlP("z2")); await wait(300);
+    ok("page ux: it is applied again on navigation to that origin", Math.abs(zwc.getZoomFactor() - 1.25) < 0.01);
+    HANDLERS["zoom-out"](); HANDLERS["zoom-reset"]();
+    ok("page ux: zoom-reset goes to 100% and forgets the origin", zwc.getZoomFactor() === 1 && !Object.keys(JSON.parse(fs.readFileSync(pxZoomFile, "utf8")).origins).length);
+    // right-click menu (the real native popup is replaced by a capture) and print (stubbed)
+    let pxMenu = null, pxPrinted = 0; pageux.popup = m => { pxMenu = m; }; pageux.print = () => { pxPrinted++; };
+    const pxLabels = () => pxMenu.items.filter(i => i.type !== "separator").map(i => i.label);
+    zwc.emit("context-menu", {}, { x: 1, y: 1, linkURL: urlP("linked"), editFlags: {} });
+    ok("page ux: right-click on a link offers open in a new tab and copy address", pxLabels().join("|") === "Open link in a new tab|Copy link address|Inspect element");
+    const nPx = tabs.length; pxMenu.items[0].click(); await until(() => tabs.length === nPx + 1, 4000);
+    ok("page ux: 'open link in a new tab' opens that address", tabs.some(a => a.url === urlP("linked") || a.view?.webContents.getURL() === urlP("linked")));
+    zwc.emit("context-menu", {}, { x: 1, y: 1, linkURL: "javascript:alert(1)", editFlags: {} });
+    ok("page ux: a hostile link is not offered (the menu is the page menu)", pxLabels().includes("Reload") && !pxLabels().includes("Open link in a new tab"));
+    zwc.emit("context-menu", {}, { x: 1, y: 1, editFlags: {} }); pxMenu.items.find(i => i.label === "Print…").click();
+    ok("page ux: the page menu has Print… and it calls the print path", pxPrinted === 1);
+    HANDLERS["print-page"](); await wait(50);
+    ok("page ux: the print-page action prints the active page tab", pxPrinted === 2);
+    zwc.emit("context-menu", {}, { x: 1, y: 1, selectionText: "ownbrowse", editFlags: { canCopy: true } }); pxLabels();
+    const nPx2 = tabs.length; pxMenu.items.find(i => i.label.startsWith("Search the web")).click(); await until(() => tabs.length === nPx2 + 1, 4000);
+    ok("page ux: selection -> search the web opens the search address in a new tab", tabs.at(-1).url.includes("q=ownbrowse"));
+    // close -> reopen, in its own space
+    spaces.push({ id: 90, name: "PX", color: "#112233", pinnedTabs: [], tabs: [] }); space = 90;
+    const ct = newTab(urlP("closed")); await until(() => !ct.loading, 8000); space = pxSpace; active = zt.id; closeTab(ct.id);
+    ok("page ux: closing a page tab puts it on the reopen stack", pageux.closed.at(-1)?.url === urlP("closed") && pageux.closed.at(-1).space === 90);
+    HANDLERS["reopen-tab"](); await wait(300);
+    const rt = tabs.find(a => a.url === urlP("closed") && a.id !== ct.id);
+    ok("page ux: reopen-tab brings it back in its own space (and goes there)", !!rt && rt.space === 90 && space === 90);
+    const blank = newTab("about:blank"); closeTab(blank.id); const nClosed = pageux.closed.length; closeTab(rt.id);
+    ok("page ux: about:blank never goes on the stack; a real page does", pageux.closed.length === nClosed + 1 && !pageux.closed.some(c => c.url === "about:blank"));
+    // restore tabs: write the state, load it again (the same code the start runs)
+    for (const a of tabs.filter(x => x.space === 90)) closeTab(a.id);
+    space = 90; const r1 = newTab(urlP("r1")), r2 = newTab(urlP("r2")); await until(() => !r1.loading && !r2.loading, 8000); activateTab(r1.id); writeState();
+    const savedState = JSON.parse(fs.readFileSync(STATE_FILE(), "utf8")), savedSpace = savedState.spaces.find(e => e.id === 90);
+    ok("page ux: state.json has version 2 and the open tabs of every space with the active one marked", savedState.version === 2 && savedSpace.tabs.filter(t => t.url.startsWith(urlP(""))).length === 2 && savedSpace.tabs.filter(t => t.active).length === 1 && savedSpace.tabs.find(t => t.active).url === urlP("r1") && savedState.spaces.some(e => e.id !== 90 && e.tabs.length));
+    const relaunch = () => { const keep = tabs.slice(); const woken = loadState(); const fresh = tabs.filter(x => !keep.includes(x)); return { keep, woken, fresh }; };
+    const dropFresh = r => { for (const x of r.fresh) { if (x.view) { detach(x.view); x.view.webContents.close(); } tabs.splice(tabs.indexOf(x), 1); } };
+    const rl = relaunch();
+    ok("page ux: relaunch restores the open tabs asleep and returns the active tab of the active space", rl.fresh.filter(x => x.space === 90 && x.url.startsWith(urlP(""))).length === 2 && rl.fresh.every(x => x.sleeping) && rl.woken?.url === urlP("r1"));
+    activateTab(rl.woken.id); ok("page ux: the restored active tab wakes when activated", !!rl.woken.view && !rl.woken.sleeping); dropFresh(rl);
+    cfg.settings = { ...pxCfg, restore_tabs: false }; writeState();
+    ok("page ux: restore_tabs false writes no open tab to state.json", JSON.parse(fs.readFileSync(STATE_FILE(), "utf8")).spaces.every(e => !e.tabs.length));
+    fs.writeFileSync(STATE_FILE(), JSON.stringify({ version: 2, activeSpace: 90, spaces: [{ id: 90, name: "PX", color: "#112233", pinnedTabs: [], tabs: [{ url: urlP("r1"), active: true }] }] }));
+    const rl2 = relaunch(); ok("page ux: restore_tabs false restores nothing", rl2.fresh.length === 0 && rl2.woken === null); dropFresh(rl2);
+    cfg.settings = pxCfg;
+    fs.writeFileSync(STATE_FILE(), JSON.stringify({ version: 2, activeSpace: 90, spaces: [{ id: 90, name: "PX", color: "#112233", pinnedTabs: [], tabs: [{ url: "javascript:alert(1)" }, { url: "file:///etc/passwd" }, { url: "data:text/html,x" }, { url: urlP("good") }, { url: 5 }, null] }] }));
+    const rl3 = relaunch(); ok("page ux: hostile state.json entries are dropped, the good one is kept", rl3.fresh.length === 1 && rl3.fresh[0].url === urlP("good")); dropFresh(rl3);
+    // back to the real state: the later blocks run as before
+    for (const a of tabs.filter(x => x.space === 90)) { a.pinned = false; closeTab(a.id); }
+    tabs.length = 0; tabs.push(...pxBefore.filter(x => x.space !== 90)); spaces.length = 0; spaces.push(...pxSpaces); space = pxSpace; cfg.settings = pxCfg; pageux.popup = m => m.popup(); pageux.print = wc => wc.print();
+    active = tabs.find(a => a.space === space && !a.sleeping)?.id ?? active; writeState(); srvP.close();
     // ================= TAB ARCHIVE (phase 6): idle loose tabs leave the bar and stay recoverable; nothing is deleted
     const archiveFile = archiveHost.FILE, srvA = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end(tr("<html><title>Idle</title><body>x</body></html>")); }); await new Promise(r => srvA.listen(0, "127.0.0.1", r));
     const urlA = n => `http://127.0.0.1:${srvA.address().port}/${n}`, oldA = cfg.settings;

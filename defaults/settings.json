@@ -16,5 +16,6 @@
   "spellcheck": true,
   "user_agent": "",
   "password_manager": true,
+  "restore_tabs": true,
   "session_per_space": true
 }

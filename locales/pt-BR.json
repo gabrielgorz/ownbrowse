@@ -979,5 +979,20 @@
  "Continue": "Continuar",
  "Do you want to {0}?": "Você quer {0}?",
  "Only continue if you asked for this just now.": "Só continue se foi você que pediu isso agora.",
- "cancelled": "cancelado"
+ "cancelled": "cancelado",
+ "Open link in a new tab": "Abrir link em nova aba",
+ "Copy link address": "Copiar endereço do link",
+ "Open image in a new tab": "Abrir imagem em nova aba",
+ "Copy image address": "Copiar endereço da imagem",
+ "Save image as…": "Salvar imagem como…",
+ "Cut": "Recortar",
+ "Paste": "Colar",
+ "Select all": "Selecionar tudo",
+ "Search the web for \"{0}\"": "Pesquisar na web por \"{0}\"",
+ "Print…": "Imprimir…",
+ "Inspect element": "Inspecionar elemento",
+ "Zoom": "Zoom",
+ "could not save the zoom levels:": "não foi possível salvar os níveis de zoom:",
+ "Reopen closed tab": "Reabrir aba fechada",
+ "settings.restore_tabs must be true or false": "settings.restore_tabs deve ser true ou false"
 }

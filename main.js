@@ -1586,6 +1586,7 @@ async function selftest() {
     ok(tr("--probe-pty: proves the terminal on this system and exits with 0 (also runs in the packaged app and in CI)"), ptyCli.status === 0 && /^OK$/m.test(ptyCli.stdout), `${ptyCli.status}`);
 
     }
+    const okPosix = (label, cond, detail) => ok(process.platform === "win32" ? `${label} (skipped on Windows: the test shell is /bin/sh)` : label, process.platform === "win32" || cond, detail);
     // ================= AUTOMATIC APPROVAL (default) and the LOCK in the gear. Everything above ran with the lock ON (define(true) at the start).
     const securityFile = security.FILE;
     ok(tr("lock: in the earlier tests the lock was on (they ask for review, like a person who turns it on)"), security.askFor() === true);
@@ -1637,9 +1638,9 @@ async function selftest() {
     HANDLERS["new-terminal"](); await wait(800);
     ok(tr("automatic (screen): 'New terminal' offers 'Open terminal' directly, without 'Review and approve'"), await until(async () => { const t = await js("[...document.querySelectorAll('#palette-list li')].map(li => li.textContent).join(' | ')"); return t.includes(tr("Open terminal «System shell»")) && !t.includes(tr("Review and approve")); }, 6000));
     const nTermAuto = terminals.sessions.size; await js("[...document.querySelectorAll('#palette-list li')].find(li => li.textContent.includes('Open terminal «System shell»'))?.click()");
-    ok(tr("automatic (screen): choosing opens the terminal right away, without an approval screen"), await until(() => terminals.sessions.size === nTermAuto + 1 && tabs.at(-1).kind === "terminal", 10000) && (await js("document.querySelector('#review').hidden")));
+    okPosix(tr("automatic (screen): choosing opens the terminal right away, without an approval screen"), await until(() => terminals.sessions.size === nTermAuto + 1 && tabs.at(-1).kind === "terminal", 10000) && (await js("document.querySelector('#review').hidden")));
     security.set(true); const rDir = await js(tr("nav.terminalOpenDirect('builtin:System shell')"));
-    ok(tr("lock on: opening directly without reviewing is refused"), rDir.ok === false && /lock/.test(rDir.error) && terminals.sessions.size === nTermAuto + 1);
+    okPosix(tr("lock on: opening directly without reviewing is refused"), rDir.ok === false && /lock/.test(rDir.error) && terminals.sessions.size === nTermAuto + 1);
     await terminals.stopAll(); for (const a of tabs.filter(x => x.kind === "terminal")) closeTab(a.id); await wait(400);
     security.set(true);   // the rest of the run (and the next test) goes back to having the lock on
 

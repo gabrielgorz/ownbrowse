@@ -15,5 +15,6 @@
   "history": true,
   "spellcheck": true,
   "user_agent": "",
+  "password_manager": true,
   "session_per_space": true
 }

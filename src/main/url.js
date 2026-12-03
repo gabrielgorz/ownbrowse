@@ -41,6 +41,7 @@ const ACTION_DESCRIPTIONS = {
   "bookmarks-page": "opens the bookmarks page: folders, search, move and delete (one tab, opened again it is just focused)",
   "history-page": "opens the history page: grouped by day, search, delete one page or a whole day, clear all",
   "downloads-page": "opens the downloads page: open a file, show it in its folder, remove it from the list (the file itself is never deleted)",
+  "passwords": "opens the saved passwords: see, copy, edit, delete, import and export (CSV) your logins; they are encrypted with the system keychain and never available to the AI agent",
   "notes": "opens the notes: type a text and press Enter to save a note (private, only on this computer); the list below opens and removes the existing ones",
   "archived-tabs": "opens the archive: loose tabs that sat idle (settings.archive_after_hours) and left the sidebar; pick one to reopen",
   "boosts": "opens the Boosts: per-site styles (CSS) that the agent proposes in boosts.json; they only apply after you review and approve",
@@ -75,6 +76,7 @@ const SETTINGS_FIELDS = {
   history: { kind: "boolean", defaultValue: true, desc: "keep the page history on this computer (it never leaves here); false stops recording (what already exists stays until you clear it)" },
   title_bar: { kind: "string", values: ["native", "custom"], defaultValue: "native", desc: 'Windows and Linux: "native" = system bar (default); "custom" = the window buttons sit over the interface, like on the Mac. **Not yet tested on those systems.** Takes effect on restart; on macOS it is always integrated' },
   user_agent: { kind: "string", defaultValue: "", desc: 'the user agent sites see: "" = automatic (a Chrome-shaped one built from the real Chromium version); or your own text (printable ASCII, 20 to 300 characters). With your own text the browser sends no client hints (Sec-CH-UA). Applies to tabs opened after the change' },
+  password_manager: { kind: "boolean", defaultValue: true, desc: "offer to save logins and to fill saved ones (stored encrypted with the system keychain, on this computer only); false turns saving and filling off entirely" },
   session_per_space: { kind: "boolean", defaultValue: true, desc: "each space has its own cookies and logins (like separate profiles); false = all spaces share the same session" },
 };
 function validateSettings(a) {
@@ -89,6 +91,7 @@ function validateSettings(a) {
   if (a.spellcheck !== undefined && typeof a.spellcheck !== "boolean") return tr("settings.spellcheck must be true or false");
   if (a.session_per_space !== undefined && typeof a.session_per_space !== "boolean") return tr("settings.session_per_space must be true or false");
   if (a.archive_after_hours !== undefined && !(typeof a.archive_after_hours === "number" && a.archive_after_hours >= 0 && a.archive_after_hours <= 8760)) return tr("settings.archive_after_hours must be a number of hours between 0 and 8760");
+  if (a.password_manager !== undefined && typeof a.password_manager !== "boolean") return tr("settings.password_manager must be true or false");
   if (a.show_logo !== undefined && typeof a.show_logo !== "boolean") return tr("settings.show_logo must be true or false");
   if (a.check_updates !== undefined && typeof a.check_updates !== "boolean") return tr("settings.check_updates must be true or false");
   if (a.agent !== undefined && !SETTINGS_FIELDS.agent.values.includes(a.agent)) return tr('settings.agent must be "auto", "claude", "codex" or "gemini"');

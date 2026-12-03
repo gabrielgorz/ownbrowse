@@ -223,6 +223,8 @@ async function openSettings() {   // the gear: preferences in groups; the approv
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Plugins") }),
       ...(plugins.length ? plugins.map(p => el("div", { className: "set-row" }, el("span", { className: "set-label" }, el("b", { textContent: tr("{0} {1}", p.name, p.version) }), el("span", { className: "rev-note", textContent: p.status !== "ok" ? (p.status === "modified" ? tr("MODIFIED: turned off until you review") : p.status) : (p.enabled ? tr("active") : tr("disabled")) + ((p.commands || []).length ? " · " + p.commands.join(" · ") : "") })))) : [el("div", { className: "rev-note", textContent: tr("No plugins installed") })]),
       el("button", { className: "rev-button", textContent: tr("Manage plugins…"), onclick: () => { closeAgentOverlay(); openPalette("plugins"); } })),
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("Passwords") }),
+      el("button", { className: "rev-button", textContent: tr("Passwords…"), onclick: () => { closeAgentOverlay(); openPasswords(); } })),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Updates") }),
       el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Look for new versions once a day") }), el("span", { className: "rev-note", textContent: updateCfg.configured ? tr("Asks GitHub which release is the latest (it sees your IP address, nothing else) and only tells you. It never downloads or installs anything. On by default; turn it off here.") : tr("Not available yet: this build has no update source.") })), updatesBox),
       el("button", { className: "rev-button", textContent: tr("Check now"), onclick: () => { closeAgentOverlay(); checkUpdatesNow(); } })),
@@ -265,6 +267,7 @@ function closeReview(accept) {
     if (accept) nav.securitySave(value).then(x => { if (x.ok) requireApprovalState = x.requireApproval; showNotice(tr("Settings"), x.ok ? (x.requireApproval ? tr("now the browser asks for your approval") : tr("automatic approval on (default)")) : x.error); });
     return;
   }
+  if (reviewType === "passwords") { closeAgentOverlay(); return; }
   if (reviewType === "note-view") {
     const name = reviewId; closeAgentOverlay();
     if (accept) nav.notesRemove(name).then(x => showNotice(tr("Notes"), x.ok ? tr("note removed (it is in notes/.removed)") : x.error));
@@ -476,6 +479,7 @@ function computeItems() {
     { label: tr("Security settings…"), f: () => openSettings() },
     { label: tr("Check for updates…"), f: () => checkUpdatesNow() },
     { label: tr("How to use Ownbrowse…"), f: () => nav.action("welcome") },
+    { label: tr("Passwords…"), f: () => openPasswords() },
     { label: tr("Notes…"), f: () => openPalette("notes") },
     { label: tr("Archived tabs…"), f: () => openPalette("file") },
     { label: tr("Boosts: per-site styles…"), f: () => openPalette("boosts") },
@@ -558,4 +562,50 @@ nav.onConfigChanged(applyConfig);
 nav.onDownloadsChanged(renderDownloads);
 nav.onOpenPalette((m, shot) => openPalette(m, "", shot));
 nav.onOpenSettings(() => openSettings());
+nav.onOpenPasswords(() => openPasswords());
+
+// ---------------------------------------------------------------- passwords: the bar in the sidebar (save / update / fill) and the manager. The page never sees any of it.
+let pwBar = null;
+nav.onPasswordsBar(b => {
+  pwBar = b; $("#password-bar").hidden = !b; if (!b) return;
+  const fill = b.kind === "fill";
+  $("#password-text").textContent = b.kind === "save" ? tr("Save password for {0}?", b.host) : b.kind === "update" ? tr("Update password for {0}?", b.host) : tr("Saved login for {0}", b.host);
+  const pick = $("#password-user"); pick.hidden = !fill || b.users.length < 2; pick.replaceChildren(...(fill ? b.users : []).map(u => el("option", { value: u.id, textContent: u.username || tr("(no username)") })));
+  $("#password-yes").textContent = fill ? tr("Fill saved login ({0})", b.users.length) : b.kind === "save" ? tr("Save") : tr("Update");
+  $("#password-no").hidden = $("#password-never").hidden = fill; $("#password-no").textContent = tr("Not now"); $("#password-never").textContent = tr("Never for this site");
+});
+const pwAnswer = what => nav.passwordsBar(what, $("#password-user").value).then(r => { if (!r.ok) showNotice(tr("Passwords"), r.error); });
+$("#password-yes").onclick = () => pwAnswer(pwBar?.kind === "fill" ? "fill" : "save");
+$("#password-no").onclick = () => pwAnswer("later");
+$("#password-never").onclick = () => pwAnswer("never");
+
+async function openPasswords(query = "") {
+  const r = await nav.passwordsList(query); if (!r.ok) { showNotice(tr("Passwords"), r.error); return; }
+  reviewType = "passwords";
+  const again = () => openPasswords($("#pw-search")?.value || "");
+  const run = (p, done) => p.then(x => { if (!x.ok) showNotice(tr("Passwords"), x.error); else done?.(x); });
+  const btn = (label, fn) => el("button", { className: "rev-button", textContent: label, onclick: fn });
+  const sure = (label, sureLabel, fn) => { const b = btn(label, () => { if (b.dataset.sure) fn(); else { b.dataset.sure = "1"; b.textContent = sureLabel; } }); return b; };   // two clicks: nothing happens by accident
+  const edit = (row, x) => run(nav.passwordsReveal(x.id), s => {
+    const f = { username: el("input", { value: s.secret.username, placeholder: tr("Username"), autocomplete: "off" }), password: el("input", { type: "password", placeholder: tr("New password (empty keeps the current one)"), autocomplete: "new-password" }), note: el("input", { value: s.secret.note, placeholder: tr("Note"), autocomplete: "off" }) };
+    row.replaceChildren(el("div", { className: "pw-edit" }, el("b", { textContent: x.origin }), f.username, f.password, f.note, el("div", {}, btn(tr("Save"), () => run(nav.passwordsUpdate(x.id, { username: f.username.value, password: f.password.value, note: f.note.value }), again)), btn(tr("Cancel"), again))));
+  });
+  const reveal = (row, x) => run(nav.passwordsReveal(x.id), s => { row.querySelector(".pw-site").append(el("div", { className: "pw-secret", textContent: s.secret.password })); row.querySelector("[data-role=show]").remove(); setTimeout(again, 15000); });
+  const rows = r.entries.map(x => { const row = el("div", { className: "pw-row" }, el("div", { className: "pw-site" }, el("b", { textContent: x.origin.replace(/^https?:\/\//, "") }), el("div", { className: "rev-note", textContent: x.username || tr("(no username)") })));
+    row.append(sure(tr("Show"), tr("Click again to show"), () => reveal(row, x)), btn(tr("Copy"), () => run(nav.passwordsCopy(x.id), () => showNotice(tr("Passwords"), tr("copied; the clipboard is cleared in 30 seconds")))), btn(tr("Edit"), () => edit(row, x)), sure(tr("Delete"), tr("Click again to delete"), () => run(nav.passwordsRemove(x.id), again)));
+    row.querySelector("button").dataset.role = "show"; return row; });
+  const search = el("input", { id: "pw-search", type: "search", placeholder: tr("Search"), value: query, autocomplete: "off", oninput: () => again() });
+  const on = el("input", { type: "checkbox", id: "pw-on" }); on.checked = r.enabled; on.onchange = () => nav.settingSet("password_manager", on.checked).then(x => { if (!x.ok) showNotice(tr("Settings"), x.error); });
+  const csvNote = el("div", { className: "rev-note" });
+  const exp = sure(tr("Export to CSV…"), tr("The file is PLAIN TEXT: anyone who gets it sees every password. Click again to export"), () => run(nav.passwordsExport(), x => { csvNote.textContent = x.count ? tr("{0} logins exported. Delete the file when you no longer need it.", x.count) : ""; }));
+  const imp = btn(tr("Import from CSV…"), () => run(nav.passwordsImportPick(), x => { if (!x.preview) return; const p = x.preview;
+    csvNote.replaceChildren(el("div", { textContent: tr("{0} new, {1} already saved (skipped), {2} invalid (skipped)", p.fresh, p.duplicates, p.invalid) }), p.fresh ? btn(tr("Import {0}", p.fresh), () => run(nav.passwordsImportApply(p.id), y => { showNotice(tr("Passwords"), tr("{0} logins imported", y.added)); again(); })) : null); }));
+  openOverlay(tr("Passwords"), [
+    !r.available ? el("div", { className: "rev-block rev-alert" }, el("b", { textContent: tr("No system keychain") }), el("div", { className: "rev-note", textContent: tr("Passwords cannot be saved on this computer: they are only ever stored encrypted with the system keychain, never as plain text.") })) : null,
+    el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Offer to save and fill passwords") }), el("span", { className: "rev-note", textContent: tr("Stored encrypted on this computer only. The AI agent cannot read them.") })), on),
+    search, ...(rows.length ? rows : [el("div", { className: "rev-note", textContent: query ? tr("no match") : tr("No saved passwords yet") })]),
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("Never save for these sites") }), ...(r.never.length ? r.never.map(o => el("div", { className: "pw-row" }, el("span", { className: "pw-site", textContent: o.replace(/^https?:\/\//, "") }), btn(tr("Remove"), () => run(nav.passwordsNeverRemove(o), again)))) : [el("div", { className: "rev-note", textContent: tr("none") })])),
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("Import and export") }), el("div", {}, imp, exp), csvNote)], null, tr("Close"));
+  if (query) $("#pw-search").focus();
+}
 nav.ready().then(r => { if (r.platform === "darwin") document.body.classList.add("mac"); if (r.customTitle) document.body.classList.add("custom-title"); applyConfig(r); if (r.ui?.sidebarWidth) setSidebarWidth(r.ui.sidebarWidth); if (r.ui?.sidebarCollapsed) setSidebar(true); });

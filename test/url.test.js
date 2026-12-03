@@ -690,3 +690,42 @@ test("library pages: the verbs the page script uses are all on the whitelist, tr
     assert.ok(!html.includes("</script><b>") && !html.includes("innerHTML"));
   }
 });
+
+const PW = require("../src/main/passwords.js");
+test("passwords: origin rules (exact match, https or localhost only)", () => {
+  assert.equal(PW.originOf("https://a.com/login?x=1"), "https://a.com");
+  assert.equal(PW.originOf("http://localhost:3000/x"), "http://localhost:3000");
+  assert.equal(PW.originOf("http://127.0.0.1:8080"), "http://127.0.0.1:8080");
+  for (const bad of ["http://a.com", "ftp://a.com", "javascript:1", "file:///x", "about:blank", "https://u:p@a.com", "http://localhost.evil.test", "junk", ""]) assert.equal(PW.originOf(bad), "", bad);
+  assert.ok(PW.sameOrigin("https://a.com/x", "https://a.com/y#z"));
+  for (const other of ["https://www.a.com", "https://a.com.evil.test", "http://a.com", "https://a.com:8443", "https://evil-a.com"]) assert.ok(!PW.sameOrigin("https://a.com", other), other);
+  const list = [{ origin: "https://a.com", username: "u" }, { origin: "https://b.a.com", username: "v" }];
+  assert.deepEqual(PW.forOrigin(list, "https://a.com").map(e => e.username), ["u"]);   // no subdomain matching
+  assert.deepEqual(PW.forOrigin(list, ""), []);
+});
+test("passwords: validation of what comes from a page", () => {
+  assert.deepEqual(PW.cleanCapture({ username: "me", password: "p" }), { username: "me", password: "p", note: "" });
+  assert.deepEqual(PW.cleanCapture({ password: "p" }), { username: "", password: "p", note: "" });
+  for (const bad of [null, "x", {}, { password: "" }, { password: 5 }, { username: 5, password: "p" }, { password: "x".repeat(1025) }, { username: "x".repeat(1025), password: "p" }, { password: "a\nb" }]) assert.equal(PW.cleanCapture(bad), null, JSON.stringify(bad));
+  assert.ok(PW.cleanCapture({ password: "x".repeat(1024) }));
+});
+test("passwords: never-list", () => {
+  assert.deepEqual(PW.addNever([], "https://a.com"), ["https://a.com"]);
+  assert.deepEqual(PW.addNever(["https://a.com"], "https://a.com"), ["https://a.com"]);
+  assert.deepEqual(PW.addNever(["x"], ""), ["x"]);
+});
+test("passwords: CSV round trip, columns of Chrome and Firefox, hostile rows", () => {
+  const list = [{ origin: "https://a.com", username: 'u,"1"', password: "p\"w,\n".replace("\n", ""), note: "n" }, { origin: "http://localhost:3000", username: "", password: "x", note: "" }];
+  const out = PW.parseLogins(PW.formatCsv(list));
+  assert.deepEqual(out.rows, list); assert.equal(out.invalid, 0);
+  const chrome = "name,url,username,password,note\r\nA,https://a.com,me,pw,\r\n";
+  assert.equal(PW.parseLogins(chrome).rows[0].password, "pw");
+  const firefox = '"url","username","password","httpRealm","guid"\n"https://f.com","me","pw",,"{1}"\n';
+  assert.deepEqual(PW.parseLogins(firefox).rows, [{ origin: "https://f.com", username: "me", password: "pw", note: "" }]);
+  const hostile = "url,username,password\nhttp://a.com,u,p\njavascript:1,u,p\nhttps://ok.com,u,\nhttps://ok.com,u," + "x".repeat(2000) + "\nhttps://ok.com,u,good\n";
+  const h = PW.parseLogins("﻿" + hostile);
+  assert.equal(h.rows.length, 1); assert.equal(h.invalid, 4);
+  assert.throws(() => PW.parseLogins("a,b\n1,2"));
+  assert.deepEqual(PW.parseLogins("").rows, []);
+  assert.ok(PW.isDuplicate([{ origin: "https://a.com", username: "u" }], { origin: "https://a.com", username: "u" }) && !PW.isDuplicate([{ origin: "https://a.com", username: "u" }], { origin: "https://a.com", username: "v" }));
+});

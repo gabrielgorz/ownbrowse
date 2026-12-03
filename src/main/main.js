@@ -18,6 +18,7 @@ const createTerminals = require("./terminalhost.js");
 const createBoosts = require("./boostshost.js");
 const createArchive = require("./archivehost.js");
 const createNotes = require("./noteshost.js");
+const createPasswords = require("./passwordshost.js");
 const createSecurity = require("./securityhost.js");
 const ARCHIVE_RULES = require("./archive.js");
 const { newKey, keyOk } = require("./seals.js");
@@ -58,7 +59,7 @@ function sealKey(create = true) {
   if (!create) return null;
   const newItem = newKey(); fs.mkdirSync(path.dirname(KEY_FILE()), { recursive: true }); fs.writeFileSync(KEY_FILE(), newItem, { mode: 0o600 }); return newItem;
 }
-let plugins = null, importer = null, agent = null, terminals = null, boosts = null, archiveHost = null, notes = null, security = null;   // created when the window opens
+let plugins = null, importer = null, agent = null, terminals = null, boosts = null, archiveHost = null, notes = null, passwords = null, security = null;   // created when the window opens
 let spaces = [], space = null, palette = false;   // palette = command bar open (the page disappears, because the native view would cover the interface)
 
 // ---------------------------------------------------------------- config folder: seeded with the default, and agent guide rewritten at every start
@@ -353,7 +354,7 @@ const HANDLERS = {
   "focus-address": () => openPalette("current"), "palette-address": () => openPalette("current"), "palette-new-tab": () => openPalette("new"),
   "toggle-sidebar": () => win?.webContents.send("sidebar-toggle"),
   "split-screen": () => openPalette("split"), "exit-split": () => exitSplit(),
-  "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "bookmarks-page": () => openLibrary("bookmarks"), "history-page": () => openLibrary("history"), "downloads-page": () => openLibrary("downloads"), "settings": () => { focusInterface(); win?.webContents.send("settings-open"); }, "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
+  "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "passwords": () => { focusInterface(); win?.webContents.send("passwords-open"); }, "bookmarks-page": () => openLibrary("bookmarks"), "history-page": () => openLibrary("history"), "downloads-page": () => openLibrary("downloads"), "settings": () => { focusInterface(); win?.webContents.send("settings-open"); }, "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
   "pin-tab": () => active && pinTab(active), "find-in-page": () => { focusInterface(); win.webContents.send("find-open"); }, "next-space": () => goSpace(1), "new-private-space": () => createSpace("", true),
   "reload": () => activeWC()?.reload(), "back": () => activeWC()?.navigationHistory.goBack(), "forward": () => activeWC()?.navigationHistory.goForward(),
   "next-tab": () => go(1), "previous-tab": () => go(-1), "inspect-interface": () => win.webContents.toggleDevTools(),
@@ -372,6 +373,7 @@ function buildMenu() {
 const activeWC = () => { const a = tabs.find(x => x.id === active); return a && (a.kind || "page") === "page" ? a.view?.webContents : undefined; };
 const activeTab = () => tabs.find(a => a.id === active);
 function state() {
+  passwords?.refresh();
   win?.webContents.send("tabs", { active, space, splitView: splitView ? splitView.ids : null, spaces: spaces.map(({ id, name, color, private: priv }) => ({ id, name, color, private: !!priv })),
     tabs: tabs.map(a => ({ id: a.id, title: a.title, url: a.url, loading: a.loading, sleeping: a.sleeping, favicon: a.faviconData || "", kind: a.kind || "page", pinned: !!a.pinned, space: a.space, isBookmarked: bookmarked.has(a.url) })) });
 }
@@ -406,12 +408,13 @@ function split(otherId) {
 }
 function exitSplit() { if (!splitView) return; splitView = null; sync(); state(); }
 
-// Creates (or recreates, on wake) the page of a tab. Site content: no Node, no preload, isolated and sandboxed. Nothing from the interface leaks to it.
+// Creates (or recreates, on wake) the page of a tab. Site content: no Node, isolated and sandboxed. Its only preload (page-preload.js) runs in an isolated world and exposes nothing to the page.
 const partitionOf = space => PRIVATE.isPrivateSpace(space) ? PRIVATE.privatePartition(space) : cfg.settings?.session_per_space === false ? "persist:main" : tr("persist:space-{0}", space);
+
 function createView(a) {
   // Session (cookies, logins) per space, like profiles; settings.session_per_space=false merges them into one.
   const partition = partitionOf(a.space);
-  const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: partition } });
+  const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: partition, preload: path.join(SRC, "preload", "page-preload.js") } });
   paint(view);   // no white flash before the site paints
   const wc = view.webContents;
   hookDownloads(wc.session); hookThemeHint(wc.session); wc.session.setUserAgent(compatUA()); wc.setUserAgent(compatUA());
@@ -423,7 +426,7 @@ function createView(a) {
   wc.on("did-start-loading", () => { a.loading = true; state(); });
   wc.on("did-stop-loading", () => { a.loading = false; state(); if (!PRIVATE.isPrivateSpace(a.space)) recordVisit(wc.getURL(), wc.getTitle()); });
   wc.on("dom-ready", () => boosts?.apply(wc));   // Boosts: the CSS approved for this site (CSS only; goes away on navigation and comes back here)
-  wc.on("did-navigate", (_e, u) => { a.url = u; state(); });
+  wc.on("did-navigate", (_e, u) => { a.url = u; passwords?.navigated(wc); state(); });
   wc.on("did-navigate-in-page", (_e, u) => { a.url = u; state(); });
   wc.on("will-navigate", (e, u) => { if (!isAllowed(u)) e.preventDefault(); });
   wc.setWindowOpenHandler(({ url: u }) => { if (isAllowed(u)) setImmediate(() => newTab(u)); return { action: "deny" }; });
@@ -834,6 +837,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   agent = createAgent({ CONFIG, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), cloneInterface, preferred: () => cfg.settings?.agent || "auto" });
   boosts = createBoosts({ CONFIG, automatic, DATA_DIR: app.getPath("userData"), key: () => sealKey(true), pages: () => tabs.filter(a => (a.kind || "page") === "page" && a.view && !a.view.webContents.isDestroyed()).map(a => a.view.webContents) });
   notes = createNotes({ DATA_DIR: app.getPath("userData") });
+  passwords = createPasswords({ DATA_DIR: app.getPath("userData"), TEST_MODE, enabled: wc => cfg.settings?.password_manager !== false && !PRIVATE.isPrivateSpace(wc ? tabs.find(a => a.view?.webContents === wc)?.space : space), shell: () => win?.webContents, isPage: wc => tabs.some(a => (a.kind || "page") === "page" && a.view?.webContents === wc), activeWC });
   archiveHost = createArchive({ DATA_DIR: app.getPath("userData"), openIt: u => newTab(u) });
   terminals = createTerminals({ CONFIG, automatic, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), createTab: (view, meta) => openTerminalTab(view, meta) });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Ownbrowse", backgroundColor: "#14141a",
@@ -1524,6 +1528,90 @@ async function selftest() {
     await plugins.action.enable("clock-panel", true); await plugins.action.uninstall("clock-panel"); await wait(300);
 
     // [selftest:passwords] (new checks of that work package go right here)
+    // ================= PASSWORDS (spec 001): synthetic login pages on two local servers (two origins). Test-only encryption double: it hides the text but is not the real keychain.
+    {
+      const pwPage = (extra = "") => `<html><body><form id="f" onsubmit="return false"><input id="u" type="text" name="password-looking"><input id="p" type="password">${extra}<button id="b" type="submit">go</button></form></body></html>`;
+      const pwSrv = () => { const s = require("node:http").createServer((q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end(q.url === "/two" ? pwPage('<input id="p2" type="password">') : q.url.startsWith("/host/") ? `<html><body><iframe src="${decodeURIComponent(q.url.slice(6))}"></iframe></body></html>` : pwPage()); }); return new Promise(r => s.listen(0, "127.0.0.1", () => r(s))); };
+      const pwS1 = await pwSrv(), pwS2 = await pwSrv(), pwU1 = `http://127.0.0.1:${pwS1.address().port}`, pwU2 = `http://127.0.0.1:${pwS2.address().port}`;
+      const pwBarOn = () => js("!document.querySelector('#password-bar').hidden"), pwBarText = () => js("document.querySelector('#password-text').textContent"), pwClick = id => js(`document.querySelector('${id}').click()`);
+      const pwType = (tab, user, pass) => tab.view.webContents.executeJavaScript(`(() => { document.getElementById('u').value = ${JSON.stringify(user)}; document.getElementById('p').value = ${JSON.stringify(pass)}; document.getElementById('b').click(); })()`);
+      const pwOpen = async (url, form = true) => { const t = newTab(url); await until(() => !t.loading, 8000); if (form) await until(() => passwords.hasForm(t.view.webContents.id), 4000); else await wait(800); return t; };
+      const pwValues = t => t.view.webContents.executeJavaScript("document.getElementById('u')?.value + '|' + document.getElementById('p')?.value");
+      const pwSecret = "s3cret-PW-1", pwFile = passwords.FILE, pwUsers = origin => passwords.list().entries.filter(x => x.origin === origin);
+      ok("passwords: starts empty, and the keychain double is available", passwords.list().entries.length === 0 && passwords.list().available === true);
+
+      // 1. capture -> bar -> Save; the file never has the text
+      let pwTab = await pwOpen(pwU1 + "/");
+      ok("passwords: the page has no bridge (no nav, no require, no ipcRenderer in its world)", await pwTab.view.webContents.executeJavaScript("typeof nav + typeof require + typeof ipcRenderer + typeof electron") === "undefinedundefinedundefinedundefined");
+      await pwType(pwTab, "alice", pwSecret); ok("passwords: submitting a login shows the save bar", await until(pwBarOn, 4000) && /Save password for 127\.0\.0\.1:/.test(await pwBarText()));
+      ok("passwords: nothing is saved before the person answers", !fs.existsSync(pwFile));
+      await pwClick("#password-yes"); ok("passwords: Save writes the entry and the question goes away", await until(async () => pwUsers(pwU1).length === 1 && !/Save password/.test(await pwBarText()), 4000));
+      const pwRaw = fs.readFileSync(pwFile, "utf8");
+      ok("passwords: passwords.json has the origin in plain and NO secret text (username, password)", pwRaw.includes(pwU1) && !pwRaw.includes(pwSecret) && !pwRaw.includes("alice") && JSON.parse(pwRaw).entries[0].sealed.length > 10);
+      ok("passwords: the file is private (0600)", process.platform === "win32" || (fs.statSync(pwFile).mode & 0o777) === 0o600);
+
+      // 2. fill: only after the click, only for the exact origin
+      pwTab.view.webContents.loadURL(pwU1 + "/"); await wait(500); await until(() => !pwTab.loading && passwords.hasForm(pwTab.view.webContents.id), 8000);
+      ok("passwords: the same origin offers 'Fill saved login (1)' and nothing is filled by itself", await until(async () => (await pwBarOn()) && /Fill saved login \(1\)/.test(await js("document.querySelector('#password-yes').textContent")), 4000) && (await pwValues(pwTab)) === "|");
+      await pwClick("#password-yes"); ok("passwords: the click fills both fields", await until(async () => (await pwValues(pwTab)) === "alice|" + pwSecret, 3000));
+      const pwTab2 = await pwOpen(pwU2 + "/"); await wait(500);
+      ok("passwords: another origin (other port) offers nothing", !(await pwBarOn()) && (await pwValues(pwTab2)) === "|");
+      closeTab(pwTab2.id);
+
+      // 3. hostile pages: cross-origin iframe (either way), two password fields, https lookalike
+      const pwFrameA = await pwOpen(`${pwU2}/host/${encodeURIComponent(pwU1 + "/")}`, false);   // other origin on top, the saved site inside an iframe
+      const pwFrame = pwFrameA.view.webContents.mainFrame.frames.find(f => f.url.startsWith(pwU1));
+      if (pwFrame) await pwFrame.executeJavaScript(`document.getElementById('u').value='mallory'; document.getElementById('p').value='frame-pw'; document.getElementById('b').click()`);
+      await wait(800);
+      ok("passwords: a form inside an iframe gives no save bar and no fill bar", !!pwFrame && !(await pwBarOn()) && pwUsers(pwU2).length === 0);
+      closeTab(pwFrameA.id);
+      const pwTwo = await pwOpen(pwU2 + "/two"); await pwTwo.view.webContents.executeJavaScript("document.getElementById('u').value='x'; document.getElementById('p').value='a1'; document.getElementById('p2').value='a1'; document.getElementById('b').click()"); await wait(800);
+      ok("passwords: a form with two password fields (sign-up) is not a login: no bar", !(await pwBarOn())); closeTab(pwTwo.id);
+
+      // 4. update flow
+      pwTab = await pwOpen(pwU1 + "/");
+      await pwType(pwTab, "alice", pwSecret); await wait(800);
+      ok("passwords: the same login again asks nothing", !(await pwBarOn()) || /Fill/.test(await js("document.querySelector('#password-yes').textContent")));
+      await pwType(pwTab, "alice", "n3w-PW-2"); ok("passwords: same username, new password asks 'Update password'", await until(async () => (await pwBarOn()) && /Update password for/.test(await pwBarText()), 4000));
+      await pwClick("#password-yes"); const pwId = pwUsers(pwU1)[0].id;
+      ok("passwords: Update replaces the password (still one entry)", await until(async () => !/Update password/.test(await pwBarText()), 3000) && pwUsers(pwU1).length === 1 && (await passwords.reveal(pwId)).password === "n3w-PW-2");
+      closeTab(pwTab.id);
+
+      // 5. never for this site
+      pwTab = await pwOpen(pwU2 + "/"); await pwType(pwTab, "bob", "bob-pw"); await until(pwBarOn, 4000); await pwClick("#password-never");
+      ok("passwords: 'Never for this site' remembers the origin and saves nothing", await until(() => passwords.list().never.includes(pwU2), 3000) && pwUsers(pwU2).length === 0);
+      await pwType(pwTab, "bob", "bob-pw"); await wait(800); ok("passwords: and the bar does not come back", !(await pwBarOn()));
+      ok("passwords: the never list can be edited from the manager", (await js(`nav.passwordsNeverRemove(${JSON.stringify(pwU2)})`)).ok && passwords.list().never.length === 0);
+      closeTab(pwTab.id);
+
+      // 6. manager commands, CSV round trip, clipboard
+      const pwCsv = path.join(os.tmpdir(), `ownbrowse-pw-${process.pid}.csv`), pwAdd = `name,url,username,password,note\r\nA,https://a.example,u1,"p,1""x",\r\nB,https://b.example,u2,pw2,note\r\nbad,javascript:1,u,p,\r\nlong,https://c.example,u,${"x".repeat(2000)},\r\n`;
+      const pwPrev = passwords.importPreview(pwAdd);
+      ok("passwords: CSV import previews counts (new, duplicates, invalid) before writing", pwPrev.fresh === 2 && pwPrev.duplicates === 0 && pwPrev.invalid === 2 && pwUsers("https://a.example").length === 0);
+      ok("passwords: applying the preview adds the entries; a second import skips them as duplicates", passwords.importApply(pwPrev.id).added === 2 && passwords.importPreview(pwAdd).duplicates === 2 && pwUsers("https://a.example")[0].username === "u1");
+      ok("passwords: a preview can be applied only once", (() => { try { passwords.importApply(pwPrev.id); return false; } catch { return true; } })());
+      ok("passwords: export writes a private CSV that round-trips", passwords.exportTo(pwCsv) === 3 && (process.platform === "win32" || (fs.statSync(pwCsv).mode & 0o777) === 0o600) && require("./passwords.js").parseLogins(fs.readFileSync(pwCsv, "utf8")).rows.some(r => r.origin === "https://a.example" && r.password === 'p,1"x') && fs.readFileSync(pwCsv, "utf8").includes(pwU1)); fs.rmSync(pwCsv, { force: true });
+      const pwA = pwUsers("https://a.example")[0].id, { clipboard: pwClip } = require("electron");
+      await passwords.copy(pwA); const pwCopied = await pwClip.readText(); await wait(900);
+      ok("passwords: copy puts the password in the clipboard and clears it later", pwCopied === 'p,1"x' && (await pwClip.readText()) === "");
+      ok("passwords: edit through the interface works and refuses a duplicate username", (await js(`nav.passwordsUpdate(${JSON.stringify(pwA)}, { username: 'u1b', password: '', note: 'n' })`)).ok && pwUsers("https://a.example")[0].username === "u1b" && (await passwords.reveal(pwA)).password === 'p,1"x');
+      const pwDel = await js(`nav.passwordsRemove(${JSON.stringify(pwA)})`), pwList = await js("nav.passwordsList('')");
+      ok("passwords: delete removes the entry; list never carries a password", pwDel.ok && pwList.ok && !pwList.entries.some(x => x.id === pwA) && !JSON.stringify(pwList).includes("n3w-PW-2") && !JSON.stringify(pwList).includes(pwSecret));
+
+      // 7. switches: no keychain, setting off, corrupt file
+      passwords.noKeychain(true); pwTab = await pwOpen(pwU2 + "/"); await pwType(pwTab, "carol", "carol-pw"); await until(pwBarOn, 4000);
+      const pwNo = await js("nav.passwordsBar('save', '')");
+      ok("passwords: without a keychain Save is refused with a reason and nothing is stored", pwNo.ok === false && /keychain/.test(pwNo.error) && pwUsers(pwU2).length === 0 && !fs.readFileSync(pwFile, "utf8").includes("carol")); passwords.noKeychain(false); await js("nav.passwordsBar('later', '')");
+      const pwSettings = cfg.settings; cfg.settings = { ...cfg.settings, password_manager: false };
+      await pwType(pwTab, "dave", "dave-pw"); await wait(800); closeTab(pwTab.id); const pwTab3 = await pwOpen(pwU1 + "/", false); await wait(500);
+      ok("passwords: password_manager false turns capture and fill off", !(await pwBarOn()) && pwUsers(pwU2).length === 0 && (await pwValues(pwTab3)) === "|");
+      cfg.settings = pwSettings; passwords.navigated(pwTab3.view.webContents); pwTab3.view.webContents.reload(); await until(() => !pwTab3.loading && passwords.hasForm(pwTab3.view.webContents.id), 8000);
+      ok("passwords: and turning it back on brings the fill offer back", await until(pwBarOn, 4000)); closeTab(pwTab3.id);
+      fs.writeFileSync(pwFile, "{ not json"); passwords.reload();
+      ok("passwords: a corrupt file is moved aside (not deleted) and the manager starts empty", passwords.list().entries.length === 0 && fs.readdirSync(path.dirname(pwFile)).some(n => n.startsWith("passwords.json.corrupt-") && fs.readFileSync(path.join(path.dirname(pwFile), n), "utf8") === "{ not json"));
+      for (const f of fs.readdirSync(path.dirname(pwFile))) if (f.startsWith("passwords.json.corrupt-")) fs.rmSync(path.join(path.dirname(pwFile), f));
+      for (const s of [pwS1, pwS2]) s.close();
+    }
     // ================= NOTES (phase 6): one .md per note in userData, private; remove MOVES, never deletes
     const notesDir = notes.DIR, listNotes = () => js("nav.notesListState()");
     ok(tr("notes: starts empty"), (await listNotes()).length === 0);

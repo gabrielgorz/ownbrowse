@@ -38,4 +38,6 @@ function run() {
     app.relaunch(); app.exit(0);
   }
 }
-run();
+if (process.argv.includes("--probe-copilot")) {
+  import("./main/copilot-probe.mjs").catch(error => { console.error(error); app.exit(1); });
+} else run();

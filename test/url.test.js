@@ -924,3 +924,23 @@ test("customization reset preserves the removed plugin archive and refuses unman
   assert.deepEqual(fs.readdirSync(path.join(config, "plugins")), [".removed"]);
   assert.deepEqual(fs.readdirSync(path.join(backup, "plugins")), ["active"]);
 });
+
+test("Copilot proposals allow only a single bounded customization, not network or agent settings", () => {
+  const { proposal } = require("../src/main/copilot.js");
+  const before = { "style.css": "/* personal */\n", "settings.json": JSON.stringify(require("../defaults/settings.json")), "keys.json": "{}" };
+  const parse = (file, edit) => proposal(JSON.stringify({ file, edit }), before);
+  assert.match(parse("style.css", { "--accent": "#123456" }).after, /--accent: #123456/);
+  assert.equal(JSON.parse(parse("settings.json", { theme: "light" }).after).theme, "light");
+  assert.equal(JSON.parse(parse("keys.json", { "Ctrl+T": "new-tab" }).after)["Ctrl+T"], "new-tab");
+  for (const [file, edit] of [
+    ["../style.css", { "--accent": "#123456" }],
+    ["style.css", { "--accent": "url(https://example.com)" }],
+    ["style.css", { "--accent": "red; } @import 'evil'" }],
+    ["settings.json", { check_updates: false }],
+    ["settings.json", { agent: "codex" }],
+    ["settings.json", { theme: "invalid" }],
+    ["keys.json", { "Ctrl+T": "shell" }],
+    ["keys.json", { "Control+Alt+Shift+Escape": "new-tab" }],
+  ]) assert.equal(parse(file, edit), null);
+  assert.equal(proposal(" ".repeat(20000), before), null);
+});

@@ -157,6 +157,13 @@ incompatibly, bump `API_INTERFACE` in `src/main/layers.js` and say so in the rel
 
 The "+" opens the command bar; typing a text shows **"Ask the agent: «…»"** (or Cmd/Ctrl+Enter to ask directly). The person describes what they want different and the browser asks **their** AI agent to make the change in the files of their layer (§5.1).
 
+**[TODAY, selftest only]** The Copilot preview uses a synthetic response and is not
+a selectable provider. The main process validates one local customization edit,
+reviews it as text, and applies it only on confirmation. It keeps a bounded,
+in-memory Undo snapshot and refuses to replace obvious intervening edits. The
+existing agent choices and automatic mode are unchanged. See
+[Copilot runtime preflight](agents/COPILOT-RUNTIME.md) for authentication and packaging limits.
+
 **What happens, in order**
 1. **Approval of the exact command (first time only):** the browser finds `claude` (in the `PATH` or, if the app was opened from Finder, by asking the login shell) and shows the full command and what it will be able to do. It only counts after "Approve".
 2. **Snapshot before:** copies the person's layer (`settings`, `keys`, `style.css`, `my-instructions.md`, `interface/`, `plugins/`, `my-plugins/`) into the **app's data folder, outside the folder the agent writes to**.

@@ -96,7 +96,7 @@ test("downloads: a name coming from the site never leaves the folder nor uses a 
   const long = safeName("a".repeat(400) + ".pdf"); assert.ok(long.length <= 150 && long.endsWith(".pdf"));
 });
 test("downloads: a repeated name gets (1), (2)", () => {
-  const already = new Set(["/d/a.txt", "/d/a (1).txt"]);
+  const P = require("node:path"), already = new Set([P.join("/d", "a.txt"), P.join("/d", "a (1).txt")]);   // (Windows joins with a backslash)
   assert.equal(unique("/d", "b.txt", p => already.has(p)), "b.txt");
   assert.equal(unique("/d", "a.txt", p => already.has(p)), "a (2).txt");
 });

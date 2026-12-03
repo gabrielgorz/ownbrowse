@@ -29,6 +29,7 @@ const createImporter = require("./importhost.js");
 const { mergeBookmarks, mergeHistory } = require("./importer.js");
 const { VERSION: PERMISSIONS_VERSION, ASKS, ALLOWED, originOf, requestText, decision, cleanPermissions } = require("./permissions.js");
 
+const SUB_FLAGS = process.argv.includes("--no-sandbox") ? ["--no-sandbox"] : [];   // the selftest starts the program again to test its command line: on Linux CI the copies need the same flag
 const TEST_MODE = process.argv.includes("--test"), MEASURE = process.argv.includes("--measure"), CHECK = process.argv.includes("--check"), CLONE_MODE = process.argv.includes("--clone-interface");
 // The USER's config folder (the agent edits here). Test and measurement use a temporary folder: they never touch yours.
 const CONFIG = process.env.OWNBROWSE_HOME || ((TEST_MODE || MEASURE) ? fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-cfg-")) : path.join(os.homedir(), ".config", "ownbrowse"));
@@ -822,8 +823,9 @@ async function selftest() {
     const revealOnlyWhenCollapsed = await js("document.querySelector('#sidebar-reveal').hidden");   // (false while collapsed)
     await js("document.querySelector('#sidebar-edge').dispatchEvent(new MouseEvent('mouseenter'))"); await wait(900);
     const peeks = (await js("(() => { const c = getComputedStyle(document.querySelector('#sidebar')); return c.display !== 'none' && c.position === 'fixed'; })()")) && peeking && !win.contentView.children.includes(activeTab().view);   // over a picture of the page, the real page hidden meanwhile
-    await js("document.querySelector('#sidebar').dispatchEvent(new MouseEvent('mouseleave'))"); await wait(450);
-    const exitAnim = await js("getComputedStyle(document.querySelector('#sidebar')).animationName"); await wait(400);
+    await js("document.querySelector('#sidebar').dispatchEvent(new MouseEvent('mouseleave'))");
+    let exitAnim = "none"; for (let n = 0; n < 40 && exitAnim !== "sidebar-out"; n++) { await wait(40); exitAnim = await js("getComputedStyle(document.querySelector('#sidebar')).animationName"); }   // polled: a slow machine moves the moment the exit starts
+    await wait(500);
     const peekEnds = (await js("getComputedStyle(document.querySelector('#sidebar')).display === 'none'")) && !peeking;
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xBack = activeTab().view.getBounds().x;
@@ -1003,7 +1005,7 @@ async function selftest() {
     ok(tr("every item in ACTION_DESCRIPTIONS has an implementation"), JSON.stringify(Object.keys(HANDLERS).sort()) === JSON.stringify([...ACTION_LIST].sort()));
     fs.writeFileSync(css, tr("/* my style */\n")); seed();
     ok(tr("seeding never overwrites what the user edited"), readCfg("style.css") === "/* my style */\n");
-    const runIt = () => require("node:child_process").spawnSync(process.execPath, [__dirname, "--check"], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    const runIt = () => require("node:child_process").spawnSync(process.execPath, [__dirname, ...SUB_FLAGS, "--check"], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
     const right = runIt(); fs.writeFileSync(settingsPath, '{ "tab_layout": "arc", "search": "javascript:%s", "home": "https://a.com" }'); const wrong = runIt();
     ok(tr("--check: 0 with a right config, 1 and the cause with a wrong config"), right.status === 0 && wrong.status === 1 && /search/.test(wrong.stdout), `${right.status}/${wrong.status}`);
     fs.writeFileSync(settingsPath, "{ quebrado"); await until(() => fs.existsSync(path.join(CONFIG, "error.txt")));
@@ -1213,8 +1215,8 @@ async function selftest() {
     ok(tr("the guide lists the installed plugins and the rule about not editing the lock"), readCfg("AGENTS.md").includes("`web-shortcuts`") && readCfg("AGENTS.md").includes(tr("Never edit `plugins.lock.json`")) && JSON.parse(readCfg("schema/plugin.schema.json")).properties.permissions.items.enum.includes("tabs.read") && fs.existsSync(path.join(CONFIG, "reference", "examples", "plugins", "theme-graphite", "plugin.json")));
 
     // ---- review from the command line: read-only
-    const rev = cp.spawnSync(process.execPath, [__dirname, "--review-plugin", path.join(exe, "theme-graphite")], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
-    const badReview = cp.spawnSync(process.execPath, [__dirname, "--review-plugin", "ssh://x/y"], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    const rev = cp.spawnSync(process.execPath, [__dirname, ...SUB_FLAGS, "--review-plugin", path.join(exe, "theme-graphite")], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    const badReview = cp.spawnSync(process.execPath, [__dirname, ...SUB_FLAGS, "--review-plugin", "ssh://x/y"], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
     ok(tr("--review-plugin: shows permissions and level, does not install, and refuses an unsafe origin with code 1"), rev.status === 0 && /Graphite Theme/.test(rev.stdout) && /\[HIGH\]/.test(rev.stdout) && /Nothing was installed/.test(rev.stdout) && !plugins.lock.plugins["theme-graphite"] && badReview.status === 1, `${rev.status}/${badReview.status}`);
 
     // ================= IMPORT FROM OTHER BROWSERS (phase 4): SYNTHETIC profiles that imitate the real format. It never reads your real profile.
@@ -1302,8 +1304,8 @@ async function selftest() {
     const mFile = await rejects(async () => importer.readIt({ file: "/etc/hosts" })), mRelBad = await rejects(async () => importer.readIt({ file: "relative.md" })), mIdBad = await rejects(async () => importer.readIt({ id: "f999" }));
     ok(tr("import: refuses a file of another type, a relative path and a source that was not discovered"), /\.md|\.json/.test(mFile || "") && /\.md|\.json/.test(mRelBad || "") && /unknown/.test(mIdBad || ""));
     const bookmarksBeforeCli = fs.readFileSync(BOOKMARKS_FILE(), "utf8"), historyBeforeCli = fs.readFileSync(HISTORY_FILE(), "utf8");
-    const cli = cp.spawnSync(process.execPath, [__dirname, "--import", mdFile], { env: { ...process.env, OWNBROWSE_HOME: CONFIG, OWNBROWSE_DATA: app.getPath("userData") }, encoding: "utf8", timeout: 30000 });
-    const badCli = cp.spawnSync(process.execPath, [__dirname, "--import", "/does/not/exist.md"], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
+    const cli = cp.spawnSync(process.execPath, [__dirname, ...SUB_FLAGS, "--import", mdFile], { env: { ...process.env, OWNBROWSE_HOME: CONFIG, OWNBROWSE_DATA: app.getPath("userData") }, encoding: "utf8", timeout: 30000 });
+    const badCli = cp.spawnSync(process.execPath, [__dirname, ...SUB_FLAGS, "--import", "/does/not/exist.md"], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
     ok(tr("--import: shows what it would find, imports NOTHING (bookmarks and history untouched) and exits with 1 if it fails"), cli.status === 0 && /Bookmarks: 3/.test(cli.stdout) && /NOTHING was imported/.test(cli.stdout) && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === bookmarksBeforeCli && fs.readFileSync(HISTORY_FILE(), "utf8") === historyBeforeCli && badCli.status === 1, `${cli.status}/${badCli.status}`);
     delete process.env.OWNBROWSE_PROFILES; fs.rmSync(importRoot, { recursive: true, force: true });
 
@@ -1576,7 +1578,7 @@ async function selftest() {
     ok(tr("terminal: stopping everything kills the 8 programs and waits for them to finish (no process is left)"), leftOver.length === 0 && terminals.sessions.size === 0, `${Date.now() - t0Enc} ms`);
     for (const a of tabs.filter(x => x.kind === "terminal")) closeTab(a.id); await wait(500);
     fs.rmSync(proposalsFile, { force: true });
-    const ptyCli = cp.spawnSync(process.execPath, [__dirname, "--probe-pty"], { encoding: "utf8", timeout: 40000 });
+    const ptyCli = cp.spawnSync(process.execPath, [__dirname, ...SUB_FLAGS, "--probe-pty"], { encoding: "utf8", timeout: 40000 });
     ok(tr("--probe-pty: proves the terminal on this system and exits with 0 (also runs in the packaged app and in CI)"), ptyCli.status === 0 && /^OK$/m.test(ptyCli.stdout), `${ptyCli.status}`);
 
     // ================= AUTOMATIC APPROVAL (default) and the LOCK in the gear. Everything above ran with the lock ON (define(true) at the start).

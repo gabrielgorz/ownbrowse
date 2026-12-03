@@ -789,7 +789,10 @@ function installFullUpdate(version) {
   if (!win || win.isDestroyed() || updateInfo?.code?.state !== "full" || updateRelease?.version !== version || !UPDATES.isNewer(version, codeVersion())) return false;
   return updateInstaller(win, updateRelease, url => newTab(url));
 }
-ipcMain.handle("installer-update-start", (e, ...args) => isUpdateInterface(e) && !args.length && installFullUpdate(updateInfo?.version));
+function startInstallerUpdate(e, ...args) {
+  return isUpdateInterface(e) && !args.length && installFullUpdate(updateInfo?.version);
+}
+ipcMain.handle("installer-update-start", startInstallerUpdate);
 function openUpdateRelease() { if (updateInfo?.url) newTab(updateInfo.url); return !!updateInfo; }
 ipcMain.handle("update-open", (e, ...args) => isUpdateInterface(e) && !args.length && openUpdateRelease());
 async function installBannerUpdate(version) {
@@ -1631,7 +1634,7 @@ async function selftest() {
     srv4.close();
     // incompatible API: goes back to the default, warns, and does NOT touch the clone
     const editedSnapshot = cloneSnapshot(), manifest = path.join(clone, "interface.json");
-    fs.writeFileSync(manifest, JSON.stringify({ api: API_INTERFACE + 1 })); const snapshotWrongApi = cloneSnapshot();
+    fs.writeFileSync(manifest, JSON.stringify({ api: 1 })); const snapshotWrongApi = cloneSnapshot();
     ok(tr("incompatible API: uses the default interface and shows the notice"), await until(async () => !win.webContents.getURL().includes("/interface/index.html") && (await js("!document.querySelector('#error').hidden && /API/.test(document.querySelector('#error').textContent)")), 10000));
     ok(tr("incompatible API: the user's folder stays exactly as it was"), cloneSnapshot() === snapshotWrongApi && editedSnapshot !== undefined);
     // emergency: the clone goes aside and the default comes back
@@ -2539,9 +2542,9 @@ async function selftest() {
     const installerName = UPDATES.installerName("9.9.9", process.platform, process.arch, !!process.env.APPIMAGE);
     const installerBytes = "synthetic installer fixture";
     const installerHash = require("node:crypto").createHash("sha256").update(installerBytes).digest("hex");
-    let installerRequests = 0, installerChecksum = "0".repeat(64), installerRedirect = false;
+    let installerRequests = 0, checksumRequests = 0, installerChecksum = "0".repeat(64), installerRedirect = false;
     const srvRel = require("node:http").createServer((q, r) => {
-      if (q.url === "/dl/SHA256SUMS.txt") return r.end(`${installerChecksum}  ${installerName}\n`);
+      if (q.url === "/dl/SHA256SUMS.txt") { checksumRequests++; return r.end(`${installerChecksum}  ${installerName}\n`); }
       if (q.url === `/dl/${installerName}`) {
         installerRequests++;
         if (installerRedirect) { r.writeHead(302, { location: `http://fixture@127.0.0.1:${srvRel.address().port}/unexpected` }); return r.end(); }
@@ -2565,9 +2568,11 @@ async function selftest() {
       const before = [settingsPath, css].map(f => fs.readFileSync(f, "utf8"));
       const show = dialog.showMessageBox, open = shell.openPath, reveal = shell.showItemInFolder;
       const dialogs = [], opened = [];
-      let proceed = false;
+      let proceed = false, consentReply;
+      const consentMessage = tr("Download the full Ownbrowse installer for version {0}?", "9.9.9");
       dialog.showMessageBox = (_win, options) => {
         dialogs.push(options.message);
+        if (options.message === consentMessage) return consentReply ? consentReply : Promise.resolve({ response: 1 });
         if (options.signal) return new Promise(resolve => options.signal.addEventListener("abort", () => resolve({ response: 0 }), { once: true }));
         return Promise.resolve({ response: proceed && [tr("Open installer"), tr("Show file")].includes(options.buttons?.[1]) ? 1 : 0 });
       };
@@ -2575,13 +2580,29 @@ async function selftest() {
       shell.openPath = async file => { opened.push(file); return ""; };
       try {
         ok("installer: checking does not download or send the installer URL to the interface", installerRequests === 0 && !newer.assets);
+        const sender = win.webContents, senderFrame = sender.mainFrame;
+        ok("installer: rejects extra arguments, non-shell senders and subframes before prompting",
+          startInstallerUpdate({ sender, senderFrame }, "9.9.9") === false &&
+          startInstallerUpdate({ sender: releaseBanner.webContents, senderFrame: releaseBanner.webContents.mainFrame }) === false &&
+          startInstallerUpdate({ sender, senderFrame: {} }) === false && !dialogs.length);
+        let reply;
+        consentReply = new Promise(resolve => { reply = resolve; });
+        const first = js("nav.installerUpdateStart()");
+        const prompted = await until(() => dialogs.includes(consentMessage));
+        const repeated = await js("nav.installerUpdateStart()");
+        reply({ response: 0 });
+        const declined = await first;
+        consentReply = null;
+        ok("installer: repeated IPC shares no consent and cancelling transfers no checksum or installer",
+          prompted && !repeated.ok && !declined.ok && dialogs.filter(m => m === consentMessage).length === 1 &&
+          checksumRequests === 0 && installerRequests === 0 && !opened.length);
         const contents = releaseBanner.webContents;
         const { x, y } = await contents.executeJavaScript("(() => { const r = document.querySelector('#update').getBoundingClientRect(); return { x: r.x + r.width/2, y: r.y + r.height/2 }; })()");
         contents.debugger.attach("1.3");
         try {
           await contents.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
           await contents.debugger.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
-          ok("installer: a real banner click reaches main and gives feedback for a bad checksum",
+          ok("installer: a synthetic banner click reaches main and gives feedback for a bad checksum",
             await until(() => dialogs.includes(tr("The installer could not be downloaded, verified or opened. No update was applied."))) && installerRequests === 1 && !opened.length,
             JSON.stringify({ dialogs, installerRequests }));
         } finally { contents.debugger.detach(); }
@@ -2654,7 +2675,9 @@ async function selftest() {
       served.manifest = { ...man, electron: "1.0.0" }; const otherElectron = await js("nav.updateCheck()"), rOther = await start(); served.manifest = man;
       ok(tr("code update: a pack for another Electron is not offered and not installed (the full installer is needed)"), otherElectron.code?.state === "full" && !rOther.ok && untouched(), JSON.stringify([otherElectron.code, rOther]));
       await js("nav.codeUpdateRestart()").then(v => ok(tr("code update: restart is refused before an update was applied"), v === false));   // never reaches app.relaunch here
-      await js("nav.updateCheck()"); const good = await start(), cur = (() => { try { return JSON.parse(fs.readFileSync(path.join(codeDir, "current.json"), "utf8")); } catch { return null; } })();
+      await js("nav.updateCheck()");
+      ok("code update: the full installer IPC is refused when a code-only pack is ready", await js("nav.installerUpdateStart()") === false);
+      const good = await start(), cur = (() => { try { return JSON.parse(fs.readFileSync(path.join(codeDir, "current.json"), "utf8")); } catch { return null; } })();
       const there = f => fs.existsSync(path.join(codeDir, "9.9.9", f));
       ok(tr("code update: the good pack is unpacked, checked and made current (nothing runs yet)"), good.ok && good.version === "9.9.9" && cur?.version === "9.9.9" && there("src/main/main.js") && there("code-manifest.json") && there("node_modules/@xterm/xterm/lib/xterm.js") && !fs.existsSync(path.join(codeDir, "9.9.9.tmp")), JSON.stringify([good, cur]));
       const sub = cp.spawnSync(process.execPath, [ROOT, ...SUB_FLAGS, "--version"], { env: { ...process.env, OWNBROWSE_CODE_DIR: codeDir, OWNBROWSE_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-boot-")) }, encoding: "utf8", timeout: 30000 });

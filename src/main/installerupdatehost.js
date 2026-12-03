@@ -13,10 +13,7 @@ const MAX_INSTALLER = 512 * 1024 * 1024;
 module.exports = function createInstallerUpdate({ session, dialog, shell, TEST_MODE }) {
   let busy = false;
   return async function updateInstaller(win, release, openRelease) {
-    if (busy) {
-      await dialog.showMessageBox(win, { message: tr("An installer update is already running.") });
-      return { ok: false };
-    }
+    if (busy) return { ok: false };
     busy = true;
     let dir, cancel, retained = false;
     try {
@@ -33,6 +30,11 @@ module.exports = function createInstallerUpdate({ session, dialog, shell, TEST_M
         if (answer.response === 1 && !win.isDestroyed()) openRelease(release.url);
         return { ok: false };
       }
+      const consent = await dialog.showMessageBox(win, {
+        type: "question", message: tr("Download the full Ownbrowse installer for version {0}?", release.version),
+        detail: name, buttons: [tr("Cancel"), tr("Download")], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      if (consent.response !== 1 || win.isDestroyed()) return { ok: false };
       cancel = new AbortController();
       const progress = new AbortController();
       const waiting = dialog.showMessageBox(win, {
@@ -66,7 +68,7 @@ module.exports = function createInstallerUpdate({ session, dialog, shell, TEST_M
       const linux = process.platform === "linux";
       const detail = process.platform === "darwin" ? tr("Open the disk image and replace Ownbrowse.app in Applications. Do not uninstall Ownbrowse first.")
         : process.platform === "win32" ? tr("Open the installer and install over the existing Ownbrowse installation.")
-        : name.endsWith(".AppImage") ? tr("Use the verified AppImage as a portable app. Ownbrowse will not run it for you.")
+        : name.endsWith(".AppImage") ? tr("Move the verified AppImage to your preferred folder, mark it executable, and launch it yourself. Ownbrowse will only show the file.")
         : tr("Use your package manager to install the verified .deb over the existing installation.");
       const answer = await dialog.showMessageBox(win, {
         message: tr("The verified installer is ready."), detail,

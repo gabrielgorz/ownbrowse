@@ -1411,6 +1411,7 @@ async function selftest() {
     ok(tr("panels: turning the plugin off closes the panel tab and removes the panel from the list"), !tabs.some(a => a.id === panelTab.id) && (await js("nav.listPluginPanels()")).length === 0 && (await js("nav.openPluginPanel('clock-panel', 'clock')")).ok === false);
     await plugins.action.enable("clock-panel", true); await plugins.action.uninstall("clock-panel"); await wait(300);
 
+    // [selftest:passwords] (new checks of that work package go right here)
     // ================= NOTES (phase 6): one .md per note in userData, private; remove MOVES, never deletes
     const notesDir = notes.DIR, listNotes = () => js("nav.notesListState()");
     ok(tr("notes: starts empty"), (await listNotes()).length === 0);
@@ -1439,6 +1440,7 @@ async function selftest() {
     await js("document.querySelector('#review-yes').click()"); await wait(600);
     ok(tr("notes (screen): 'Delete the note' MOVES to notes/.removed (the note is not destroyed) and leaves the list"), !(await listNotes()).some(n => n.text === "Buy <i>milk</i>") && fs.readdirSync(notes.REM).length === 1 && fs.readFileSync(path.join(notes.REM, fs.readdirSync(notes.REM)[0]), "utf8").includes("Buy"));
 
+    // [selftest:page-ux] (new checks of that work package go right here)
     // ================= TAB ARCHIVE (phase 6): idle loose tabs leave the bar and stay recoverable; nothing is deleted
     const archiveFile = archiveHost.FILE, srvA = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end(tr("<html><title>Idle</title><body>x</body></html>")); }); await new Promise(r => srvA.listen(0, "127.0.0.1", r));
     const urlA = n => `http://127.0.0.1:${srvA.address().port}/${n}`, oldA = cfg.settings;
@@ -1465,6 +1467,7 @@ async function selftest() {
     ok(tr("archive: emptying clears the list"), (await js("nav.archiveList()")).length === 0);
     for (const a of tabs.filter(x => x.url.startsWith("http://127.0.0.1:" + srvA.address().port))) { a.pinned = false; closeTab(a.id); } srvA.close(); await wait(300);
 
+    // [selftest:library] (new checks of that work package go right here)
     // ================= BOOSTS (phase 6): CSS per site, proposed by the agent and turned on only by the person. Hermetic: only 127.0.0.1.
     const boostsFile = path.join(CONFIG, "boosts.json"), boostsApprovedFile = boosts.APPROVED_FILE, listBoosts = () => js("nav.boostsGetList()");
     const srvB = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<html><body><p id='p'>boost</p></body></html>"); }); await new Promise(r => srvB.listen(0, "127.0.0.1", r));
@@ -1501,6 +1504,7 @@ async function selftest() {
     ok(tr("boosts: turning off removes the CSS from the open page right away and empties the list"), (await colorOf(boostTab)) === "rgb(0, 0, 0)" && boosts.readApproved().length === 0 && (await listBoosts()).items.length === 0);
     closeTab(boostTab.id); srvB.close();
 
+    // [selftest:private] (new checks of that work package go right here)
     // ================= EMBEDDED TERMINAL (phase 5): hermetic, only /bin/sh and /bin/sleep (never your shell nor Claude Code)
     if (process.platform === "win32") ok(tr("terminal (selftest): skipped on Windows (the test shell is /bin/sh); the real terminal is checked by the probe-pty step"), true);
     else {
@@ -1646,6 +1650,7 @@ async function selftest() {
     await terminals.stopAll(); for (const a of tabs.filter(x => x.kind === "terminal")) closeTab(a.id); await wait(400);
     security.set(true);   // the rest of the run (and the next test) goes back to having the lock on
 
+    // [selftest:compat] (new checks of that work package go right here)
     // ================= WELCOME PAGE: a built-in isolated tab; its buttons ask only for fixed actions; it follows the language
     const tabsBeforeWelcome = tabs.length; HANDLERS["welcome"](); await wait(1200);
     const welcome = tabs.find(a => a.kind === "home"), wwc = welcome?.view.webContents;

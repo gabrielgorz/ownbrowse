@@ -29,23 +29,42 @@ The platform package itself is about 244 MB unpacked on macOS arm64 and 222 MB
 on Windows and Linux x64. Recheck installer size before publishing.
 
 The code-only pack includes no SDK binaries. `ownbrowse.codeUpdate: false`
-marks this release for installer-only delivery. The release job must omit both
-the code manifest and the tarball (maintained separately). An old app already
+marks this release for installer-only delivery. The release job on the integration
+branch skips both the code manifest and the tarball when that flag is false. An old app already
 offers the full installer when those assets are absent. Keep the actual
 Electron version; changing metadata cannot deliver missing native modules.
 
 ## Authentication and remaining work
 
-The SDK's `github.useLoggedInUser: true` can fall back to GitHub CLI auth, so do
-not use it for a CLI-free flow. The packaged-path fix still uses FFI. For login,
-use the SDK's GitHub.com browser OAuth flow with automatic login off. A clean
-unpacked probe returned an `open-url` step on `https://github.com`; it was
-cancelled without opening the URL or using credentials. Explicit
-`selectAccount` returned “This login provider does not support identity
-selection.” The SDK's empty mode also sets `COPILOT_DISABLE_KEYTAR=1`; do not
-silently approve plaintext storage. Verify secure login and eligibility before
-a real turn, and test the review/apply/undo path separately with fake responses.
-No proposal or provider UI is included here.
+GitHub documents explicit SDK tokens, including a fine-grained PAT
+(`github_pat_`). A PAT must belong to the user's personal account, not an
+organization, and have the **Copilot Requests** account permission. The SDK
+also lists OAuth user tokens (`gho_`, `ghu_`), but this change does not acquire
+or use them. Classic PATs (`ghp_`) are unsupported. The SDK requires Copilot
+entitlement for user-token requests. See [SDK authentication](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate)
+and [GitHub's fine-grained PAT requirements](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli).
+CLI setup is not needed to pass an explicit token.
+
+The pinned Node SDK accepts `github.token` with `github.useLoggedInUser: false`.
+Do not use the logged-in-user path, which can fall back to GitHub CLI, or the
+SDK OAuth path from the preflight, whose secure storage was not established.
+An authenticated implementation would need an explicit user-provided token
+kept in memory or Electron safeStorage, verified isolation from ambient runtime
+configuration, and a test with an eligible account and permission to make a
+real request. There is no token input, authenticated provider, model call or
+public Copilot option in this build.
+
+## Offline proposal preview
+
+Run `electron . --test --test-copilot` with a fresh temporary home and no
+inherited credentials. The built-in shell's + palette offers a test-only preview.
+The host accepts a bounded one-file edit: hex colors for named CSS variables,
+visual settings only, or validated shortcut bindings. It shows review text,
+applies only on confirmation, and keeps the most recent preimage in memory for
+Undo while the app is open. Apply and Undo check the current bytes before an
+atomic replacement. An external writer can still race the final check and rename;
+the filesystem does not provide compare-and-swap here. No test response sees
+local file contents, and no test talks to Copilot.
 
 Primary references: [SDK in-process runtime](https://github.com/microsoft/copilot-sdk/blob/main/docs/setup/in-process-runtime.md),
 [SDK bundled runtime](https://github.com/microsoft/copilot-sdk/blob/main/docs/setup/bundled-cli.md),

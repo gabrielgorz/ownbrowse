@@ -775,7 +775,25 @@ ipcMain.handle("welcome-setting", (e, key, value) => { const t = welcomeTab(); i
   let leftFactory = false;
   if (factory) { try { const u = readUi(); u.factory = false; const tmp = UI_FILE() + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(u)); fs.renameSync(tmp, UI_FILE()); } catch { /* best effort */ } setFactory(false, false); leftFactory = true; }   // choosing something means leaving the factory version (its choices are paused)
   return { ...writeSetting(key, value), leftFactory }; });   // only the welcome tab itself
-ipcMain.handle("ready", () => { loadConfig(); state(); return { ui: readUi(), factory, settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
+// The synthetic provider is reachable only in selftest and only from the built-in shell.
+const copilot = TEST_MODE ? require("./copilothost.js")(CONFIG, async request => {
+  await wait(150);
+  if (request === "test provider error") throw new Error();
+  if (request === "test invalid response") return '{"file":"../style.css","edit":{}}';
+  return '{"file":"style.css","edit":{"--accent":"#123456"}}';
+}, () => agent?.running || resetPending) : null;
+ipcMain.handle("copilot-preview", (e, action, ...args) => {
+  if (!copilot || !win || win.isDestroyed() || e.sender !== win.webContents ||
+      e.senderFrame !== win.webContents.mainFrame ||
+      e.senderFrame.url !== pathToFileURL(path.join(SRC, "shell", "index.html")).href) return { ok: false };
+  if (action === "ask" && args.length === 1) return copilot.ask(args[0]);
+  if (action === "cancel" && !args.length) return copilot.cancel();
+  if (typeof args[0] !== "string" || !/^[a-f0-9-]{36}$/.test(args[0])) return { ok: false };
+  if (action === "decide" && args.length === 2 && typeof args[1] === "boolean") return copilot.decide(...args);
+  if (action === "undo" && args.length === 1) return copilot.undo(args[0]);
+  return { ok: false };
+});
+ipcMain.handle("ready", () => { loadConfig(); state(); return { copilotPreview: !!copilot, ui: readUi(), factory, settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; position(); });
 ipcMain.on("new-tab", (_e, input) => newTab(typeof input === "string" ? input : undefined));
 ipcMain.on("close-tab", (_e, id) => closeTab(id));
@@ -987,6 +1005,51 @@ async function selftest() {
   const checks = [];
   const ok = (name, cond, extra = "") => { checks.push(cond); console.log(`  ${cond ? "ok    " : tr("FAILED")}  ${name}${extra ? " (" + extra + ")" : ""}`); };
   const settingsPath = path.join(CONFIG, "settings.json"), settingsOrig = fs.readFileSync(settingsPath, "utf8"), css = path.join(CONFIG, "style.css"), cssOrig = fs.readFileSync(css, "utf8");
+  // [selftest:copilot] Fake provider, built-in shell and synthetic config only.
+  async function copilotChecks() {
+    const contents = () => fs.readFileSync(css, "utf8"), original = contents();
+    const ask = request => js(`nav.copilotPreview("ask", ${JSON.stringify(request)})`);
+    const decide = (id, yes) => js(`nav.copilotPreview("decide", ${JSON.stringify(id)}, ${yes})`);
+    await until(() => js("copilotPreview"), 5000);
+    await js(`document.querySelector(".new-tab-row").click();
+      document.querySelector("#palette-input").value = "change accent";
+      document.querySelector("#palette-input").dispatchEvent(new Event("input"));`);
+    const item = `[...document.querySelectorAll("#palette-list li")].find(li => li.textContent.includes("Copilot"))`;
+    await until(() => js(`!!(${item})`), 5000);
+    await js(`(${item})?.click()`);
+    const reviewed = () => js('document.querySelector("#review-body").textContent.includes("#123456")');
+    ok("Copilot preview: + opens a text-only proposal without writing", await until(reviewed, 5000) && contents() === original);
+    await js('document.querySelector("#review-no").click()');
+    ok("Copilot preview: rejecting leaves the file untouched", contents() === original);
+    await js('askCopilot("change accent")');
+    await js('document.querySelector("#review-yes").click()');
+    ok("Copilot preview: Apply commits the reviewed bytes and reloads the style", await until(async () =>
+      (await js('getComputedStyle(document.documentElement).getPropertyValue("--accent")')).trim() === "#123456" &&
+      await js('document.querySelector("#review-no").textContent') === tr("Undo"), 6000) && contents().startsWith(original));
+    await js('document.querySelector("#review-no").click()');
+    ok("Copilot preview: Undo restores the exact snapshot", await until(() => contents() === original, 5000));
+    const active = ask("change accent");
+    const overlap = await ask("change accent");
+    await js('nav.copilotPreview("cancel")');
+    const canceled = await active;
+    ok("Copilot preview: errors, invalid responses, cancellation and overlapping asks do not write",
+      !overlap.ok && !canceled.ok && !(await ask("test provider error")).ok && !(await ask("test invalid response")).ok && contents() === original);
+    const stale = await ask("change accent"), external = original + "\n/* external edit */";
+    fs.writeFileSync(css, external);
+    ok("Copilot preview: stale approval and an invented ID cannot overwrite an external edit",
+      !(await decide("00000000-0000-0000-0000-000000000000", true)).ok && !(await decide(stale.id, true)).ok && contents() === external);
+    fs.writeFileSync(css, original);
+    const applied = await ask("change accent");
+    await decide(applied.id, true);
+    fs.writeFileSync(css, external);
+    ok("Copilot preview: stale Undo leaves the external edit untouched",
+      !(await js(`nav.copilotPreview("undo", "${applied.id}")`)).ok && contents() === external);
+    fs.writeFileSync(css, original);
+  }
+  if (process.argv.includes("--test-copilot")) {
+    try { await copilotChecks(); return exitApp(checks.every(Boolean) ? 0 : 1, "Copilot preview selftest finished"); }
+    catch (e) { return exitApp(1, String(e)); }
+  }
   async function compatChecks() {
     // user agent and hints: what the server receives on a navigation and what the page sees agree and carry no "Electron"
     let seen = {}; const pdf = Buffer.from("%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF\n");
@@ -1531,6 +1594,8 @@ async function selftest() {
     const badCli = cp.spawnSync(process.execPath, [ROOT, ...SUB_FLAGS, "--import", "/does/not/exist.md"], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
     ok(tr("--import: shows what it would find, imports NOTHING (bookmarks and history untouched) and exits with 1 if it fails"), cli.status === 0 && /Bookmarks: 3/.test(cli.stdout) && /NOTHING was imported/.test(cli.stdout) && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === bookmarksBeforeCli && fs.readFileSync(HISTORY_FILE(), "utf8") === historyBeforeCli && badCli.status === 1, `${cli.status}/${badCli.status}`);
     delete process.env.OWNBROWSE_PROFILES; fs.rmSync(importRoot, { recursive: true, force: true });
+
+    await copilotChecks();
 
     // ================= ASK THE AGENT via the "+" (FAKE agent: a script that edits files; the real Claude Code never runs in test)
     const appPayload = app.getPath("userData"), changeDir = path.join(appPayload, "changes"), approvalFile = path.join(appPayload, "agent.json");

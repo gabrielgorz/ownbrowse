@@ -1035,5 +1035,18 @@
  "Use the Private badge to close a private space.": "Use a etiqueta Privado para fechar um espaço privado.",
  "Delete the space «{0}»?": "Excluir o espaço «{0}»?",
  "Its {0} tabs will be closed and its logins and cookies erased. This cannot be undone.": "As {0} abas dele serão fechadas e os logins e cookies dele apagados. Não dá para desfazer.",
- "Delete space «{0}»…": "Excluir o espaço «{0}»…"
+ "Delete space «{0}»…": "Excluir o espaço «{0}»…",
+ "Another customization request is already open.": "Já há outro pedido de personalização aberto.",
+ "The customization proposal was invalid.": "A proposta de personalização era inválida.",
+ "Could not prepare the customization preview.": "Não foi possível preparar a prévia da personalização.",
+ "This customization preview is no longer open.": "Esta prévia de personalização não está mais aberta.",
+ "The file changed after review. No changes were applied.": "O arquivo mudou após a revisão. Nenhuma alteração foi aplicada.",
+ "Could not write the customization file.": "Não foi possível gravar o arquivo de personalização.",
+ "This customization cannot be undone now.": "Não é possível desfazer esta personalização agora.",
+ "The file was edited after applying. Undo left it untouched.": "O arquivo foi editado após a aplicação. A tentativa de desfazer não o alterou.",
+ "Preparing a synthetic preview…": "Preparando uma prévia simulada…",
+ "Copilot test preview": "Prévia de teste do Copilot",
+ "Review customization to {0}": "Revisar personalização de {0}",
+ "Customization applied": "Personalização aplicada",
+ "Synthetic response only": "Somente resposta simulada"
 }

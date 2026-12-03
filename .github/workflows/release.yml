@@ -46,8 +46,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --ignore-scripts          # only for the Electron version written into the code manifest
+      - name: Check code update flag
+        id: code-update
+        run: node -p '"enabled=" + (require("./package.json").ownbrowse?.codeUpdate !== false)' >> "$GITHUB_OUTPUT"
+      - if: steps.code-update.outputs.enabled == 'true'
+        run: npm ci --ignore-scripts          # only for the Electron version written into the code manifest
       - name: Code-only update pack
+        if: steps.code-update.outputs.enabled == 'true'
         run: node scripts/pack-code.js packages
       - uses: actions/download-artifact@v4
         with:

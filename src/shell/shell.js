@@ -482,6 +482,7 @@ function computeItems() {
     { label: tr("Install plugin…"), f: () => openPalette("plugin-install") },
     { label: tr("Manage plugins…"), f: () => openPalette("plugins") },
     { label: tr("New tab"), f: () => nav.newTab() },
+    { label: tr("Reopen closed tab"), f: () => nav.action("reopen-tab") },
     ...((currentTab?.kind || "page") === "page" ? [{ label: currentTab?.isBookmarked ? tr("Remove this page from bookmarks") : tr("Bookmark this page"), f: () => nav.bookmarkPage() }] : []),
     { label: tr("Clear the history"), f: () => nav.clearHistory() },
     ...(sitePerm.n ? [{ label: tr("Revoke the permissions of {0}", sitePerm.host), f: () => nav.revokePermissions() }] : []),

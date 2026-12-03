@@ -896,5 +896,21 @@
  "Check now": "Verificar agora",
  "settings.check_updates must be true or false": "settings.check_updates precisa ser true ou false",
  "Asks GitHub which release is the latest (it sees your IP address, nothing else) and only tells you. It never downloads or installs anything. On by default; turn it off here.": "Pergunta ao GitHub qual é a última versão (ele vê o seu endereço IP, mais nada) e só avisa você. Nunca baixa nem instala nada. Vem ligado; desligue aqui.",
- "No version has been published yet, so there is nothing newer.": "Ainda não há nenhuma versão publicada, então não há nada mais novo."
+ "No version has been published yet, so there is nothing newer.": "Ainda não há nenhuma versão publicada, então não há nada mais novo.",
+ "Open link in a new tab": "Abrir link em nova aba",
+ "Copy link address": "Copiar endereço do link",
+ "Open image in a new tab": "Abrir imagem em nova aba",
+ "Copy image address": "Copiar endereço da imagem",
+ "Save image as…": "Salvar imagem como…",
+ "Cut": "Recortar",
+ "Copy": "Copiar",
+ "Paste": "Colar",
+ "Select all": "Selecionar tudo",
+ "Search the web for \"{0}\"": "Pesquisar na web por \"{0}\"",
+ "Print…": "Imprimir…",
+ "Inspect element": "Inspecionar elemento",
+ "Zoom": "Zoom",
+ "could not save the zoom levels:": "não foi possível salvar os níveis de zoom:",
+ "Reopen closed tab": "Reabrir aba fechada",
+ "settings.restore_tabs must be true or false": "settings.restore_tabs deve ser true ou false"
 }

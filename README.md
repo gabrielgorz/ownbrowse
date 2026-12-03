@@ -21,13 +21,13 @@ npm run selftest   # opens, navigates, swaps style/layout, breaks the config on 
 An interface inspired by Arc (without its name, logo or icons): a sidebar with the current address, **favorites** (pinned tabs, in a grid),
 tabs with the site's icon, colored **spaces** (each with its own tabs; the background takes the space's color), the page as a rounded card and a **command bar**
 (`Cmd/Ctrl+T` new tab, `Cmd/Ctrl+L` go to: searches tabs, opens addresses, creates a space with "space Name", and runs commands). `Cmd/Ctrl+D` pins the tab.
-Spaces and pinned tabs persist between launches (`state.json` in the app's data folder). Also: search, back/forward/reload, the classic `"top"` layout,
+Spaces, pinned tabs and open tabs persist between launches (`state.json` in the app's data folder; open tabs come back asleep, `"restore_tabs": false` turns that off). Right-click menu, zoom (`Cmd/Ctrl` `+` `-` `0`, remembered per site), print (`Cmd/Ctrl+P`) and reopen closed tab (`Cmd/Ctrl+Shift+T`). Also: search, back/forward/reload, the classic `"top"` layout,
 theming by CSS, configurable keys, automatic interface reload, a red strip when a config file is invalid.
 
 Daily use: local **history** (shows up in the command bar; "Clear the history" wipes it), **downloads** with a panel and a sanitized file name, **find in page** (`Cmd/Ctrl+F`),
 **split view** (`Cmd/Ctrl+Shift+D`), a dark, light or system **theme** (`"theme"` in `settings.json`, also applies to sites), a **separate session per space** (each space has its own logins)
 and site permissions asked of you (what is not asked is denied). **Bookmarks** (a star next to the address, `Cmd/Ctrl+Alt+D`; they show up in the command bar), **reordering tabs by dragging** (dropping among the favorites pins; dropping in the list unpins) and a **permissions prompt** in the sidebar (camera, microphone, location, notifications: allow, deny or remember per site; "Revoke" in the command bar).
-Not yet: bookmark folders, printing, an incognito window.
+Not yet: bookmark folders, an incognito window.
 
 On macOS the window has no title bar (the three buttons sit over the sidebar). On Windows/Linux the native bar is used: the custom one has not been tested there yet.
 
@@ -46,7 +46,7 @@ docs/         architecture, decisions, specs, agent guides    site/    the proje
 250 MB installed (almost all of it is Chromium); a 113 MB .dmg installer. Memory with 6 tabs: 942 MB; with 5 sleeping: 460 MB (-51%). Dropping languages saved only 3 MB on the Mac (the weight is the engine). The app's own code is ~6 MB. Sleeping tabs is the only big memory lever.
 
 ## What it does NOT have (it is a prototype)
-Extensions, passwords, profiles, automatic updates (there is a check, on by default, that only tells you a new version exists; turn it off with `"check_updates": false`), an incognito window. The session does not persist between launches.
+Extensions, passwords, profiles, automatic updates (there is a check, on by default, that only tells you a new version exists; turn it off with `"check_updates": false`), an incognito window.
 
 ## Windows
 No Mac-specific code. **It has not run on Windows yet**: it was developed and tested on macOS. To package an `.exe`, use

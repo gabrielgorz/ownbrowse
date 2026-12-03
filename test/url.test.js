@@ -25,7 +25,7 @@ test("validate config", () => {
   assert.ok(validateKeys({ "T": "new-tab" }));
 });
 test("cleanState: accepts the good, discards junk and dangerous scheme", () => {
-  const good = { version: 1, spaces: [{ id: 1, name: "Main", color: "#7c7cf5", pinnedTabs: [{ url: "https://a.com/", title: "A", favicon: "https://a.com/i.png" }] }], activeSpace: 1 };
+  const good = { version: 2, spaces: [{ id: 1, name: "Main", color: "#7c7cf5", pinnedTabs: [{ url: "https://a.com/", title: "A", favicon: "https://a.com/i.png" }], tabs: [] }], activeSpace: 1 };
   assert.deepEqual(cleanState(good), good);
   const dirty = { spaces: [{ id: 1, name: "X", color: "red", pinnedTabs: [] }, { id: 2, name: "Y", color: "#112233", pinnedTabs: [{ url: "javascript:1" }, { url: "file:///x" }, { url: "https://ok.com", favicon: "javascript:1" }] }], activeSpace: 99 };
   const r = cleanState(dirty);
@@ -36,10 +36,54 @@ test("cleanState: accepts the good, discards junk and dangerous scheme", () => {
   assert.equal(cleanState(null), null);
   const { version, ...noVersion } = good;
   assert.deepEqual(cleanState(noVersion), good);                          // old file, without the field, is read as version 1
-  assert.equal(cleanState({ ...good, version: 2 }), null);                 // from a future version: does not interpret
+  assert.equal(cleanState({ ...good, version: 3 }), null);                 // from a future version: does not interpret
   assert.equal(cleanState({ ...good, version: "1" }), null);
   assert.ok(futureState({ version: 99 }) && !futureState(good) && !futureState(null));
   assert.equal(cleanState({ spaces: [] }), null);
+});
+test("cleanState: open tabs are http(s) only, capped at 200, and a version 1 file reads as no open tabs", () => {
+  const sp = tabs => ({ version: 2, spaces: [{ id: 1, name: "M", color: "#7c7cf5", pinnedTabs: [], tabs }], activeSpace: 1 });
+  const r = cleanState(sp([{ url: "https://a.com/", title: "A", active: true }, { url: "javascript:1" }, { url: "file:///etc/passwd" }, { url: "data:text/html,x" }, { url: "about:blank" }, { url: "ownbrowse:welcome" }, null, 5, { url: 7 }, { url: "http://b.com/", title: "x".repeat(999), active: "yes" }]));
+  assert.deepEqual(r.spaces[0].tabs.map(t => [t.url, t.active]), [["https://a.com/", true], ["http://b.com/", false]]);
+  assert.equal(r.spaces[0].tabs[1].title.length, 200);
+  assert.equal(cleanState(sp(Array.from({ length: 300 }, (_, i) => ({ url: "https://a.com/" + i })))).spaces[0].tabs.length, 200);
+  assert.equal(cleanState(sp("nope")).spaces[0].tabs.length, 0);
+  assert.deepEqual(cleanState({ version: 1, spaces: [{ id: 1, name: "M", color: "#7c7cf5", pinnedTabs: [] }], activeSpace: 1 }).spaces[0].tabs, []);
+});
+
+const PX = require("../src/main/pageux.js");
+test("page ux: zoom steps go 25%..500%, 0 resets, and the origin store is cleaned and capped", () => {
+  assert.equal(PX.zoomStep(1, 1), 1.1); assert.equal(PX.zoomStep(1, -1), 0.9); assert.equal(PX.zoomStep(1.2, 1), 1.25); assert.equal(PX.zoomStep(1.2, -1), 1.1); assert.equal(PX.zoomStep(3, 0), 1);
+  assert.equal(PX.zoomStep(5, 1), 5); assert.equal(PX.zoomStep(0.25, -1), 0.25); assert.equal(PX.zoomStep(NaN, 1), 1.1);
+  const m = {}; PX.setZoom(m, "https://a.com", 1.5); assert.deepEqual(m, { "https://a.com": 1.5 }); PX.setZoom(m, "https://a.com", 1); assert.deepEqual(m, {});
+  const hostile = { version: 1, origins: { "https://ok.com": 2, "javascript:1": 2, "file:///x": 2, "https://big.com": 99, "https://neg.com": -1, "https://str.com": "2", "https://one.com": 1, "https://a.com/path": 2 } };
+  assert.deepEqual(PX.cleanZoom(hostile), { "https://ok.com": 2 });
+  assert.deepEqual(PX.cleanZoom("x"), {}); assert.deepEqual(PX.cleanZoom({ version: 9, origins: { "https://ok.com": 2 } }), {});
+  const big = { version: 1, origins: Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`https://h${i}.com`, 2])) };
+  assert.equal(Object.keys(PX.cleanZoom(big)).length, 500);
+  const m2 = {}; for (let i = 0; i < 501; i++) PX.setZoom(m2, `https://h${i}.com`, 2); assert.equal(Object.keys(m2).length, 500); assert.ok(!m2["https://h0.com"]);
+});
+test("page ux: the closed-tab stack keeps only real, non-private pages, at most 25", () => {
+  const st = [];
+  for (const a of [{ url: "about:blank" }, { url: "https://p.com", private: true }, { url: "https://k.com", kind: "terminal" }, { url: "https://pin.com", pinned: true }, { url: "file:///x" }, { url: "https://a.com", title: "A", space: 2 }]) PX.pushClosed(st, a);
+  assert.deepEqual(st, [{ url: "https://a.com", title: "A", space: 2 }]);
+  for (let i = 0; i < 40; i++) PX.pushClosed(st, { url: "https://x.com/" + i, space: 1 });
+  assert.equal(st.length, 25); assert.equal(st.at(-1).url, "https://x.com/39");
+});
+test("page ux: the context-menu model for link, image, selection, editable and page", () => {
+  const ids = p => PX.menuModel(p, { canGoBack: true }).map(i => i === "sep" ? "-" : i.id).join(",");
+  assert.equal(ids({ linkURL: "https://a.com/x" }), "open-link,copy-link,-,inspect");
+  assert.equal(ids({ linkURL: "javascript:alert(1)" }), "back,forward,reload,-,print,-,inspect");   // a hostile link is not offered
+  assert.equal(ids({ mediaType: "image", srcURL: "https://a.com/i.png" }), "open-image,copy-image-url,save-image,-,inspect");
+  assert.equal(ids({ mediaType: "image", srcURL: "data:image/png;base64,AA" }), "back,forward,reload,-,print,-,inspect");
+  assert.equal(ids({ linkURL: "https://a.com", mediaType: "image", srcURL: "https://a.com/i.png" }), "open-link,copy-link,-,open-image,copy-image-url,save-image,-,inspect");
+  assert.equal(ids({ selectionText: "hello world" }), "copy,search,-,inspect");
+  const s = PX.menuModel({ selectionText: "x".repeat(100) }).find(i => i.id === "search"); assert.ok(s.label.length < 60 && s.arg.length === 100);
+  assert.equal(ids({ isEditable: true, editFlags: { canPaste: true } }), "cut,copy,paste,select-all,-,inspect");
+  assert.equal(ids({ isEditable: true, misspelledWord: "teh", dictionarySuggestions: ["the", "ten"] }), "replace-word,replace-word,-,cut,copy,paste,select-all,-,inspect");
+  const ed = PX.menuModel({ isEditable: true, editFlags: { canPaste: true } }); assert.equal(ed.find(i => i.id === "paste").enabled, true); assert.equal(ed.find(i => i.id === "cut").enabled, false);
+  assert.equal(ids({}), "back,forward,reload,-,print,-,inspect");
+  assert.equal(PX.menuModel({}, { canGoBack: false }).find(i => i.id === "back").enabled, false);
 });
 
 const { generateGuide, readCss, settingsSchema, keysSchema } = require("../src/main/guide.js");

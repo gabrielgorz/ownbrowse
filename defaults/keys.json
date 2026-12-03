@@ -14,5 +14,14 @@
   "CommandOrControl+B": "toggle-sidebar",
   "CommandOrControl+Shift+N": "notes",
   "CommandOrControl+Shift+D": "split-screen",
-  "CommandOrControl+Alt+D": "bookmark-page"
+  "CommandOrControl+Alt+D": "bookmark-page",
+  "CommandOrControl+Shift+T": "reopen-tab",
+  "CommandOrControl+P": "print-page",
+  "CommandOrControl+=": "zoom-in",
+  "CommandOrControl+Plus": "zoom-in",
+  "CommandOrControl+numadd": "zoom-in",
+  "CommandOrControl+-": "zoom-out",
+  "CommandOrControl+numsub": "zoom-out",
+  "CommandOrControl+0": "zoom-reset",
+  "CommandOrControl+num0": "zoom-reset"
 }

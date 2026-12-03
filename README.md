@@ -35,6 +35,7 @@ On macOS the window has no title bar (the three buttons sit over the sidebar). O
 Signing costs money every year, so the installers are **not signed**: your system will warn you the first time. That is expected. Download from the [Releases](https://github.com/gabrielgorz/ownbrowse/releases) page and, if you want, check the file first (below).
 
 - **macOS** (`.dmg`, Apple silicon): open the dmg and drag Ownbrowse to Applications. The first launch is blocked ("Apple cannot check it"). Open **System Settings > Privacy & Security**, scroll down and press **Open Anyway** next to Ownbrowse, then confirm. Or, in a terminal: `xattr -dr com.apple.quarantine /Applications/Ownbrowse.app`.
+  **If macOS says "Ownbrowse is damaged and can't be opened"** (builds before 0.2.2 had a broken signature and the system gives no button for it), run `xattr -cr /Applications/Ownbrowse.app` in a terminal and open it again. From 0.2.2 on the app carries a valid ad hoc signature and you get the normal "unidentified developer" prompt above.
 - **Windows** (`.exe`): when SmartScreen says "Windows protected your PC", press **More info**, then **Run anyway**.
 - **Linux**: AppImage: `chmod +x Ownbrowse-*.AppImage && ./Ownbrowse-*.AppImage`. Debian/Ubuntu: `sudo apt install ./Ownbrowse-*.deb`.
 

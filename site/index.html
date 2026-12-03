@@ -105,6 +105,7 @@ details.how { margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line
 <p class="note">Signing costs money every year, so the installers are unsigned. The warning is expected.</p>
 <ul>
 <li><span><b>macOS:</b> drag the app to Applications. The first launch is blocked. Open <i>System Settings &rsaquo; Privacy &amp; Security</i>, scroll down and press <b>Open Anyway</b>. Or run <code>xattr -dr com.apple.quarantine /Applications/Ownbrowse.app</code> in a terminal.</span></li>
+<li><span><b>macOS says "damaged and can't be opened"?</b> That is the 0.2.1 and older build (broken signature). Run <code>xattr -cr /Applications/Ownbrowse.app</code> in a terminal and open it again. From 0.2.2 you get the normal prompt above.</span></li>
 <li><span><b>Windows:</b> in the SmartScreen window press <b>More info</b>, then <b>Run anyway</b>.</span></li>
 <li><span><b>Linux:</b> <code>chmod +x Ownbrowse-*.AppImage &amp;&amp; ./Ownbrowse-*.AppImage</code>, or <code>sudo apt install ./Ownbrowse-*.deb</code>.</span></li>
 </ul>

@@ -1,6 +1,6 @@
 {
   "name": "ownbrowse",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "ownbrowse": {
     "updateRepo": "gabrielgorz/ownbrowse"
   },
@@ -59,7 +59,8 @@
       },
       "files": [
         "!**/node_modules/node-pty/prebuilds/{win32,linux}-*/**"
-      ]
+      ],
+      "identity": null
     },
     "win": {
       "target": [
@@ -83,7 +84,8 @@
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "asarUnpack": [
       "**/node_modules/node-pty/**"
-    ]
+    ],
+    "afterPack": "scripts/adhoc-sign.js"
   },
   "author": {
     "name": "gabrielgorz",

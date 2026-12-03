@@ -106,7 +106,7 @@
         "deb"
       ],
       "category": "Network",
-      "maintainer": "gabrielgorz <gabrielgorz@users.noreply.github.com>",
+      "maintainer": "gabrielgorz <26262896+gabrielgorz@users.noreply.github.com>",
       "files": [
         "!**/node_modules/node-pty/prebuilds/{darwin,win32}-*/**"
       ]

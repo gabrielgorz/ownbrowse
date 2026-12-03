@@ -244,7 +244,8 @@ async function openSettings() {   // the gear: preferences in groups; the approv
       el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Look for new versions once a day") }), el("span", { className: "rev-note", textContent: updateCfg.configured ? tr("Asks GitHub which release is the latest (it sees your IP address, nothing else) and only tells you. It never downloads or installs anything. On by default; turn it off here.") : tr("Not available yet: this build has no update source.") })), updatesBox),
       el("button", { className: "rev-button", textContent: tr("Check now"), onclick: () => { closeAgentOverlay(); checkUpdatesNow(); } }),
       codeReady() ? el("button", { className: "rev-button", textContent: codeLabel(), onclick: () => { closeAgentOverlay(); updateNow(); } }) : null,
-      updateInfo?.code?.state === "full" ? el("div", { className: "rev-note", textContent: tr("Version {0} needs the full installer (it changes more than the code).", updateInfo.version) }) : null),
+      updateInfo?.code?.state === "full" ? el("div", { className: "rev-note", textContent: tr("Version {0} needs the full installer (it changes more than the code).", updateInfo.version) }) : null,
+      updateInfo ? el("button", { className: "rev-button", textContent: tr("What changed"), onclick: () => { closeAgentOverlay(); nav.updateOpen(); } }) : null),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Factory version") }),
       el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Use the factory version") }), el("span", { className: "rev-note", textContent: tr("The browser as it ships. Your settings, style, shortcuts, interface copy, logo and plugin styles are paused, not deleted: turn this off to get them back.") })), factorySwitch)),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Security") }),
@@ -561,7 +562,7 @@ function setSidebar(collapsed) { document.body.classList.toggle("sidebar-collaps
 const toggleSidebar = () => { if (document.body.dataset.tabLayout === "arc") setSidebar(!document.body.classList.contains("sidebar-collapsed")); };
 for (const id of ["#sidebar-toggle", "#sidebar-reveal"]) { $(id).replaceChildren(icon("sidebar")); $(id).onclick = toggleSidebar; }
 nav.onToggleSidebar(toggleSidebar);
-nav.onUpdate(i => { const first = !updateInfo && i; updateInfo = i; if (first) showNotice(tr("Update"), codeReady() ? tr("Version {0} is available. Open the command bar and choose «Update now».", i.version) : tr("Version {0} is available. Open the command bar and choose «Update available».", i.version)); });
+nav.onUpdate(i => { updateInfo = i; });
 nav.updateState().then(s => { updateInfo = s.info; });
 // Resizable sidebar: drag the edge, double-click for the default. The width is a per-person convenience (ui.json), kept within limits.
 const SIDEBAR_MAX = 560, sidebarMin = () => document.body.classList.contains("mac") ? 250 : 180;   // on macOS the 4 top buttons must fit beside the window buttons (read late: "mac" is set when the main process answers)

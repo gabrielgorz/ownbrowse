@@ -82,7 +82,7 @@ Each tab is a `WebContentsView`. Its page is drawn by the main process **on top 
 
 `state.json` has a `version` field (today 2: version 2 added the open tabs; a version 1 file reads as no open tabs). A file from a **newer** version than the app is kept aside (`state.json.future-version-<time>`) instead of being read or overwritten.
 
-Known gaps: no printing, no incognito window, no bookmark folders.
+Known gaps: no extensions (decided), no DRM video, passkeys unconfirmed, no sync.
 
 ## 4. Trust boundaries
 

@@ -1748,7 +1748,8 @@ async function selftest() {
     const libBookmarksFile = () => JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"));
     bookmarks = [{ url: "https://lib-a.test/", title: "Lib A", t: 1 }, { url: "https://lib-b.test/", title: "Lib B", t: 2 }]; bookFolders = []; saveBookmarks();
     hist.clear(); const dayAt = (d, h) => new Date(2024, 4, d, h).getTime();
-    for (const [u, t] of [["https://old-1.test/", dayAt(1, 9)], ["https://old-2.test/", dayAt(1, 18)], ["https://new-1.test/", dayAt(2, 10)]]) hist.set(u, { url: u, title: "H " + u, t }); saveHistory();
+    const historyWas = cfg.settings.history; cfg.settings.history = false;   // no page may add a row while this block counts them (a late load from an earlier block did)
+    hist.clear(); for (const [u, t] of [["https://old-1.test/", dayAt(1, 9)], ["https://old-2.test/", dayAt(1, 18)], ["https://new-1.test/", dayAt(2, 10)]]) hist.set(u, { url: u, title: "H " + u, t }); saveHistory();
     const nLib0 = tabs.length; HANDLERS["bookmarks-page"](); await wait(1500);
     const libB = libTab("bookmarks");
     ok("library: the bookmarks action opens ONE tab of kind library, active, that is not bookmarkable nor navigable", !!libB && libB.kind === "library" && active === libB.id && tabs.length === nLib0 + 1 && libB.url === "ownbrowse:bookmarks" && (HANDLERS["pin-tab"](), !libB.pinned) && (HANDLERS["bookmark-page"](), !bookmarked.has(libB.url)));
@@ -1785,11 +1786,14 @@ async function selftest() {
     // history page
     HANDLERS["history-page"](); await wait(1200);
     const libH = libTab("history");
-    ok("library: the history page lists by day (2 days, 3 entries)", !!libH && await until(async () => (await libJs(libH, "document.querySelectorAll('h2').length + ':' + document.querySelectorAll('.row').length")) === "2:3"));
+    const histShape = async () => libH ? await libJs(libH, "document.querySelectorAll('h2').length + ':' + document.querySelectorAll('.row').length + ' ' + [...document.querySelectorAll('.row')].map(r => r.textContent.slice(0, 30)).join(' | ')") : "no tab";
+    const histOk = !!libH && await until(async () => (await histShape()).startsWith("2:3 "));
+    ok("library: the history page lists by day (2 days, 3 entries)", histOk, `${await histShape()} | hist=${[...hist.keys()].join()}`);
     const hOne = await libCall(libH, "delete", { url: "https://old-1.test/" }), hDay = await libCall(libH, "delete-day", { day: "2024-05-01" }), hBadDay = await libCall(libH, "delete-day", { day: "x" });
     ok("library: delete one history entry and a whole day (and the file follows)", hOne.ok && hDay.ok && !hBadDay.ok && [...hist.keys()].join() === "https://new-1.test/" && fs.readFileSync(HISTORY_FILE(), "utf8").trim().split("\n").length === 1);
     const hVerbBad = await libCall(libH, "folder-create", { name: "x" });
     ok("library: a bookmarks verb on the history page does nothing", !hVerbBad.ok);
+    cfg.settings.history = historyWas;
     // downloads page: remove from the list never deletes the file
     const dlFile = path.join(app.getPath("downloads"), "lib-test.txt"); fs.writeFileSync(dlFile, "keep me");
     downloads.unshift({ id: nextDl++, name: "lib-test.txt", pathStr: dlFile, received: 7, total: 7, state: "completed", item: null }, { id: nextDl++, name: "run-me.sh", pathStr: dlFile, received: 7, total: 7, state: "completed", item: null }); sendDownloads();

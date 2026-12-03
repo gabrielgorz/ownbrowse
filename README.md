@@ -27,7 +27,7 @@ theming by CSS, configurable keys, automatic interface reload, a red strip when 
 Daily use: local **history** (shows up in the command bar; "Clear the history" wipes it), **downloads** with a panel and a sanitized file name, **find in page** (`Cmd/Ctrl+F`),
 **split view** (`Cmd/Ctrl+Shift+D`), a dark, light or system **theme** (`"theme"` in `settings.json`, also applies to sites), a **separate session per space** (each space has its own logins)
 and site permissions asked of you (what is not asked is denied). **Bookmarks** (a star next to the address, `Cmd/Ctrl+Alt+D`; they show up in the command bar), **reordering tabs by dragging** (dropping among the favorites pins; dropping in the list unpins) and a **permissions prompt** in the sidebar (camera, microphone, location, notifications: allow, deny or remember per site; "Revoke" in the command bar).
-Not yet: bookmark folders, an incognito window.
+**New in 0.2:** a **password manager** (save, fill and manage logins, encrypted with the system keychain, never in plain text), a **right-click menu**, **zoom** per site, **printing**, **reopen closed tab** (`Cmd/Ctrl+Shift+T`), **open tabs restored** after a restart, pages for **bookmarks (with folders), history and downloads**, a **private space** (nothing saved) and **spellcheck**, plus a Chrome-shaped user agent for better site compatibility.
 
 On macOS the window has no title bar (the three buttons sit over the sidebar). On Windows/Linux the native bar is used: the custom one has not been tested there yet.
 
@@ -45,8 +45,8 @@ docs/         architecture, decisions, specs, agent guides    site/    the proje
 ## Lightness (measured on macOS, Electron 45)
 250 MB installed (almost all of it is Chromium); a 113 MB .dmg installer. Memory with 6 tabs: 942 MB; with 5 sleeping: 460 MB (-51%). Dropping languages saved only 3 MB on the Mac (the weight is the engine). The app's own code is ~6 MB. Sleeping tabs is the only big memory lever.
 
-## What it does NOT have (it is a prototype)
-Extensions, passwords, profiles, automatic updates (there is a check, on by default, that only tells you a new version exists; turn it off with `"check_updates": false`), an incognito window.
+## What it does NOT have
+Extensions (a decision), profiles, sync, DRM video (Netflix and similar: stock Electron has no Widevine), and passkeys are not confirmed. Updates are manual: there is a check, on by default, that only tells you a new version exists (turn it off with `"check_updates": false`). Real Google sign-in and Windows/Linux day-to-day use are **not verified** yet.
 
 ## Windows
 No Mac-specific code. **It has not run on Windows yet**: it was developed and tested on macOS. To package an `.exe`, use

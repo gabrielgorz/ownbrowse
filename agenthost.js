@@ -11,51 +11,56 @@ const S = require("./seals.js");
 
 const MAX_FILES = 5000, MAX_BYTES = 50 * 1024 * 1024, MAX_TIME_MS = 5 * 60 * 1000, MAX_OUTPUT = 200 * 1024, KEEP = 20;
 
-module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneInterface }) {
+module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneInterface, preferred }) {
   const AGENT_APPROVAL_FILE = path.join(DATA_DIR, "agent.json"), CHANGES_DIR = path.join(DATA_DIR, "changes");   // OUTSIDE the config folder, where the agent writes
   const pendingMap = new Map(); let nextPending = 1, running = null;
 
   // ------------------------------------------------------------ find the agent
   function isExecutable(filePath) { try { const st = fs.statSync(filePath); return st.isFile() && (process.platform === "win32" || (st.mode & 0o111) !== 0); } catch { return false; } }
-  function findClaude() {
+  function findAgent() {
     if (TEST_MODE) return process.env.OWNBROWSE_FAKE_AGENT ? { agent: "fake", pathStr: process.env.OWNBROWSE_FAKE_AGENT } : null;   // in test only the fake agent
-    const names = process.platform === "win32" ? ["claude.exe"] : ["claude"];   // .cmd/.bat would need a shell: refused on purpose
-    for (const dir of (process.env.PATH || "").split(path.delimiter)) for (const n of names) { const c = path.join(dir, n); if (dir && isExecutable(c)) return { agent: "claude", pathStr: c }; }
-    if (process.platform !== "win32") {   // an app opened from Finder does not inherit the terminal's PATH (nvm, global npm): ask the login shell
-      try { const output = execFileSync(process.env.SHELL || "/bin/zsh", ["-lic", "command -v claude"], { timeout: 6000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").pop();
-        if (path.isAbsolute(output) && isExecutable(output)) return { agent: "claude", pathStr: output }; } catch { /* no login shell or no claude */ }
+    const pref = typeof preferred === "function" ? preferred() : "auto", ids = A.AGENT_IDS.includes(pref) ? [pref] : A.AGENT_IDS;
+    for (const id of ids) {
+      const names = A.AGENTS[id].names.map(n => process.platform === "win32" ? n + ".exe" : n);   // .cmd/.bat would need a shell: refused on purpose
+      for (const dir of (process.env.PATH || "").split(path.delimiter)) for (const n of names) { const c = path.join(dir, n); if (dir && isExecutable(c)) return { agent: id, pathStr: c }; }
+      if (process.platform !== "win32") {   // an app opened from Finder does not inherit the terminal's PATH (nvm, global npm): ask the login shell
+        try { const output = execFileSync(process.env.SHELL || "/bin/zsh", ["-lic", `command -v ${A.AGENTS[id].names[0]}`], { timeout: 6000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").pop();
+          if (path.isAbsolute(output) && isExecutable(output)) return { agent: id, pathStr: output }; } catch { /* no login shell or not installed */ }
+      }
     }
     return null;
   }
+  const labelOf = agent => agent === "fake" ? tr("test agent") : A.AGENTS[agent]?.label || agent;
   // What will be run: the program and its arguments. The fake agent (test only) runs as a Node script inside Electron itself.
-  const howToRun = approvedEntries => approvedEntries.agent === "fake" ? { cmd: process.execPath, args: [approvedEntries.pathStr], env: { ELECTRON_RUN_AS_NODE: "1" } } : { cmd: approvedEntries.pathStr, args: A.argvClaude(), env: {} };
-  const visible = approvedEntries => approvedEntries.agent === "fake" ? tr("{0} {1}   (test agent)", process.execPath, approvedEntries.pathStr) : A.visibleCommand(approvedEntries.pathStr);
+  const howToRun = approvedEntries => approvedEntries.agent === "fake" ? { cmd: process.execPath, args: [approvedEntries.pathStr], env: { ELECTRON_RUN_AS_NODE: "1" } } : { cmd: approvedEntries.pathStr, args: A.argvFor(approvedEntries.agent, CONFIG), env: {} };
+  const visible = approvedEntries => approvedEntries.agent === "fake" ? tr("{0} {1}   (test agent)", process.execPath, approvedEntries.pathStr) : A.visibleCommand(approvedEntries.pathStr, approvedEntries.agent, CONFIG);
 
   // ------------------------------------------------------------ approval (sealed: the agent cannot forge it)
-  const approvalBody = a => ({ version: 1, agent: a.agent, pathStr: a.pathStr, argv: a.agent === "fake" ? [] : A.argvClaude() });
+  const approvalBody = a => ({ version: 1, agent: a.agent, pathStr: a.pathStr, argv: a.agent === "fake" ? [] : A.argvFor(a.agent, CONFIG) });
   function readApproval() {
     try {
       const r = JSON.parse(fs.readFileSync(AGENT_APPROVAL_FILE, "utf8"));
-      if (!r || typeof r.pathStr !== "string" || !["claude", "fake"].includes(r.agent)) return null;
+      if (!r || typeof r.pathStr !== "string" || ![...A.AGENT_IDS, "fake"].includes(r.agent)) return null;
       if (!S.verify(key(), approvalBody(r), r.sealValue)) return null;                        // edited outside the browser, or the command changed (argv)
       if (!isExecutable(r.pathStr) && r.agent !== "fake") return null;
       if (r.agent === "fake" && !TEST_MODE) return null;
+      const pref = typeof preferred === "function" ? preferred() : "auto"; if (A.AGENT_IDS.includes(pref) && r.agent !== pref) return null;   // the person chose another program: it needs its own approval
       return r;
     } catch { return null; }
   }
   function state() {
-    const approvedEntries = readApproval(); if (approvedEntries) return { approved: true, agent: approvedEntries.agent === "claude" ? "Claude Code" : tr("test agent"), command: visible(approvedEntries) };
-    const found = findClaude(); return { approved: false, available: !!found, agent: found ? (found.agent === "claude" ? "Claude Code" : tr("test agent")) : null };
+    const approvedEntries = readApproval(); if (approvedEntries) return { approved: true, agent: labelOf(approvedEntries.agent), command: visible(approvedEntries) };
+    const found = findAgent(); return { approved: false, available: !!found, agent: found ? labelOf(found.agent) : null };
   }
   function prepare() {
-    const found = findClaude(); if (!found) throw new Error(tr("I could not find Claude Code on this computer (the `claude` command). Install it and sign in; then try again"));
+    const found = findAgent(); if (!found) throw new Error(tr("I could not find a supported AI program on this computer (claude, codex or gemini). Install one and sign in; then try again"));
     if (/\.(cmd|bat)$/i.test(found.pathStr)) throw new Error(tr("this program needs a shell to run; use claude.exe"));
     const id = nextPending++; pendingMap.set(id, found);
-    return { id, agent: found.agent === "claude" ? "Claude Code" : tr("test agent"), command: visible(found), folder: CONFIG };
+    return { id, agent: labelOf(found.agent), experimental: !!A.AGENTS[found.agent]?.experimental, command: visible(found), folder: CONFIG };
   }
   function approve(id) {
     const p = pendingMap.get(id); pendingMap.delete(id); if (!p) throw new Error(tr("the approval expired: ask again"));
-    const now = findClaude(); if (!now || now.pathStr !== p.pathStr) throw new Error(tr("the program moved since you read it: ask again"));   // no race between reading and approving
+    const now = findAgent(); if (!now || now.pathStr !== p.pathStr || now.agent !== p.agent) throw new Error(tr("the program moved since you read it: ask again"));   // no race between reading and approving
     const body = approvalBody(p), k = key(); if (!S.keyOk(k)) throw new Error(tr("no seal key"));
     fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(AGENT_APPROVAL_FILE, JSON.stringify({ ...body, approvedAt: Date.now(), sealValue: S.seal(k, body) }, null, 2));
   }

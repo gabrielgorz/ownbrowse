@@ -2,7 +2,7 @@
 // It is shown in an isolated tab; its buttons can only ask for a fixed list of actions (ACTIONS), never anything else.
 const ACTIONS = ["palette-new-tab", "ask-agent", "notes", "new-terminal", "boosts", "manage-plugins", "import-data", "settings", "archived-tabs"];
 // The preferences the welcome page (and the gear) may change, and their allowed values: one list for the page, the gear and the main process.
-const SETTINGS = { theme: ["dark", "light", "system"], language: ["auto", "en", "pt-BR"], favorites_view: ["icons", "list"], tab_layout: ["arc", "top"] };
+const SETTINGS = { theme: ["dark", "light", "system"], language: ["auto", "en", "pt-BR"], favorites_view: ["icons", "list"], tab_layout: ["arc", "top"], agent: ["auto", "claude", "codex", "gemini"] };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // "CommandOrControl+Shift+D" -> "⌘⇧D" on macOS, "Ctrl+Shift+D" elsewhere.
 function showKey(accel, mac) {

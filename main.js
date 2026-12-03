@@ -717,7 +717,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
     notify: (plugin, text) => win?.webContents.send("plugin-message", { plugin, text }), onChanged: () => loadConfig(), key: () => sealKey(true), createPanelTab: (view, meta) => openPanelTab(view, meta) });
   plugins.loadAll(); plugins.reapprove();
   importer = createImporter({ TEST_MODE });
-  agent = createAgent({ CONFIG, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), cloneInterface });
+  agent = createAgent({ CONFIG, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), cloneInterface, preferred: () => cfg.settings?.agent || "auto" });
   boosts = createBoosts({ CONFIG, automatic, DATA_DIR: app.getPath("userData"), key: () => sealKey(true), pages: () => tabs.filter(a => (a.kind || "page") === "page" && a.view && !a.view.webContents.isDestroyed()).map(a => a.view.webContents) });
   notes = createNotes({ DATA_DIR: app.getPath("userData") });
   archiveHost = createArchive({ DATA_DIR: app.getPath("userData"), openIt: u => newTab(u) });

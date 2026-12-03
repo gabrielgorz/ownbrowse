@@ -177,6 +177,7 @@ function openAgentApproval(rev) {
     el("div", { className: "rev-block" }, el("b", { textContent: tr("Exact command") }), el("div", { className: "rev-item", textContent: rev.command })),
     el("div", { className: "rev-block" }, el("b", { textContent: tr("What it will be able to do") }),
       el("div", { className: "rev-item", textContent: tr("read and edit files only inside ") + rev.folder }), el("div", { className: "rev-item", textContent: tr("will NOT be able to run commands or install plugins on its own") }), el("div", { className: "rev-item", textContent: tr("uses your account on ") + rev.agent + tr(" (account in your use)") })),
+    rev.experimental ? el("div", { className: "rev-block rev-alert" }, el("b", { textContent: tr("Experimental") }), el("div", { className: "rev-note", textContent: tr("This program is supported from its documentation and was not tested against the real program by the Ownbrowse maintainers. Check the exact command above; if something looks wrong, cancel.") })) : null,
     el("p", { className: "rev-note", textContent: tr("Before each request the browser takes a snapshot of your customization, shows what changed afterwards and lets you undo it. If someone changes this approval outside the browser, it stops being valid.") })], tr("Approve and continue"), tr("Cancel"));
 }
 function showAgentResult(r) {
@@ -192,13 +193,13 @@ function showAgentResult(r) {
 }
 async function openSettings() {   // the gear: preferences in groups; the approval lock is YOURS (kept sealed outside the folder the agent edits)
   const current = await nav.securityRead(); requireApprovalState = current.requireApproval; reviewType = "config";
-  const now = { theme: "dark", language: "auto", tab_layout: "arc", ...currentSettings, favorites_view: document.body.dataset.favoritesView === "list" ? "list" : "icons" };
+  const now = { theme: "dark", language: "auto", tab_layout: "arc", agent: "auto", ...currentSettings, favorites_view: document.body.dataset.favoritesView === "list" ? "list" : "icons" };
   const select = (id, key, options) => { const x = el("select", { id }, ...options.map(([value, label]) => el("option", { value, textContent: label }))); x.value = now[key]; x.addEventListener("change", () => nav.settingSet(key, x.value).then(r => { if (!r.ok) showNotice(tr("Settings"), r.error); })); return x; };   // live preview: it applies as soon as you pick it
   const row = (label, control, hint) => el("label", { className: "set-row" }, el("span", { className: "set-label" }, el("b", { textContent: label }), hint ? el("span", { className: "rev-note", textContent: hint }) : null), control);
   settingsOriginal = { ...now, factory: currentFactory };
   const plugins = await nav.listPlugins().catch(() => []);
   const factorySwitch = el("input", { type: "checkbox", id: "cfg-factory" }); factorySwitch.checked = currentFactory;
-  const lockAppearance = on => { for (const id of ["#cfg-theme", "#cfg-language", "#cfg-layout", "#cfg-favs"]) { const x = $(id); if (x) x.disabled = on; } };
+  const lockAppearance = on => { for (const id of ["#cfg-theme", "#cfg-language", "#cfg-layout", "#cfg-favs", "#cfg-agent"]) { const x = $(id); if (x) x.disabled = on; } };
   factorySwitch.addEventListener("change", () => { nav.uiSet({ factory: factorySwitch.checked }); lockAppearance(factorySwitch.checked); });   // live: the browser changes as you flip it
   const box = el("input", { type: "checkbox", id: "cfg-ask" }); box.checked = requireApprovalState;
   const note = el("div", { className: "rev-note", textContent: requireApprovalState ? tr("On: you see and approve each plugin, boost and terminal before it takes effect.") : tr("Off (default): plugins you install, and boosts and terminals the agent proposes, take effect without an approval screen.") });
@@ -210,6 +211,8 @@ async function openSettings() {   // the gear: preferences in groups; the approv
       row(tr("Language"), select("cfg-language", "language", [["auto", tr("Automatic")], ["en", "English"], ["pt-BR", "Português (Brasil)"]])),
       row(tr("Where the tabs are"), select("cfg-layout", "tab_layout", [["arc", tr("Sidebar")], ["top", tr("Top bar")]])),
       row(tr("Favorites in the sidebar"), select("cfg-favs", "favorites_view", [["icons", tr("Icons")], ["list", tr("List")]]))),
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("AI agent") }),
+      row(tr("Program that answers requests"), select("cfg-agent", "agent", [["auto", tr("First one found")], ["claude", "Claude Code"], ["codex", "Codex (experimental)"], ["gemini", "Gemini CLI (experimental)"]]), tr("Each program asks for your approval of its exact command the first time."))),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Plugins") }),
       ...(plugins.length ? plugins.map(p => el("div", { className: "set-row" }, el("span", { className: "set-label" }, el("b", { textContent: tr("{0} {1}", p.name, p.version) }), el("span", { className: "rev-note", textContent: p.status !== "ok" ? (p.status === "modified" ? tr("MODIFIED: turned off until you review") : p.status) : (p.enabled ? tr("active") : tr("disabled")) + ((p.commands || []).length ? " · " + p.commands.join(" · ") : "") })))) : [el("div", { className: "rev-note", textContent: tr("No plugins installed") })]),
       el("button", { className: "rev-button", textContent: tr("Manage plugins…"), onclick: () => { closeAgentOverlay(); openPalette("plugins"); } })),
@@ -245,7 +248,7 @@ function openTerminalApproval(res) {
 function closeReview(accept) {
   if (reviewType === "agent-working") { nav.agentCancel(); return; }   // the screen stays until the result arrives
   if (reviewType === "config") {
-    const value = $("#cfg-ask").checked, chosen = { theme: $("#cfg-theme").value, language: $("#cfg-language").value, tab_layout: $("#cfg-layout").value, favorites_view: $("#cfg-favs").value }, factoryNow = $("#cfg-factory").checked; closeAgentOverlay();
+    const value = $("#cfg-ask").checked, chosen = { theme: $("#cfg-theme").value, language: $("#cfg-language").value, tab_layout: $("#cfg-layout").value, favorites_view: $("#cfg-favs").value, agent: $("#cfg-agent").value }, factoryNow = $("#cfg-factory").checked; closeAgentOverlay();
     if (!accept) { if (settingsOriginal && factoryNow !== settingsOriginal.factory) nav.uiSet({ factory: settingsOriginal.factory });
       for (const [key, v] of Object.entries(chosen)) if (settingsOriginal && v !== settingsOriginal[key]) nav.settingSet(key, settingsOriginal[key]); return; }   // Cancel: the live preview is undone
     if (accept) nav.securitySave(value).then(x => { if (x.ok) requireApprovalState = x.requireApproval; showNotice(tr("Settings"), x.ok ? (x.requireApproval ? tr("now the browser asks for your approval") : tr("automatic approval on (default)")) : x.error); });

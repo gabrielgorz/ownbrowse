@@ -874,5 +874,13 @@
  "active": "ativo",
  "disabled": "desativado",
  "The factory version is on, so your own choices are paused. Picking one here turns it off.": "A versão de fábrica está ligada, então as suas escolhas estão pausadas. Escolher uma aqui desliga a versão de fábrica.",
- "Your settings, style and plugin styles are paused. Click to open the settings.": "Suas configurações, estilo e estilos de plugins estão pausados. Clique para abrir as configurações."
+ "Your settings, style and plugin styles are paused. Click to open the settings.": "Suas configurações, estilo e estilos de plugins estão pausados. Clique para abrir as configurações.",
+ "AI agent": "Agente de IA",
+ "Program that answers requests": "Programa que responde aos pedidos",
+ "First one found": "O primeiro encontrado",
+ "Each program asks for your approval of its exact command the first time.": "Cada programa pede a sua aprovação do comando exato na primeira vez.",
+ "Experimental": "Experimental",
+ "This program is supported from its documentation and was not tested against the real program by the Ownbrowse maintainers. Check the exact command above; if something looks wrong, cancel.": "Este programa é suportado a partir da documentação e não foi testado com o programa real pelos mantenedores do Ownbrowse. Confira o comando exato acima; se algo parecer errado, cancele.",
+ "I could not find a supported AI program on this computer (claude, codex or gemini). Install one and sign in; then try again": "Não encontrei um programa de IA compatível neste computador (claude, codex ou gemini). Instale um e entre na sua conta; depois tente de novo",
+ "settings.agent must be \"auto\", \"claude\", \"codex\" or \"gemini\"": "settings.agent precisa ser \"auto\", \"claude\", \"codex\" ou \"gemini\""
 }

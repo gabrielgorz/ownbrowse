@@ -42,8 +42,17 @@ function cleanFollowUps(list) {
 function argvClaude() {
   return ["-p", "--tools", "Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits", "--no-session-persistence", "--setting-sources", "project", "--disable-slash-commands"];
 }
+// The programs that can answer a request. One entry each: how to find it, and the arguments that keep it to reading and editing files in the config folder.
+// The prompt always goes through standard input. "experimental": the flags come from the program's documentation and were not exercised against the real program by the maintainers.
+const AGENTS = {
+  claude: { label: "Claude Code", names: ["claude"], experimental: false, argv: () => argvClaude() },
+  codex: { label: "Codex", names: ["codex"], experimental: true, argv: cwd => ["exec", "-C", cwd, "-s", "workspace-write", "--skip-git-repo-check", "--ephemeral", "-"] },   // sandbox workspace-write: writes only inside the folder, no network
+  gemini: { label: "Gemini CLI", names: ["gemini"], experimental: true, argv: () => ["--approval-mode", "auto_edit"] },   // only edits are auto-approved; a shell command needs an approval nobody can give in headless mode
+};
+const AGENT_IDS = Object.keys(AGENTS);
+const argvFor = (agent, cwd) => (AGENTS[agent] ? AGENTS[agent].argv(cwd) : []);
 // What the person sees in the approval: exactly what will be run.
-const visibleCommand = pathStr => tr("{0} {1}", pathStr, argvClaude().join(" "));
+const visibleCommand = (pathStr, agent = "claude", cwd = "") => tr("{0} {1}", pathStr, argvFor(agent, cwd).join(" "));
 
 // Result of comparing the before and after snapshots: { rel: sha256 }.
 function diffSnapshots(before, after) {
@@ -59,4 +68,4 @@ function newPlugins(diff) {
 }
 // Relative path always with "/" and inside the folder (for the snapshot and the undo).
 function safeRel(base, abs) { const r = path.relative(base, abs); return r && !r.startsWith("..") && !path.isAbsolute(r) ? r.split(path.sep).join("/") : null; }
-module.exports = { USER_LAYER, IGNORED, MAX_REQUEST, validateRequest, buildPrompt, parseSignal, cleanFollowUps, argvClaude, visibleCommand, diffSnapshots, onChanged, newPlugins, safeRel };
+module.exports = { AGENTS, AGENT_IDS, argvFor, USER_LAYER, IGNORED, MAX_REQUEST, validateRequest, buildPrompt, parseSignal, cleanFollowUps, argvClaude, visibleCommand, diffSnapshots, onChanged, newPlugins, safeRel };

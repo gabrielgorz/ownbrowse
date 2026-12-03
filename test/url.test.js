@@ -572,3 +572,18 @@ test("agent: QUESTION / NEEDS_CLONE on the last line become boxes; follow-ups ar
   const p = A2.buildPrompt("make it nicer", [{ question: "Which color?", answer: "red" }]);
   assert.ok(p.includes("Q: Which color?\nA: red") && p.includes("QUESTION:") && p.includes("NEEDS_CLONE:") && !A2.buildPrompt("x").includes("The conversation so far"));
 });
+
+test("agent adapters: every supported program reads the prompt from stdin, is confined to the config folder and never gets a flag that opens the shell wide", () => {
+  const A3 = require("../agent.js"), U = require("../url.js");
+  assert.deepEqual(A3.AGENT_IDS, ["claude", "codex", "gemini"]); assert.deepEqual(U.SETTINGS_FIELDS.agent.values, ["auto", ...A3.AGENT_IDS]);
+  for (const id of A3.AGENT_IDS) {
+    const argv = A3.argvFor(id, "/cfg"); assert.ok(argv.length > 0, id);
+    assert.ok(!argv.some(a => /yolo|dangerously|bypass|danger-full-access|allow-all|--yes|^-y$/i.test(a)), `${id} argv must not widen permissions: ${argv.join(" ")}`);
+    assert.ok(A3.visibleCommand("/bin/x", id, "/cfg").startsWith("/bin/x "));
+  }
+  assert.ok(A3.argvFor("codex", "/cfg").join(" ").includes("-C /cfg -s workspace-write") && A3.argvFor("codex", "/cfg").at(-1) === "-");   // sandbox on, prompt from stdin
+  assert.ok(A3.AGENTS.codex.experimental && A3.AGENTS.gemini.experimental && !A3.AGENTS.claude.experimental);
+  assert.deepEqual(A3.argvFor("nope", "/cfg"), []);
+  const base = { tab_layout: "arc", search: "https://www.google.com/search?q=%s", home: "https://www.google.com" };
+  assert.equal(U.validateSettings({ ...base, agent: "codex" }), null); assert.match(U.validateSettings({ ...base, agent: "copilot" }), /settings\.agent/);
+});

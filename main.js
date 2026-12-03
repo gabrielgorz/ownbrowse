@@ -1,9 +1,10 @@
 // Main process: window, spaces, tabs (one WebContentsView per tab), key menu and the watcher of the config files/.
 // Runs the same on macOS, Windows and Linux: it only uses `path` paths, "CommandOrControl" shortcuts and nothing system-specific.
 const i18n = require("./i18n.js"); const { tr } = i18n;
+const UPDATES = require("./updates.js");
 const BR = require("./branding.js");
 const WELCOME = require("./welcome.js");
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session, shell, nativeTheme, nativeImage } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, session, shell, nativeTheme, nativeImage, net } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -551,9 +552,34 @@ function setFactory(on, refresh = true) {   // the toggle in the gear: pauses/re
   if (interfaceInfo().use !== before && win && !win.isDestroyed()) loadInterface().then(() => loadConfig()).catch(() => {});   // reloads only when a copy of the interface was involved
   if (refresh) { try { refreshWelcome(); } catch { /* starting */ } }
 }
+// Update check (opt-in). Dormant until package.json names a GitHub repository (ownbrowse.updateRepo). It only asks api.github.com for the latest release
+// (no cookies, no account, no data of ours) and tells the person; it never downloads or installs anything. The page to open comes from here, never from the interface.
+const UPDATE_REPO = () => (TEST_MODE && process.env.OWNBROWSE_UPDATE_REPO) || (() => { try { return require("./package.json").ownbrowse?.updateRepo || ""; } catch { return ""; } })();
+const UPDATE_STAMP = () => path.join(app.getPath("userData"), "update-checked");
+let updateInfo = null;
+async function fetchText(url) {
+  const r = await session.fromPartition("update-check").fetch(url, { headers: { Accept: "application/vnd.github+json", "User-Agent": "Ownbrowse-update-check" }, credentials: "omit", redirect: "error", signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`); return await r.text();
+}
+async function checkUpdates() {
+  const res = await UPDATES.check({ repo: UPDATE_REPO(), current: app.getVersion(), fetchText, url: TEST_MODE ? process.env.OWNBROWSE_UPDATE_API : undefined });
+  if (res.state !== "unavailable") { try { fs.writeFileSync(UPDATE_STAMP(), String(Date.now())); } catch { /* only a timestamp */ } }
+  updateInfo = res.state === "newer" ? { version: res.version, url: res.url } : null;
+  if (win && !win.isDestroyed()) win.webContents.send("update", updateInfo);
+  return res;
+}
+function autoUpdateCheck() {   // only when the person turned it on, once a day
+  if (TEST_MODE || windowClosed || !UPDATE_REPO() || cfg.settings?.check_updates !== true) return;
+  let last = 0; try { last = Number(fs.readFileSync(UPDATE_STAMP(), "utf8")) || 0; } catch { /* never checked */ }
+  if (Date.now() - last > 24 * 3600 * 1000) checkUpdates();
+}
+ipcMain.handle("update-state", () => ({ configured: !!UPDATE_REPO(), info: updateInfo, version: app.getVersion() }));
+ipcMain.handle("update-check", () => checkUpdates());   // pressing "Check now" is the person's own action: it works even with the automatic check off
+ipcMain.handle("update-open", () => { if (updateInfo?.url) newTab(updateInfo.url); return !!updateInfo; });
 // The gear edits a few plain preferences of settings.json (whitelisted, validated, other keys untouched). The security choice is NOT here: it lives sealed outside the folder.
+const GEAR_BOOLEANS = ["check_updates"];
 function writeSetting(key, value) {
-  if (!Object.hasOwn(WELCOME.SETTINGS, key) || !WELCOME.SETTINGS[key].includes(value)) return { ok: false, error: tr("that setting cannot be changed here") };
+  if (!(GEAR_BOOLEANS.includes(key) && typeof value === "boolean") && (!Object.hasOwn(WELCOME.SETTINGS, key) || !WELCOME.SETTINGS[key].includes(value))) return { ok: false, error: tr("that setting cannot be changed here") };
   const file = path.join(CONFIG, "settings.json");
   try {
     const current = JSON.parse(fs.readFileSync(file, "utf8")); if (!current || typeof current !== "object" || Array.isArray(current)) throw new Error("not an object");
@@ -745,6 +771,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
     else if (!TEST_MODE && welcomePinned) openWelcome(true, false);   // it stays in the favorites until the person unpins or closes it
     watch();
     setInterval(sleepIdleTabs, 5000); setInterval(archiveIdleTabs, 60000);
+    setTimeout(autoUpdateCheck, 20000); setInterval(autoUpdateCheck, 6 * 3600 * 1000);
     if (TEST_MODE) selftest();
     if (MEASURE) measure();
   });
@@ -1668,6 +1695,18 @@ async function selftest() {
     const spaceHits = await js("[...document.querySelectorAll('#palette-list li')].map(li => li.textContent)");
     await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
     ok(tr("Cmd/Ctrl+T: typing a space name lists it to switch to"), spaceHits.some(t => /Switch to space «Zebra»/.test(t)), JSON.stringify(spaceHits));
+    // ================= UPDATE CHECK (opt-in; here against a local server standing in for GitHub; nothing is downloaded or installed)
+    let releaseJson = { tag_name: "v9.9.9", html_url: "https://github.com/test/ownbrowse/releases/tag/v9.9.9", name: "Test" };
+    const srvRel = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "application/json" }); r.end(JSON.stringify(releaseJson)); }); await new Promise(r => srvRel.listen(0, "127.0.0.1", r));
+    process.env.OWNBROWSE_UPDATE_REPO = "test/ownbrowse"; process.env.OWNBROWSE_UPDATE_API = `http://127.0.0.1:${srvRel.address().port}/latest`;
+    const stateBefore = await js("nav.updateState()"), tabsBeforeUpdate = tabs.length;
+    const newer = await js("nav.updateCheck()"); await wait(400);
+    const inList = await js("(async () => { await openPalette('new'); const q = document.querySelector('#palette-input'); q.value = 'update'; q.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 400)); const t = [...document.querySelectorAll('#palette-list li')].map(li => li.textContent).join('|'); closePalette(); return t; })()");
+    releaseJson = { ...releaseJson, html_url: "https://evil.example/releases/" }; const evil = await js("nav.updateCheck()");
+    releaseJson = { tag_name: "v0.0.1", html_url: "https://github.com/test/ownbrowse/releases/tag/v0.0.1" }; const older = await js("nav.updateCheck()");
+    srvRel.close(); delete process.env.OWNBROWSE_UPDATE_REPO; delete process.env.OWNBROWSE_UPDATE_API;
+    ok(tr("updates: asks the (local) release server; a newer version is announced with the release page, a hostile page or an older version is not, and nothing is opened by itself"), stateBefore.configured === true && newer.state === "newer" && newer.version === "9.9.9" && /Update available: 9\.9\.9/.test(inList) && evil.state === "unavailable" && older.state === "current" && tabs.length === tabsBeforeUpdate, JSON.stringify([stateBefore.configured, newer.state, newer.reason, evil.state, older.state, inList.slice(0, 80)]));
+    ok(tr("updates: the automatic check is OFF by default and the build has no update source yet"), JSON.parse(fs.readFileSync(path.join(__dirname, "defaults", "settings.json"), "utf8")).check_updates === false && (await js("nav.updateState()")).configured === false);
     // ================= LANGUAGE: English is the source; pt-BR comes from locales/pt-BR.json. The agent guide always stays English.
     ok("language: the interface starts in English (tests) and the static texts are English", (await js("document.querySelector('#back').title")) === "Back" && (await js("document.querySelector('#permission-allow').textContent")) === "Allow");
     fs.writeFileSync(settingsPath, settingsOrig.replace('"language": "auto"', '"language": "pt-BR"'));

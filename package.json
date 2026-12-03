@@ -1,6 +1,7 @@
 {
   "name": "ownbrowse",
   "version": "0.1.0",
+  "ownbrowse": { "updateRepo": "" },
   "description": "An Electron browser whose interface (layout, style, keys) is made of files that an AI agent edits",
   "main": "main.js",
   "scripts": {

@@ -56,6 +56,7 @@ const ACTIONS = Object.keys(ACTION_DESCRIPTIONS);
 const SETTINGS_FIELDS = {
   tab_layout: { kind: "string", values: ["arc", "top"], defaultValue: "arc", desc: '"arc" = sidebar with favorites and spaces; "top" = classic, address and tabs on top' },
   favorites_view: { kind: "string", values: ["icons", "list"], defaultValue: "icons", desc: 'how the sidebar shows the favorites (pinned tabs): "icons" = a grid of icons; "list" = one line per favorite with its title' },
+  check_updates: { kind: "boolean", defaultValue: false, desc: "look for a newer release once a day by asking GitHub for the latest one (it only tells you, never downloads or installs; off by default; needs the build to have an update source)" },
   agent: { kind: "string", values: ["auto", "claude", "codex", "gemini"], defaultValue: "auto", desc: 'which AI program answers the requests made with the spark: "auto" uses the first one found (Claude Code, then Codex, then Gemini CLI); the others are experimental. Each one needs your approval of its exact command' },
   quick_links: { kind: "array", defaultValue: [], desc: 'buttons in the sidebar that open a site in a new tab: a list of { "title": "YouTube", "url": "https://www.youtube.com" } (up to 8; http/https only). Use this for "add a button for site X": no interface clone needed' },
   theme: { kind: "string", values: ["dark", "light", "system"], defaultValue: "dark", desc: '"system" follows the computer\'s light/dark setting; also applies to sites (prefers-color-scheme)' },
@@ -81,6 +82,7 @@ function validateSettings(a) {
   if (a.session_per_space !== undefined && typeof a.session_per_space !== "boolean") return tr("settings.session_per_space must be true or false");
   if (a.archive_after_hours !== undefined && !(typeof a.archive_after_hours === "number" && a.archive_after_hours >= 0 && a.archive_after_hours <= 8760)) return tr("settings.archive_after_hours must be a number of hours between 0 and 8760");
   if (a.show_logo !== undefined && typeof a.show_logo !== "boolean") return tr("settings.show_logo must be true or false");
+  if (a.check_updates !== undefined && typeof a.check_updates !== "boolean") return tr("settings.check_updates must be true or false");
   if (a.agent !== undefined && !SETTINGS_FIELDS.agent.values.includes(a.agent)) return tr('settings.agent must be "auto", "claude", "codex" or "gemini"');
   if (a.quick_links !== undefined && !(Array.isArray(a.quick_links) && a.quick_links.length <= 8 && a.quick_links.every(l => l && typeof l === "object" && typeof l.title === "string" && l.title.trim() && l.title.length <= 40 && typeof l.url === "string" && isAllowed(l.url)))) return tr('settings.quick_links must be a list of up to 8 items like { "title": "YouTube", "url": "https://www.youtube.com" } (http/https only)');
   if (a.language !== undefined && !SETTINGS_FIELDS.language.values.includes(a.language)) return tr('settings.language must be "auto", "en" or "pt-BR"');

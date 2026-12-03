@@ -37,7 +37,7 @@
  "Removed files": "Arquivos removidos",
  "… and {0} more": "… e mais {0}",
  "Nothing was installed yet. Only install it if you trust whoever wrote it: a plugin with high permissions can see what you do in the browser.": "Nada foi instalado ainda. Só instale se você confia em quem escreveu isto: um plugin com permissões altas pode ver o que você faz no navegador.",
- "Update": "Atualizar",
+ "Update": "Atualização",
  "Install": "Instalar",
  " To use it, open the + and type: {0}.": " Para usar, abra o + e digite: {0}.",
  " The theme is already in effect.": " O tema já está valendo.",
@@ -882,5 +882,18 @@
  "Experimental": "Experimental",
  "This program is supported from its documentation and was not tested against the real program by the Ownbrowse maintainers. Check the exact command above; if something looks wrong, cancel.": "Este programa é suportado a partir da documentação e não foi testado com o programa real pelos mantenedores do Ownbrowse. Confira o comando exato acima; se algo parecer errado, cancele.",
  "I could not find a supported AI program on this computer (claude, codex or gemini). Install one and sign in; then try again": "Não encontrei um programa de IA compatível neste computador (claude, codex ou gemini). Instale um e entre na sua conta; depois tente de novo",
- "settings.agent must be \"auto\", \"claude\", \"codex\" or \"gemini\"": "settings.agent precisa ser \"auto\", \"claude\", \"codex\" ou \"gemini\""
+ "settings.agent must be \"auto\", \"claude\", \"codex\" or \"gemini\"": "settings.agent precisa ser \"auto\", \"claude\", \"codex\" ou \"gemini\"",
+ "Version {0} is available. Open the command bar and choose «Update available».": "A versão {0} está disponível. Abra a barra de comandos e escolha «Atualização disponível».",
+ "You are up to date ({0}).": "Você está na versão mais recente ({0}).",
+ "This build has no update source yet.": "Esta versão ainda não tem uma fonte de atualizações.",
+ "Could not check for updates: {0}": "Não deu para verificar as atualizações: {0}",
+ "Update available: {0} (see what is new)": "Atualização disponível: {0} (ver as novidades)",
+ "opens the release page": "abre a página da versão",
+ "Check for updates…": "Verificar atualizações…",
+ "Updates": "Atualizações",
+ "Look for new versions once a day": "Procurar versões novas uma vez por dia",
+ "Asks GitHub which release is the latest (it sees your IP address, nothing else) and only tells you. It never downloads or installs anything. Off by default.": "Pergunta ao GitHub qual é a última versão (ele vê o seu endereço IP, mais nada) e só avisa você. Nunca baixa nem instala nada. Desligado por padrão.",
+ "Not available yet: this build has no update source.": "Ainda não disponível: esta versão não tem uma fonte de atualizações.",
+ "Check now": "Verificar agora",
+ "settings.check_updates must be true or false": "settings.check_updates precisa ser true ou false"
 }

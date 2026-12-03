@@ -1,0 +1,33 @@
+// Update check (opt-in): only asks GitHub which release is the latest and compares it with this version. It never downloads or installs anything.
+// Pure rules here (tested with `npm test`); the request itself is made by main.js, only when the person turned it on or pressed "Check now".
+const REPO_RE = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;   // owner/name; no "..", no leading dot: it goes into a URL path
+const MAX_BODY = 200 * 1024;
+
+function parseVersion(v) {
+  const m = String(v ?? "").trim().replace(/^v/i, "").match(/^(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-([0-9A-Za-z.-]{1,40}))?$/);
+  return m ? { n: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] || "" } : null;
+}
+// Is `latest` newer than `current`? A final release is newer than its own pre-release (0.2.0 > 0.2.0-beta); anything unreadable is "no".
+function isNewer(latest, current) {
+  const a = parseVersion(latest), b = parseVersion(current); if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) if (a.n[i] !== b.n[i]) return a.n[i] > b.n[i];
+  return !a.pre && !!b.pre;
+}
+const apiUrl = repo => (REPO_RE.test(repo || "") ? `https://api.github.com/repos/${repo}/releases/latest` : null);
+// What GitHub answered -> { version, url, name } or null. The page to open must be on github.com, inside this repository's releases: the answer is data, never a link to trust.
+function readRelease(json, repo) {
+  if (!json || typeof json !== "object" || json.draft === true || json.prerelease === true || !REPO_RE.test(repo || "")) return null;
+  const version = String(json.tag_name || "").replace(/^v/i, ""), url = String(json.html_url || "");
+  if (!parseVersion(version) || !url.startsWith(`https://github.com/${repo}/releases/`) || url.length > 300) return null;
+  return { version, url, name: String(json.name || "").slice(0, 80) };
+}
+// fetchText(url) -> Promise<string>. Returns { state: "newer" | "current" | "unavailable", ... }; never throws.
+async function check({ repo, current, fetchText, url }) {
+  const target = url || apiUrl(repo); if (!target) return { state: "unavailable", reason: "no update source" };
+  try {
+    const body = await fetchText(target); if (typeof body !== "string" || body.length > MAX_BODY) return { state: "unavailable", reason: "unexpected answer" };
+    const release = readRelease(JSON.parse(body), repo); if (!release) return { state: "unavailable", reason: "no release" };
+    return isNewer(release.version, current) ? { state: "newer", ...release } : { state: "current", version: release.version };
+  } catch (e) { return { state: "unavailable", reason: String(e.message || e).slice(0, 120) }; }
+}
+module.exports = { REPO_RE, MAX_BODY, parseVersion, isNewer, apiUrl, readRelease, check };

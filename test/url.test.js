@@ -587,3 +587,18 @@ test("agent adapters: every supported program reads the prompt from stdin, is co
   const base = { tab_layout: "arc", search: "https://www.google.com/search?q=%s", home: "https://www.google.com" };
   assert.equal(U.validateSettings({ ...base, agent: "codex" }), null); assert.match(U.validateSettings({ ...base, agent: "copilot" }), /settings\.agent/);
 });
+
+test("updates: versions compare right, only a safe release page is accepted, and a failure never throws", async () => {
+  const UP = require("../updates.js");
+  assert.ok(UP.isNewer("0.2.0", "0.1.9") && UP.isNewer("v1.0.0", "0.99.99") && UP.isNewer("0.2.0", "0.2.0-beta") && !UP.isNewer("0.2.0-beta", "0.2.0") && !UP.isNewer("0.1.0", "0.1.0") && !UP.isNewer("junk", "0.1.0") && !UP.isNewer("0.2.0", "junk"));
+  assert.equal(UP.apiUrl("me/ownbrowse"), "https://api.github.com/repos/me/ownbrowse/releases/latest"); assert.equal(UP.apiUrl(""), null); assert.equal(UP.apiUrl("a/b/c"), null); assert.equal(UP.apiUrl("../x"), null);
+  const good = { tag_name: "v0.2.0", html_url: "https://github.com/me/ownbrowse/releases/tag/v0.2.0", name: "Second" };
+  assert.deepEqual(UP.readRelease(good, "me/ownbrowse"), { version: "0.2.0", url: good.html_url, name: "Second" });
+  for (const bad of [{ ...good, html_url: "https://evil.example/releases/" }, { ...good, html_url: "https://github.com/other/repo/releases/tag/v1" }, { ...good, html_url: "javascript:alert(1)" }, { ...good, draft: true }, { ...good, prerelease: true }, { ...good, tag_name: "banana" }, null, "x"])
+    assert.equal(UP.readRelease(bad, "me/ownbrowse"), null, JSON.stringify(bad));
+  const ok = body => UP.check({ repo: "me/ownbrowse", current: "0.1.0", fetchText: async () => body });
+  assert.equal((await ok(JSON.stringify(good))).state, "newer"); assert.equal((await UP.check({ repo: "me/ownbrowse", current: "0.2.0", fetchText: async () => JSON.stringify(good) })).state, "current");
+  assert.equal((await ok("not json")).state, "unavailable"); assert.equal((await ok("x".repeat(300000))).state, "unavailable");
+  assert.equal((await UP.check({ repo: "me/ownbrowse", current: "0.1.0", fetchText: async () => { throw new Error("offline"); } })).state, "unavailable");
+  assert.equal((await UP.check({ repo: "", current: "0.1.0", fetchText: async () => { throw new Error("must not be called"); } })).reason, "no update source");
+});

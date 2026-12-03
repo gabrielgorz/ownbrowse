@@ -126,6 +126,8 @@ function openReview(res) {
   $("#review-no").focus();
 }
 // ---- ask the agent for a change (approve the command, follow along, see the result and, if you want, UNDO)
+let updateInfo = null;   // { version, url } when a newer release is known (the address itself stays in the main process)
+function checkUpdatesNow() { return nav.updateCheck().then(r => { showNotice(tr("Update"), r.state === "newer" ? tr("Version {0} is available. Open the command bar and choose «Update available».", r.version) : r.state === "current" ? tr("You are up to date ({0}).", r.version) : r.reason === "no update source" ? tr("This build has no update source yet.") : tr("Could not check for updates: {0}", r.reason)); return r; }); }
 let settingsOriginal = null;   // what the gear had when it opened: Cancel puts it back (the choices apply live while it is open)
 let currentFactory = false;   // "factory version" is on: the person's customizations are paused
 let currentSettings = {};   // the last settings.json the main process sent (for the gear)
@@ -196,7 +198,10 @@ async function openSettings() {   // the gear: preferences in groups; the approv
   const now = { theme: "dark", language: "auto", tab_layout: "arc", agent: "auto", ...currentSettings, favorites_view: document.body.dataset.favoritesView === "list" ? "list" : "icons" };
   const select = (id, key, options) => { const x = el("select", { id }, ...options.map(([value, label]) => el("option", { value, textContent: label }))); x.value = now[key]; x.addEventListener("change", () => nav.settingSet(key, x.value).then(r => { if (!r.ok) showNotice(tr("Settings"), r.error); })); return x; };   // live preview: it applies as soon as you pick it
   const row = (label, control, hint) => el("label", { className: "set-row" }, el("span", { className: "set-label" }, el("b", { textContent: label }), hint ? el("span", { className: "rev-note", textContent: hint }) : null), control);
-  settingsOriginal = { ...now, factory: currentFactory };
+  const updateCfg = await nav.updateState().catch(() => ({ configured: false }));
+  const updatesBox = el("input", { type: "checkbox", id: "cfg-updates", disabled: !updateCfg.configured }); updatesBox.checked = currentSettings.check_updates === true;
+  updatesBox.addEventListener("change", () => nav.settingSet("check_updates", updatesBox.checked).then(r => { if (!r.ok) showNotice(tr("Settings"), r.error); }));
+  settingsOriginal = { ...now, factory: currentFactory, check_updates: updatesBox.checked };
   const plugins = await nav.listPlugins().catch(() => []);
   const factorySwitch = el("input", { type: "checkbox", id: "cfg-factory" }); factorySwitch.checked = currentFactory;
   const lockAppearance = on => { for (const id of ["#cfg-theme", "#cfg-language", "#cfg-layout", "#cfg-favs", "#cfg-agent"]) { const x = $(id); if (x) x.disabled = on; } };
@@ -216,6 +221,9 @@ async function openSettings() {   // the gear: preferences in groups; the approv
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Plugins") }),
       ...(plugins.length ? plugins.map(p => el("div", { className: "set-row" }, el("span", { className: "set-label" }, el("b", { textContent: tr("{0} {1}", p.name, p.version) }), el("span", { className: "rev-note", textContent: p.status !== "ok" ? (p.status === "modified" ? tr("MODIFIED: turned off until you review") : p.status) : (p.enabled ? tr("active") : tr("disabled")) + ((p.commands || []).length ? " · " + p.commands.join(" · ") : "") })))) : [el("div", { className: "rev-note", textContent: tr("No plugins installed") })]),
       el("button", { className: "rev-button", textContent: tr("Manage plugins…"), onclick: () => { closeAgentOverlay(); openPalette("plugins"); } })),
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("Updates") }),
+      el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Look for new versions once a day") }), el("span", { className: "rev-note", textContent: updateCfg.configured ? tr("Asks GitHub which release is the latest (it sees your IP address, nothing else) and only tells you. It never downloads or installs anything. Off by default.") : tr("Not available yet: this build has no update source.") })), updatesBox),
+      el("button", { className: "rev-button", textContent: tr("Check now"), onclick: () => { closeAgentOverlay(); checkUpdatesNow(); } })),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Factory version") }),
       el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Use the factory version") }), el("span", { className: "rev-note", textContent: tr("The browser as it ships. Your settings, style, shortcuts, interface copy, logo and plugin styles are paused, not deleted: turn this off to get them back.") })), factorySwitch)),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Security") }),
@@ -249,7 +257,8 @@ function closeReview(accept) {
   if (reviewType === "agent-working") { nav.agentCancel(); return; }   // the screen stays until the result arrives
   if (reviewType === "config") {
     const value = $("#cfg-ask").checked, chosen = { theme: $("#cfg-theme").value, language: $("#cfg-language").value, tab_layout: $("#cfg-layout").value, favorites_view: $("#cfg-favs").value, agent: $("#cfg-agent").value }, factoryNow = $("#cfg-factory").checked; closeAgentOverlay();
-    if (!accept) { if (settingsOriginal && factoryNow !== settingsOriginal.factory) nav.uiSet({ factory: settingsOriginal.factory });
+    if (!accept) { const updatesNow = $("#cfg-updates")?.checked; if (settingsOriginal && updatesNow !== undefined && updatesNow !== settingsOriginal.check_updates) nav.settingSet("check_updates", settingsOriginal.check_updates);
+      if (settingsOriginal && factoryNow !== settingsOriginal.factory) nav.uiSet({ factory: settingsOriginal.factory });
       for (const [key, v] of Object.entries(chosen)) if (settingsOriginal && v !== settingsOriginal[key]) nav.settingSet(key, settingsOriginal[key]); return; }   // Cancel: the live preview is undone
     if (accept) nav.securitySave(value).then(x => { if (x.ok) requireApprovalState = x.requireApproval; showNotice(tr("Settings"), x.ok ? (x.requireApproval ? tr("now the browser asks for your approval") : tr("automatic approval on (default)")) : x.error); });
     return;
@@ -462,6 +471,7 @@ function computeItems() {
   for (const c of pluginCmds.filter(c => !q || c.title.toLowerCase().includes(ql))) r.push({ label: c.title, hint: `plugin · ${c.pluginName}`, isPlugin: true, f: () => nav.runCommand(c.plugin, c.id).then(x => { if (!x.ok) showNotice(c.pluginName, x.error); }) });
   const actions = [
     { label: tr("Security settings…"), f: () => openSettings() },
+    { label: tr("Check for updates…"), f: () => checkUpdatesNow() },
     { label: tr("How to use Ownbrowse…"), f: () => nav.action("welcome") },
     { label: tr("Notes…"), f: () => openPalette("notes") },
     { label: tr("Archived tabs…"), f: () => openPalette("file") },
@@ -482,6 +492,7 @@ function computeItems() {
     { label: tr("Reload"), f: () => nav.action("reload") },
     { label: tr("Inspect the browser interface"), f: () => nav.action("inspect-interface") },
   ];
+  if (updateInfo) actions.unshift({ label: tr("Update available: {0} (see what is new)", updateInfo.version), hint: tr("opens the release page"), f: () => nav.updateOpen() });   // first in the list when there is one
   for (const x of actions) if (q && x.label.toLowerCase().includes(ql)) r.push({ ...x, hint: tr("command") });
   if (!q) for (const x of actions.slice(0, 3)) r.push({ ...x, hint: tr("command") });
   return r;
@@ -514,6 +525,8 @@ function setSidebar(collapsed) { document.body.classList.toggle("sidebar-collaps
 const toggleSidebar = () => { if (document.body.dataset.tabLayout === "arc") setSidebar(!document.body.classList.contains("sidebar-collapsed")); };
 for (const id of ["#sidebar-toggle", "#sidebar-reveal"]) { $(id).replaceChildren(icon("sidebar")); $(id).onclick = toggleSidebar; }
 nav.onToggleSidebar(toggleSidebar);
+nav.onUpdate(i => { const first = !updateInfo && i; updateInfo = i; if (first) showNotice(tr("Update"), tr("Version {0} is available. Open the command bar and choose «Update available».", i.version)); });
+nav.updateState().then(s => { updateInfo = s.info; });
 // Resizable sidebar: drag the edge, double-click for the default. The width is a per-person convenience (ui.json), kept within limits.
 const SIDEBAR_MAX = 560, sidebarMin = () => document.body.classList.contains("mac") ? 250 : 180;   // on macOS the 4 top buttons must fit beside the window buttons (read late: "mac" is set when the main process answers)
 const setSidebarWidth = px => document.documentElement.style.setProperty("--sidebar-width", `${Math.min(SIDEBAR_MAX, Math.max(sidebarMin(), Math.round(px)))}px`);

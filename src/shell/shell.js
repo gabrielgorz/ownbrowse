@@ -384,7 +384,14 @@ function applyConfig({ settings, css, errors, language, catalog, logo, factory }
 // The main process draws the page on top of #content: tell it where that rectangle is.
 // (DOMRect does not cross the secure bridge: it loses the fields. That is why a plain object goes.)
 // (Without requestAnimationFrame: it stands still with the window covered, and getBoundingClientRect already forces the layout.)
-function measureArea() { const r = $("#content").getBoundingClientRect(); nav.area({ x: r.x, y: r.y, width: r.width, height: r.height }); }
+let lastArea;
+function measureArea() {
+  const { x, y, width, height } = $("#content").getBoundingClientRect();
+  if (lastArea && x === lastArea.x && y === lastArea.y && width === lastArea.width && height === lastArea.height) return;
+  const area = { x, y, width, height };
+  nav.area(area);
+  lastArea = area;
+}
 
 // ---------------------------------------------------------------- command bar
 let mode = "new", selected = 0, items = [], suggestions = [], favs = [], sitePerm = { host: "", n: 0 }, pluginCmds = [], pluginPanels = [], pluginList = [], importSources = [], termList = { items: [], refused: [] }, boostList = { items: [], refused: [] }, archiveList = [], notesListState = [], requireApprovalState = false;   // suggestions = history that matches what was typed
@@ -558,13 +565,18 @@ nav.onUpdate(i => { const first = !updateInfo && i; updateInfo = i; if (first) s
 nav.updateState().then(s => { updateInfo = s.info; });
 // Resizable sidebar: drag the edge, double-click for the default. The width is a per-person convenience (ui.json), kept within limits.
 const SIDEBAR_MAX = 560, sidebarMin = () => document.body.classList.contains("mac") ? 250 : 180;   // on macOS the 4 top buttons must fit beside the window buttons (read late: "mac" is set when the main process answers)
-const setSidebarWidth = px => document.documentElement.style.setProperty("--sidebar-width", `${Math.min(SIDEBAR_MAX, Math.max(sidebarMin(), Math.round(px)))}px`);
+function setSidebarWidth(px) {
+  const style = document.documentElement.style;
+  if (px === null) style.removeProperty("--sidebar-width");
+  else style.setProperty("--sidebar-width", `${Math.min(SIDEBAR_MAX, Math.max(sidebarMin(), Math.round(px)))}px`);
+  measureArea();   // the native view must move even when Chromium doesn't deliver a resize observer callback
+}
 { const r = $("#sidebar-resizer");
   r.addEventListener("pointerdown", ev => { r.setPointerCapture(ev.pointerId); document.body.classList.add("resizing"); });
   r.addEventListener("pointermove", ev => { if (document.body.classList.contains("resizing")) setSidebarWidth(ev.clientX); });
   const stop = () => { if (!document.body.classList.contains("resizing")) return; document.body.classList.remove("resizing"); nav.uiSet({ sidebarWidth: parseInt(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width"), 10) }); };
   r.addEventListener("pointerup", stop); r.addEventListener("pointercancel", stop);
-  r.addEventListener("dblclick", () => { document.documentElement.style.removeProperty("--sidebar-width"); nav.uiSet({ sidebarWidth: null }); }); }
+  r.addEventListener("dblclick", () => { setSidebarWidth(null); nav.uiSet({ sidebarWidth: null }); }); }
 // Collapsed: the mouse at the left edge shows the sidebar for a moment (it goes away when the mouse leaves it).
 let peekTimer, peekWanted = false;
 let outTimer;

@@ -2,6 +2,8 @@
 
 A browser on **Electron** (Chromium) for macOS, Windows and Linux, whose interface is made of files that an AI agent edits: style, layout and keys.
 
+**Website and downloads:** https://gabrielgorz.github.io/ownbrowse/ · [Releases](https://github.com/gabrielgorz/ownbrowse/releases) (installers are not signed yet)
+
 ```
 npm install
 npm start          # opens the browser

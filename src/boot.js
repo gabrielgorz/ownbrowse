@@ -39,5 +39,9 @@ function run() {
   }
 }
 if (process.argv.includes("--probe-copilot")) {
+  // Chromium can keep GPU cache files in the probe's temporary profile open until exit.
+  app.commandLine.appendSwitch("disable-gpu-shader-disk-cache");
+  const disabled = app.commandLine.getSwitchValue("disable-features");
+  app.commandLine.appendSwitch("disable-features", disabled ? disabled + ",GpuPersistentCache" : "GpuPersistentCache");
   import("./main/copilot-probe.mjs").catch(error => { console.error(error); app.exit(1); });
 } else run();

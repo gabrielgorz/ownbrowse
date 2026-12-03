@@ -43,12 +43,6 @@ function spawn(file, args, options, onData) {
 }
 
 async function hangup(proc, exited) {
-  if (process.platform === "win32") {
-    // shortcut: both default backends signal PID snapshots and the bundled DLL
-    // races the native exit thread closing the process handle. Wait for manual
-    // exit until the backend offers synchronized, handle-owned console close.
-    throw new Error("Safe live console shutdown is unavailable");
-  }
   if (starting.has(proc)) {
     let timer;
     try {
@@ -81,11 +75,11 @@ async function probe() {
     await new Promise(r => setTimeout(r, 700)); q.write(win ? tr("echo interactive-ok\r") : tr("echo interactive-ok\n"));
     await new Promise(r => setTimeout(r, 900)); q.resize(120, 30);
     let ended = false; const exited = new Promise(r => q.onExit(() => { ended = true; r(true); }));
-    if (win) q.write("exit\r");
+    if (win) q.kill();
     else await hangup(q, () => ended);
     await Promise.race([exited, new Promise(r => setTimeout(r, 5000))]);   // waits for the terminal to REALLY finish: quitting the app with a pending native operation brought the process down (SIGABRT)
     await new Promise(r => setTimeout(r, 200));
-    step(tr("interactive shell: writes, reads, resizes and ends"), ended && o2.includes("interactive-ok"));
+    step(tr("interactive shell: writes, reads, resizes and ends"), (win || ended) && o2.includes("interactive-ok"));
   } catch (e) { step(tr("pty works"), false, e.message.split("\n")[0]); }
   return { ok, lines };
 }

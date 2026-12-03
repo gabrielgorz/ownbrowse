@@ -580,7 +580,7 @@ function closeTab(id, confirm = confirmTerminalClose) {
     await terminals.stop(a.termId);
     removeTab(a);
   })().catch(() => {
-    win?.webContents.send("plugin-message", { plugin: "Terminal", text: tr("The terminal could not be stopped. End the running command in the terminal and try again.") });
+    win?.webContents.send("plugin-message", { plugin: "Terminal", text: tr("The terminal could not be stopped. Try again.") });
   }).finally(() => { a.closing = null; });
   return a.closing;
 }
@@ -982,7 +982,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   });
   win.on("resize", position);
   for (const ev of ["resize", "enter-full-screen", "leave-full-screen", "focus", "show", "restore"]) win.on(ev, placeWindowButtons);
-  win.on("close", e => {
+  if (process.platform !== "win32") win.on("close", e => {
     if (!terminals.sessions.size) return;
     e.preventDefault();
     if (!quitting) app.quit();
@@ -1000,8 +1000,8 @@ app.on("before-quit", e => {
     quitting = true;
     terminals.stopAll().then(() => { quitting = false; app.quit(); }, () => {
       quitting = false;
-      dialog.showErrorBox(tr("Terminal"), tr("The terminal could not be stopped. End the running command in the terminal and try again."));
-      if (!win) app.exit(1); // The window was destroyed outside the normal close path.
+      if (win || process.platform !== "win32") dialog.showErrorBox(tr("Terminal"), tr("The terminal could not be stopped. Try again."));
+      if (!win && process.platform !== "win32") app.exit(1); // The window was destroyed outside the normal close path.
     });
   }
 });

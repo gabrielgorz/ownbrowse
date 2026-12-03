@@ -202,7 +202,7 @@
  "panel:{0}/{1}": "painel:{0}/{1}",
  "Close this terminal and stop its running command?": "Fechar este terminal e encerrar o comando em execução?",
  "Close terminal": "Fechar terminal",
- "The terminal could not be stopped. End the running command in the terminal and try again.": "Não foi possível encerrar o terminal. Encerre o comando em execução no terminal e tente novamente.",
+ "The terminal could not be stopped. Try again.": "Não foi possível encerrar o terminal. Tente novamente.",
  "Space {0}": "Espaço {0}",
  "the review expired: read it again": "a revisão expirou: leia de novo",
  "  [UPDATE]": "  [ATUALIZAÇÃO]",

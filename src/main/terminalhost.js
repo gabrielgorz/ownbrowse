@@ -119,13 +119,14 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
         let timeout;
         try {
           const exited = new Promise(resolve => { s.end = resolve; });
-          if (!s.hungUp) {
+          if (process.platform !== "win32" && !s.hungUp) {
             await PTY.hangup(s.pty, () => s.exited !== null);
             s.hungUp = true;
           }
           // Bounds the wait for the exit event, not a synchronous native call.
           await Promise.race([exited, new Promise((_, reject) => {
             timeout = setTimeout(() => reject(new Error("PTY did not exit")), 5000);
+            if (process.platform === "win32") s.pty.kill(); // Preserve the existing node-pty backend and shutdown path.
           })]);
         } finally { clearTimeout(timeout); s.end = null; }
       }

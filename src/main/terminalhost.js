@@ -81,20 +81,24 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
     const profile = readApproved().find(a => a.id === profileId); if (!profile) throw new Error(tr("terminal not approved: approve the command first"));
     if (sessions.size >= TM.MAX_OPEN) throw new Error(tr("there are already {0} terminals open: close one", TM.MAX_OPEN));
     if (!isExecutable(profile.command)) throw new Error(tr("the approved program no longer exists: approve again"));
-    const pty = PTY.load(), home = os.homedir();
+    const home = os.homedir();
     let cwd = TM.expandCwd(profile.cwd, home); try { if (!fs.statSync(cwd).isDirectory()) cwd = home; } catch { cwd = home; }
     const ini = TM.howToStart({ platform: process.platform, shell: systemShell(), program: profile.command, args: profile.args, isShell: profile.isShell });
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ELECTRON_|OWNBROWSE_)/.test(k)));   // nothing from the app's environment leaks to the program
-    const proc = pty.spawn(ini.file, ini.args, { name: "xterm-256color", cols: 100, rows: 30, cwd, env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "Ownbrowse" } });
+    const proc = PTY.spawn(ini.file, ini.args, { name: "xterm-256color", cols: 100, rows: 30, cwd, env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "Ownbrowse" } }, onData);
     // The terminal page: isolated, no network, with its own preload. It is not a site page and never navigates.
     const part = `terminal-${nextTerm++}`, ses = session.fromPartition(part);
     ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|devtools):/.test(d.url) })); ses.setPermissionRequestHandler((_w, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false);
     const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: part, preload: path.join(__dirname, "..", "preload", "terminal-preload.js") } });
-    const wc = view.webContents, s = { id: wc.id, profileId: profile.id, name: profile.name, pty: proc, wc, buffer: "", ready: false, exited: null, pendingItem: "", timer: null, pid: proc.pid };
+    const wc = view.webContents, s = { id: wc.id, profileId: profile.id, name: profile.name, pty: proc, wc, buffer: "", ready: false, exited: null, pendingItem: "", timer: null };
+    const send = () => { s.timer = null; if (s.pendingItem && !wc.isDestroyed()) { wc.send("terminal-data", s.pendingItem); } s.pendingItem = ""; };
+    function onData(d) {
+      if (!s.ready) { s.buffer = (s.buffer + d).slice(-MAX_BUFFER); return; }
+      s.pendingItem += d;
+      if (!s.timer) s.timer = setTimeout(send, 8); // Group output so it does not drown the screen.
+    }
     sessions.set(wc.id, s);
     wc.on("will-navigate", e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: "deny" }));
-    const send = () => { s.timer = null; if (s.pendingItem && !wc.isDestroyed()) { wc.send("terminal-data", s.pendingItem); } s.pendingItem = ""; };
-    proc.onData(d => { if (!s.ready) { s.buffer = (s.buffer + d).slice(-MAX_BUFFER); return; } s.pendingItem += d; if (!s.timer) s.timer = setTimeout(send, 8); });   // groups the output (8 ms) so it does not drown the screen
     proc.onExit(({ exitCode }) => { s.exited = exitCode ?? 0; if (s.timer) { clearTimeout(s.timer); send(); } if (!wc.isDestroyed()) wc.send("terminal-exited", s.exited); s.end?.(); });
     wc.loadFile(path.join(__dirname, "..", "terminal", "terminal.html"));
     const tab = createTab(view, { title: profile.name, termId: wc.id });
@@ -107,24 +111,36 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
   }
   const sessionOf = e => sessions.get(e.sender.id);
 
-  // ------------------------------------------------------------ stop: kill and WAIT for it to finish (quitting the app with a live pty brings the process down)
   function stop(wcId) {
     const s = sessions.get(wcId); if (!s) return Promise.resolve();
-    sessions.delete(wcId);
-    return new Promise(ok => {
-      if (s.exited !== null) return ok();
-      const end = () => { clearTimeout(t1); clearTimeout(t2); ok(); }; s.end = end;
-      try { s.pty.kill(); } catch { return ok(); }
-      const t1 = setTimeout(() => { try { s.pty.kill("SIGKILL"); } catch { /* already exited */ } }, 2500), t2 = setTimeout(ok, 5000);
-    });
+    if (s.stopping) return s.stopping;
+    s.stopping = Promise.resolve().then(async () => {
+      if (s.exited === null) {
+        let timeout;
+        try {
+          const exited = new Promise(resolve => { s.end = resolve; });
+          if (process.platform !== "win32" && !s.hungUp) {
+            await PTY.hangup(s.pty, () => s.exited !== null);
+            s.hungUp = true;
+          }
+          // Bounds the wait for the exit event, not a synchronous native call.
+          await Promise.race([exited, new Promise((_, reject) => {
+            timeout = setTimeout(() => reject(new Error("PTY did not exit")), 5000);
+            if (process.platform === "win32") s.pty.kill(); // Preserve the existing node-pty backend and shutdown path.
+          })]);
+        } finally { clearTimeout(timeout); s.end = null; }
+      }
+      sessions.delete(wcId);
+    }).finally(() => { s.stopping = null; });
+    return s.stopping;
   }
   const stopAll = () => Promise.all([...sessions.keys()].map(stop));
   const alive = wcId => { const s = sessions.get(wcId); return !!s && s.exited === null; };
 
   // ------------------------------------------------------------ IPC from the terminal PAGE (only its own session) and from the INTERFACE (only the person)
   ipcMain.handle("terminal-ready", e => { const s = sessionOf(e); if (!s) return { title: "", buffer: "", exited: null }; const b = s.buffer; s.buffer = ""; s.ready = true; return { title: s.name, buffer: b, exited: s.exited }; });
-  ipcMain.on("terminal-input", (e, payload) => { const s = sessionOf(e); if (s && s.exited === null && typeof payload === "string" && payload.length <= MAX_INPUT) { try { s.pty.write(payload); } catch { /* already exited */ } } });
-  ipcMain.on("terminal-size", (e, c, l) => { const s = sessionOf(e); if (s && s.exited === null && Number.isInteger(c) && Number.isInteger(l) && c >= 2 && c <= 500 && l >= 1 && l <= 300) { try { s.pty.resize(c, l); } catch { /* already exited */ } } });
+  ipcMain.on("terminal-input", (e, payload) => { const s = sessionOf(e); if (s && !s.stopping && !s.hungUp && s.exited === null && typeof payload === "string" && payload.length <= MAX_INPUT) { try { s.pty.write(payload); } catch { /* already exited */ } } });
+  ipcMain.on("terminal-size", (e, c, l) => { const s = sessionOf(e); if (s && !s.stopping && !s.hungUp && s.exited === null && Number.isInteger(c) && Number.isInteger(l) && c >= 2 && c <= 500 && l >= 1 && l <= 300) { try { s.pty.resize(c, l); } catch { /* already exited */ } } });
   const attempt = fn => async (...a) => { try { return { ok: true, ...(await fn(...a)) }; } catch (e) { return { ok: false, error: e.message }; } };
   ipcMain.handle("terminal-list", () => list());
   ipcMain.handle("terminal-prepare", attempt(async (_e, itemKey) => ({ review: prepare(String(itemKey)) })));

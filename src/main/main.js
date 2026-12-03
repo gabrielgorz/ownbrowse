@@ -565,15 +565,30 @@ ipcMain.on("welcome-action", (e, action) => {   // only the welcome tab, and onl
 });
 function closeInvalidPanels() { if (plugins) for (const a of [...tabs]) if (a.kind === "panel" && !plugins.panelOk(a.plugin, a.panel)) closeTab(a.id); }
 function sleepTab(a) { detach(a.view); if (a.view && !a.view.webContents.isDestroyed()) a.view.webContents.close(); a.view = null; a.sleeping = true; if (splitView?.ids.includes(a.id)) splitView = null; }
-function closeTab(id) {
-  const i = tabs.findIndex(a => a.id === id);
+function confirmTerminalClose() {
+  return dialog.showMessageBox(win, {
+    type: "warning", message: tr("Close this terminal and stop its running command?"),
+    buttons: [tr("Cancel"), tr("Close terminal")], defaultId: 0, cancelId: 0,
+  }).then(({ response }) => response === 1);
+}
+function closeTab(id, confirm = confirmTerminalClose) {
+  const a = tabs.find(tab => tab.id === id);
+  if (!a) return;
+  if (a.kind !== "terminal") return removeTab(a);
+  if (a.closing) return a.closing;
+  a.closing = (async () => {
+    if (terminals.alive(a.termId) && !await confirm()) return;
+    await terminals.stop(a.termId);
+    removeTab(a);
+  })().catch(() => {
+    win?.webContents.send("plugin-message", { plugin: "Terminal", text: tr("The terminal could not be stopped. Try again.") });
+  }).finally(() => { a.closing = null; });
+  return a.closing;
+}
+function removeTab(a) {
+  const { id } = a, i = tabs.indexOf(a);
   if (i < 0) return;
-  const a = tabs[i];
   const inSpace = tabs.filter(x => x.space === a.space && x.id !== id);
-  if (a.kind === "terminal") {   // closing a terminal tab KILLS the program: if it is still alive, asks to close again (like the system Terminal asks)
-    if (terminals.alive(a.termId) && !(a.confirmClose && Date.now() - a.confirmClose < 3000)) { a.confirmClose = Date.now(); win?.webContents.send("plugin-message", { plugin: "Terminal", text: tr("the program is still running: close again within 3 seconds to stop it") }); return; }
-    terminals.stop(a.termId);
-  }
   if (a.pinned) {   // closing a pinned tab only puts it to sleep (like in Arc); to remove it, unpin
     sleepTab(a);
     const another = inSpace.filter(x => !x.sleeping).sort((x, y) => y.lastUsed - x.lastUsed)[0];
@@ -994,6 +1009,11 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   });
   win.on("resize", position);
   for (const ev of ["resize", "enter-full-screen", "leave-full-screen", "focus", "show", "restore"]) win.on(ev, placeWindowButtons);
+  if (process.platform !== "win32") win.on("close", e => {
+    if (!terminals.sessions.size) return;
+    e.preventDefault();
+    if (!quitting) app.quit();
+  });
   win.on("closed", () => { win = null; windowClosed = true; });   // otherwise the file watcher and other timers touch a destroyed object ("Object has been destroyed")
 });
 app.on("window-all-closed", () => app.quit());
@@ -1001,7 +1021,16 @@ let quitting = false;
 app.on("before-quit", e => {
   if (saving) writeState();   // the last 400 ms of changes
   plugins?.cleanAll();
-  if (terminals && terminals.sessions.size && !quitting) { e.preventDefault(); quitting = true; terminals.stopAll().finally(() => app.quit()); }   // kills the terminals and WAITS: quitting with a live pty brings the process down
+  if (terminals?.sessions.size) {
+    e.preventDefault();
+    if (quitting) return;
+    quitting = true;
+    terminals.stopAll().then(() => { quitting = false; app.quit(); }, () => {
+      quitting = false;
+      if (win || process.platform !== "win32") dialog.showErrorBox(tr("Terminal"), tr("The terminal could not be stopped. Try again."));
+      if (!win && process.platform !== "win32") app.exit(1); // The window was destroyed outside the normal close path.
+    });
+  }
 });
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -2147,21 +2176,42 @@ async function selftest() {
     // ---- terminal never sleeps
     const beforeSleep = cfg.settings; cfg.settings = { ...cfg.settings, sleep_after_min: 0.0001 }; tab1.lastUsed = 0; sleepIdleTabs(); cfg.settings = beforeSleep;
     ok(tr("terminal: an idle terminal tab NEVER sleeps (sleeping would kill the session)"), tab1.sleeping === false && tab1.view && !tab1.view.webContents.isDestroyed() && terminals.sessions.size === 1);
-    // ---- closing a live program asks for confirmation; closing again really ends it
-    const pid1 = s1.pid; await js("document.querySelector('#notice').hidden = true");
-    closeTab(tab1.id); await wait(400);
-    ok(tr("terminal: closing with the program alive does NOT close: it warns to close again"), tabs.some(a => a.id === tab1.id) && (await js("document.querySelector('#notice').textContent")).includes(tr("close again")) && terminals.alive(s1.id));
-    closeTab(tab1.id); await wait(1500);
-    let aliveAfter = true; try { process.kill(pid1, 0); } catch { aliveAfter = false; }
-    ok(tr("terminal: closing again REALLY ENDS the program (the process goes away) and removes the tab"), !tabs.some(a => a.id === tab1.id) && aliveAfter === false && terminals.sessions.size === 0);
+    // [selftest:terminal-close]
+    const neighborTab = terminals.open(s1.profileId).tab, neighbor = termSessions().at(-1);
+    const command = "trap 'exit 42' HUP; printf 'hangup-%s\\n' ready\n";
+    await s1.wc.executeJavaScript(`window.term.input(${JSON.stringify(command)})`);
+    const started = await until(async () => (await screenText(s1)).includes("hangup-ready"));
+    let prompts = 0;
+    await closeTab(tab1.id, async () => { prompts++; return false; });
+    ok("terminal close: Cancel preserves the tab and command", started && prompts === 1 && tabs.includes(tab1) && terminals.alive(s1.id));
+    const closing = closeTab(tab1.id, async () => { prompts++; return true; });
+    const sameClose = closeTab(tab1.id, async () => { prompts++; return true; });
+    const keptUntilExit = tabs.includes(tab1) && s1.exited === null;
+    await Promise.all([closing, sameClose]);
+    ok("terminal close: concurrent requests wait for the shell to handle the PTY hangup", closing === sameClose && prompts === 2 && keptUntilExit && !tabs.includes(tab1) && s1.exited === 42);
+    ok("terminal close: the neighboring terminal is still running", terminals.alive(neighbor.id));
+
+    const stopAll = terminals.stopAll, showErrorBox = dialog.showErrorBox, originalWindow = win;
+    let shutdownError = false;
+    try {
+      terminals.stopAll = async () => { throw new Error("synthetic stop failure"); };
+      dialog.showErrorBox = () => { shutdownError = true; };
+      win.close();
+      ok("terminal close: a failed shutdown keeps the last window and session available", await until(() => shutdownError) && win === originalWindow && !win.isDestroyed() && terminals.alive(neighbor.id));
+    } finally {
+      terminals.stopAll = stopAll;
+      dialog.showErrorBox = showErrorBox;
+    }
+    await closeTab(neighborTab, async () => true);
 
     // ---- a program that ends by itself: the tab keeps the message, and closes without asking for confirmation
     const prep = await js(tr("nav.terminalPrepare('builtin:System shell')")); const pa = await js(`nav.terminalApprove(${prep.review.id})`); await js(`nav.terminalOpen(${JSON.stringify(pa.profileId)})`);
     await until(() => terminals.sessions.size === 1, 8000); const s2 = termSessions()[0], tab2 = tabs.at(-1); await until(async () => (await s2.wc.executeJavaScript("typeof window.term")) === "object", 8000);
     await s2.wc.executeJavaScript("window.term.input('exit 7\\n')");
     ok(tr("terminal: when the program ends, the screen shows the code (7) and the terminal is marked as ended"), await until(async () => (await screenText(s2)).includes(tr("ended with code 7")), 10000) && !terminals.alive(s2.id));
-    closeTab(tab2.id); await wait(500);
-    ok(tr("terminal: a program that already ended closes on the first try, without confirmation"), !tabs.some(a => a.id === tab2.id) && terminals.sessions.size === 0);
+    let askedAfterExit = false;
+    await closeTab(tab2.id, async () => { askedAfterExit = true; return false; });
+    ok(tr("terminal: a program that already ended closes on the first try, without confirmation"), !askedAfterExit && !tabs.some(a => a.id === tab2.id) && terminals.sessions.size === 0);
 
     // ---- approval security
     const beforeFake = fs.readFileSync(termApprovalFile, "utf8"), forged = JSON.parse(beforeFake); forged.profiles[0].command = "/bin/echo"; fs.writeFileSync(termApprovalFile, JSON.stringify(forged));
@@ -2178,9 +2228,9 @@ async function selftest() {
     const ninth = await js(`nav.terminalOpen(${JSON.stringify(paD.profileId)})`);
     ok(tr("terminal: at most 8 terminals open (the 9th is refused with the reason)"), termIds.length === 8 && ninth.ok === false && /8 terminals/.test(ninth.error) && terminals.sessions.size === 8);
     // ---- stopping everything WAITS for it to finish (quitting the app with a live pty brings the process down)
-    const pids = termSessions().map(s => s.pid), t0Enc = Date.now(); await terminals.stopAll();
-    const leftOver = pids.filter(p => { try { process.kill(p, 0); return true; } catch { return false; } });
-    ok(tr("terminal: stopping everything kills the 8 programs and waits for them to finish (no process is left)"), leftOver.length === 0 && terminals.sessions.size === 0, `${Date.now() - t0Enc} ms`);
+    const stopped = termSessions(), t0Enc = Date.now();
+    await terminals.stopAll();
+    ok("terminal: stopping everything waits for all eight PTY exit events", stopped.length === 8 && stopped.every(s => s.exited !== null) && terminals.sessions.size === 0, `${Date.now() - t0Enc} ms`);
     for (const a of tabs.filter(x => x.kind === "terminal")) closeTab(a.id); await wait(500);
     fs.rmSync(proposalsFile, { force: true });
     const ptyCli = cp.spawnSync(process.execPath, [ROOT, ...SUB_FLAGS, "--probe-pty"], { encoding: "utf8", timeout: 40000 });

@@ -18,27 +18,69 @@ function ensureHelper() {
 }
 function load() { ensureHelper(); return require("node-pty"); }
 
+const starting = new WeakMap();
+function spawn(file, args, options, onData) {
+  if (process.platform === "win32") {
+    const proc = load().spawn(file, args, options);
+    proc.onData(onData);
+    return proc;
+  }
+  // macOS spawn-helper acquires the controlling terminal after native spawn returns.
+  // The first byte comes from our launcher, before any approved program can emit output.
+  const proc = load().spawn("/bin/sh", ["-c", 'printf "\\001" && exec "$@"', "ownbrowse-pty", file, ...args], options);
+  starting.set(proc, new Promise(resolve => {
+    proc.onData(data => {
+      if (starting.has(proc) && data.startsWith("\x01")) {
+        starting.delete(proc);
+        resolve();
+        data = data.slice(1);
+      }
+      if (data) onData(data);
+    });
+    proc.onExit(() => { starting.delete(proc); resolve(); });
+  }));
+  return proc;
+}
+
+async function hangup(proc, exited) {
+  if (starting.has(proc)) {
+    let timer;
+    try {
+      await Promise.race([starting.get(proc), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("PTY did not start")), 5000);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+  if (exited()) return;
+  // shortcut: node-pty 1.1 has no public close-master-only API; replace when upstream exposes one.
+  // destroy() also signals a numeric PID after close. Close only the owned master stream.
+  const { _socket: master, _writeStream: writer } = proc;
+  if (!master || !writer?._writeQueue || writer._writeQueue.length) throw new Error("PTY master unavailable or input still pending");
+  master.destroy();
+}
+
 // End-to-end proof: a command that exits with a known code, and an interactive shell where you write and read.
 async function probe() {
   const lines = []; let ok = true;
   const step = (name, cond, extra = "") => { ok = ok && cond; lines.push(`  ${cond ? "ok    " : tr("FAILED")}  ${name}${extra ? " (" + extra + ")" : ""}`); };
   try {
-    const t0 = Date.now(), pty = load(), win = process.platform === "win32";
+    const t0 = Date.now(), win = process.platform === "win32";
+    load();
     step(tr("loads the native module"), true, `${Date.now() - t0} ms, ${process.platform}-${process.arch}`);
     const shell = win ? "cmd.exe" : "/bin/sh", opc = { name: "xterm-256color", cols: 80, rows: 24, cwd: require("node:os").homedir(), env: process.env };
-    let output = ""; const p = pty.spawn(shell, win ? ["/c", tr("echo hello-from-pty & exit 3")] : ["-c", tr("echo hello-from-pty; exit 3")], opc);
-    p.onData(d => { output += d; });
+    let output = ""; const p = spawn(shell, win ? ["/c", tr("echo hello-from-pty & exit 3")] : ["-c", tr("echo hello-from-pty; exit 3")], opc, d => { output += d; });
     const code = await Promise.race([new Promise(r => p.onExit(e => r(e.exitCode))), new Promise(r => setTimeout(() => r(tr("timed out")), 10000))]);
     step(tr("runs a command in a pty and returns the exit code (3)"), code === 3 && output.includes("hello-from-pty"), tr("code {0}", code));
-    const q = pty.spawn(shell, [], opc); let o2 = ""; q.onData(d => { o2 += d; });
+    let o2 = ""; const q = spawn(shell, [], opc, d => { o2 += d; });
     await new Promise(r => setTimeout(r, 700)); q.write(win ? tr("echo interactive-ok\r") : tr("echo interactive-ok\n"));
     await new Promise(r => setTimeout(r, 900)); q.resize(120, 30);
-    const exited = new Promise(r => q.onExit(() => r(true)));
-    q.kill();
+    let ended = false; const exited = new Promise(r => q.onExit(() => { ended = true; r(true); }));
+    if (win) q.kill();
+    else await hangup(q, () => ended);
     await Promise.race([exited, new Promise(r => setTimeout(r, 5000))]);   // waits for the terminal to REALLY finish: quitting the app with a pending native operation brought the process down (SIGABRT)
     await new Promise(r => setTimeout(r, 200));
-    step(tr("interactive shell: writes, reads, resizes and ends"), o2.includes("interactive-ok"));
+    step(tr("interactive shell: writes, reads, resizes and ends"), (win || ended) && o2.includes("interactive-ok"));
   } catch (e) { step(tr("pty works"), false, e.message.split("\n")[0]); }
   return { ok, lines };
 }
-module.exports = { load, ensureHelper, probe };
+module.exports = { load, ensureHelper, spawn, hangup, probe };

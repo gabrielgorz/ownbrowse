@@ -14,5 +14,6 @@
   "archive_after_hours": 0,
   "history": true,
   "spellcheck": true,
+  "user_agent": "",
   "session_per_space": true
 }

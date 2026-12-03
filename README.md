@@ -31,6 +31,17 @@ Not yet: bookmark folders, printing, an incognito window.
 
 On macOS the window has no title bar (the three buttons sit over the sidebar). On Windows/Linux the native bar is used: the custom one has not been tested there yet.
 
+## Repository layout
+```
+src/main      the program (main.js + one *host.js per feature; the plain *.js files are pure rules, covered by tests)
+src/preload   the few scripts that run before a page, the terminal, a plugin panel and the welcome page
+src/shell     the browser interface (no network)        src/terminal   the terminal page
+defaults/     the factory configuration                 examples/      plugin templates
+assets/ build/ locales/   logo and icons, installer icon, translations
+test/         pure-logic tests (the full selftest lives in src/main/main.js)
+docs/         architecture, decisions, specs, agent guides    site/    the project web page
+```
+
 ## Lightness (measured on macOS, Electron 45)
 250 MB installed (almost all of it is Chromium); a 113 MB .dmg installer. Memory with 6 tabs: 942 MB; with 5 sleeping: 460 MB (-51%). Dropping languages saved only 3 MB on the Mac (the weight is the engine). The app's own code is ~6 MB. Sleeping tabs is the only big memory lever.
 
@@ -85,16 +96,16 @@ The first time you open Ownbrowse, a **welcome page** explains how to use it: th
 The logo is a seal (a round stamp with an "O"). It shows at the bottom of the sidebar (`"show_logo"` in `settings.json`) and is the app icon. To use your own, **copy a file into `~/.config/ownbrowse`**: `logo.svg` or `logo.png` (sidebar, up to 512 KB; SVG must be plain, with no scripts) and `icon.png` (Dock/window icon, a PNG up to 2 MB). They apply live; a file that is not acceptable is ignored. The installer's own icon (Finder, shortcuts) is not changed by this.
 
 ## Language
-The code, identifiers, file formats and docs are in English, so anyone can contribute. The interface is in English with a **pt-BR translation**: `"language": "auto"` in `settings.json` follows the system language (or pick `"en"` / `"pt-BR"`). To add a language, see `i18n.js` and `locales/`. The agent guide is always in English.
+The code, identifiers, file formats and docs are in English, so anyone can contribute. The interface is in English with a **pt-BR translation**: `"language": "auto"` in `settings.json` follows the system language (or pick `"en"` / `"pt-BR"`). To add a language, see `src/main/i18n.js` and `locales/`. The agent guide is always in English.
 
 ## Installing an unsigned build
 The installers are **not code-signed** yet, so macOS and Windows warn that the app is from an unidentified developer. On macOS: open the app once with right click, **Open**, then confirm (or *System Settings, Privacy & Security, Open Anyway*). On Windows: *More info*, then *Run anyway*. Check the download against `SHA256SUMS.txt` in the release.
 
 ## License
-MIT, see [`LICENSE`](LICENSE). Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md); security reports go through [`SECURITY.md`](SECURITY.md).
+MIT, see [`LICENSE`](LICENSE). Contributions are welcome: see [`CONTRIBUTING.md`](.github/CONTRIBUTING.md); security reports go through [`SECURITY.md`](.github/SECURITY.md).
 
 ## Architecture and contributing
 Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): how it works today, the security model, the git plugins proposal, the roadmap and the open decisions.
 
 ## Structure
-`main.js` (window, tabs, menu, config watcher) · `preload.js` (bridge) · `url.js` (pure rules, validation, single source of actions and fields) · `guide.js` (generates the agent guide) · `shell/` (interface) · `defaults/` (default config)
+`src/main/main.js` (window, tabs, menu, config watcher) · `src/preload/preload.js` (bridge) · `src/main/url.js` (pure rules, validation, single source of actions and fields) · `src/main/guide.js` (generates the agent guide) · `src/shell/` (interface) · `defaults/` (default config)

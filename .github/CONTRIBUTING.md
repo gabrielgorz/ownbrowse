@@ -17,7 +17,7 @@ Windows and Linux are not tested by the maintainer's machine: the CI runs the se
 
 - **Tests.** A behavior change needs a test that fails without it. Pure logic goes in a small module with a unit test; anything touching the window, tabs or IPC goes in the selftest.
 - **IPC, permissions, actions.** A new IPC channel, plugin permission or key action needs a test and a note in `docs/decisions/` (one short file per decision). The main process validates everything it receives.
-- **Security.** Site content runs with no Node and no preload; the interface has no network; an approval is never trusted unless it is sealed (`seals.js`); the agent never installs a plugin nor opens a terminal. Read the "Instructions for the agent" in [`CLAUDE.md`](CLAUDE.md): it applies to people too.
+- **Security.** Site content runs with no Node and no preload; the interface has no network; an approval is never trusted unless it is sealed (`src/main/seals.js`); the agent never installs a plugin nor opens a terminal. Read the "Instructions for the agent" in [`docs/agents/PROJECT.md`](CLAUDE.md): it applies to people too.
 - **Tests never read real user data** (browser profiles, history, bookmarks). Use synthetic fixtures.
 - **English.** Code, comments, identifiers, file formats and docs are in English. A UI text is its own translation key: `tr("Open the command bar")`, with the translation in `locales/<code>.json`. Never pass CSS class names, ids or values compared in code through `tr()`.
 - **Private data stays private.** Do not add telemetry, update checks or any network call that the person did not turn on.

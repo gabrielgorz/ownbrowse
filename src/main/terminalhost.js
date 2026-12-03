@@ -89,14 +89,14 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
     // The terminal page: isolated, no network, with its own preload. It is not a site page and never navigates.
     const part = `terminal-${nextTerm++}`, ses = session.fromPartition(part);
     ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|devtools):/.test(d.url) })); ses.setPermissionRequestHandler((_w, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false);
-    const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: part, preload: path.join(__dirname, "terminal-preload.js") } });
+    const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: part, preload: path.join(__dirname, "..", "preload", "terminal-preload.js") } });
     const wc = view.webContents, s = { id: wc.id, profileId: profile.id, name: profile.name, pty: proc, wc, buffer: "", ready: false, exited: null, pendingItem: "", timer: null, pid: proc.pid };
     sessions.set(wc.id, s);
     wc.on("will-navigate", e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: "deny" }));
     const send = () => { s.timer = null; if (s.pendingItem && !wc.isDestroyed()) { wc.send("terminal-data", s.pendingItem); } s.pendingItem = ""; };
     proc.onData(d => { if (!s.ready) { s.buffer = (s.buffer + d).slice(-MAX_BUFFER); return; } s.pendingItem += d; if (!s.timer) s.timer = setTimeout(send, 8); });   // groups the output (8 ms) so it does not drown the screen
     proc.onExit(({ exitCode }) => { s.exited = exitCode ?? 0; if (s.timer) { clearTimeout(s.timer); send(); } if (!wc.isDestroyed()) wc.send("terminal-exited", s.exited); s.end?.(); });
-    wc.loadFile(path.join(__dirname, "terminal", "terminal.html"));
+    wc.loadFile(path.join(__dirname, "..", "terminal", "terminal.html"));
     const tab = createTab(view, { title: profile.name, termId: wc.id });
     return { tab, name: profile.name };
   }

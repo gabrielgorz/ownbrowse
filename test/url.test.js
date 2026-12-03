@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { resolve, isAllowed, validateSettings, validateKeys, cleanState, futureState } = require("../url.js");
+const { resolve, isAllowed, validateSettings, validateKeys, cleanState, futureState } = require("../src/main/url.js");
 
 test("resolve: domain, search, dangerous scheme", () => {
   assert.equal(resolve("github.com"), "https://github.com/");
@@ -42,10 +42,10 @@ test("cleanState: accepts the good, discards junk and dangerous scheme", () => {
   assert.equal(cleanState({ spaces: [] }), null);
 });
 
-const { generateGuide, readCss, settingsSchema, keysSchema } = require("../guide.js");
-const { ACTIONS, ACTION_DESCRIPTIONS, SETTINGS_FIELDS } = require("../url.js");
+const { generateGuide, readCss, settingsSchema, keysSchema } = require("../src/main/guide.js");
+const { ACTIONS, ACTION_DESCRIPTIONS, SETTINGS_FIELDS } = require("../src/main/url.js");
 const fs = require("node:fs"), path = require("node:path");
-const css = fs.readFileSync(path.join(__dirname, "../shell/base.css"), "utf8");
+const css = fs.readFileSync(path.join(__dirname, "../src/shell/base.css"), "utf8");
 
 test("guide: cites every action, every field and every CSS variable (nothing is left out)", () => {
   const g = generateGuide({ home: "/x/ownbrowse", actions: ACTION_DESCRIPTIONS, fields: SETTINGS_FIELDS, css, version: "t" });
@@ -63,13 +63,13 @@ test("defaults and schemas stay consistent with the validator", () => {
   const settingsPath = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8"));
   assert.equal(validateSettings(settingsPath), null);
   for (const [k, c] of Object.entries(SETTINGS_FIELDS)) assert.deepEqual(settingsPath[k], c.defaultValue, "default of " + k + " differs from the defaults file");
-  assert.equal(require("../url.js").checkConfig(dir).length, 0);
+  assert.equal(require("../src/main/url.js").checkConfig(dir).length, 0);
   assert.equal(validateKeys(JSON.parse(fs.readFileSync(path.join(dir, "keys.json"), "utf8"))), null);
   assert.deepEqual(keysSchema(ACTION_DESCRIPTIONS).additionalProperties.enum, ACTIONS);
   assert.deepEqual(Object.keys(settingsSchema(SETTINGS_FIELDS).properties), Object.keys(SETTINGS_FIELDS));
 });
 
-const { searchHistory, trim, MAX } = require("../history.js");
+const { searchHistory, trim, MAX } = require("../src/main/history.js");
 test("history: search by terms, recent first, no duplicates", () => {
   const e = [{ url: "https://a.com/x", title: "Receita de bolo", t: 1 }, { url: "https://b.com", title: "Bolo de cenoura", t: 3 }, { url: "https://a.com/x", title: "Receita de bolo", t: 5 }, { url: "https://c.com", title: "Carros", t: 9 }];
   assert.deepEqual(searchHistory(e, "bolo").map(x => x.url), ["https://a.com/x", "https://b.com"]);   // a.com most recent (t=5) and only once
@@ -84,7 +84,7 @@ test("history: pruning keeps only the most recent", () => {
   assert.equal(m.size, MAX); assert.ok(!m.has("https://x.com/0") && m.has("https://x.com/" + (MAX + 9)));
 });
 
-const { safeName, unique } = require("../downloads.js");
+const { safeName, unique } = require("../src/main/downloads.js");
 test("downloads: a name coming from the site never leaves the folder nor uses a forbidden character", () => {
   assert.equal(safeName("../../etc/passwd"), "passwd");
   assert.equal(safeName("C:\\Windows\\system32\\x.dll"), "x.dll");
@@ -101,7 +101,7 @@ test("downloads: a repeated name gets (1), (2)", () => {
   assert.equal(unique("/d", "a.txt", p => already.has(p)), "a (2).txt");
 });
 
-const { ASKS, ALLOWED, originOf, requestText, decision, cleanPermissions } = require("../permissions.js");
+const { ASKS, ALLOWED, originOf, requestText, decision, cleanPermissions } = require("../src/main/permissions.js");
 test("permissions: request text, origin and what it never asks", () => {
   assert.equal(originOf("https://meet.google.com/abc?x=1"), "https://meet.google.com");
   assert.equal(originOf("file:///etc/passwd"), null); assert.equal(originOf("javascript:1"), null); assert.equal(originOf("junk"), null);
@@ -119,7 +119,7 @@ test("permissions: stored decision and file cleaning", () => {
   assert.deepEqual(cleanPermissions(null), {}); assert.deepEqual(cleanPermissions({ version: 9, sites: {} }), {});
 });
 
-const { cleanBookmarks, toggle } = require("../bookmarks.js");
+const { cleanBookmarks, toggle } = require("../src/main/bookmarks.js");
 test("bookmarks: toggling bookmarks and unbookmarks, and only accepts a real page", () => {
   let r = toggle([], { url: "https://a.com/x", title: "A" }, 5); assert.equal(r.isBookmarked, true); assert.equal(r.list[0].url, "https://a.com/x");
   r = toggle(r.list, { url: "https://b.com", title: "B" }, 6); assert.deepEqual(r.list.map(x => x.url), ["https://b.com", "https://a.com/x"]);   // the newest first
@@ -132,7 +132,7 @@ test("bookmarks: cleaning the file discards junk and repeats", () => {
   assert.deepEqual(cleanBookmarks(null), []); assert.deepEqual(cleanBookmarks({ version: 9, items: [] }), []); assert.deepEqual(cleanBookmarks({ items: "x" }), []);
 });
 
-const { API_INTERFACE, settingsDefaults, withDefaults, missingShortcuts, chooseInterface, interfaceRequest } = require("../layers.js");
+const { API_INTERFACE, settingsDefaults, withDefaults, missingShortcuts, chooseInterface, interfaceRequest } = require("../src/main/layers.js");
 test("layers: a new setting gets the default without rewriting the user's file", () => {
   const user = { tab_layout: "top", theme: "light" };   // old file: has no sleep_after_min nor history
   const r = withDefaults(SETTINGS_FIELDS, user);
@@ -166,7 +166,7 @@ test("layers: the interface never fetches code from the network", () => {
   for (const [u, kind] of [["https://evil.com/x.js", "script"], ["http://evil.com/x", "xhr"], ["https://evil.com/", "mainFrame"], ["https://evil.com/s.css", "stylesheet"], ["ws://evil.com", "webSocket"], ["ftp://x/y", "image"]]) assert.ok(!interfaceRequest(u, kind), u + " " + kind);
 });
 
-const { LIMIT, isValidMime, toDataUrl, key, isDataUrlOk } = require("../favicon.js");
+const { LIMIT, isValidMime, toDataUrl, key, isDataUrlOk } = require("../src/main/favicon.js");
 test("favicon: only an image of a known type, and only an image data: comes back from the cache", () => {
   assert.equal(isValidMime("image/png"), "image/png"); assert.equal(isValidMime("IMAGE/SVG+XML; charset=utf-8"), "image/svg+xml");
   for (const bad of ["text/html", "application/javascript", "image/x-evil", "", undefined]) assert.equal(isValidMime(bad), null, String(bad));
@@ -175,7 +175,7 @@ test("favicon: only an image of a known type, and only an image data: comes back
   assert.equal(key("https://a.com/i.ico").length, 40); assert.notEqual(key("https://a.com/i.ico"), key("https://b.com/i.ico"));
 });
 
-const P = require("../plugins.js");
+const P = require("../src/main/plugins.js");
 const good = { api: 0, id: "my-theme", name: "My Theme", version: "1.0.0", license: "MIT", author: "eu", permissions: ["interface.style"], style: "style.css" };
 test("plugins: a good manifest passes clean, and unknown fields are discarded", () => {
   const r = P.validateManifest({ ...good, malicious: "x", exec: "rm -rf" });
@@ -230,7 +230,7 @@ test("plugins: lock read from disk is cleaned (it may have been edited)", () => 
   assert.equal(P.highestLevel(["commands", "interface.style"]), "high");
 });
 
-const I = require("../importer.js");
+const I = require("../src/main/importer.js");
 const NOW = Date.UTC(2026, 11, 1);
 test("import: other browsers' dates become milliseconds, and the absurd becomes 0", () => {
   const ms = Date.UTC(2024, 0, 17, 21, 20);
@@ -301,7 +301,7 @@ test("import: merging never deletes or alters what already exists, and importing
   assert.deepEqual(I.sample([{ url: "https://www.example.com/secret?token=1", title: "Panel" }, { url: "https://b.com/x", title: "" }]), ["Panel (example.com)", "b.com"]);   // the sample never shows the whole URL
 });
 
-const S = require("../seals.js");
+const S = require("../src/main/seals.js");
 test("seals: only what was sealed with the key counts, and any change invalidates", () => {
   const k = S.newKey(), k2 = S.newKey(), obj = { version: 1, plugins: { "a-b": { hash: "x", approvedPermissions: ["commands"], enabled: true } } };
   assert.ok(S.keyOk(k) && !S.keyOk("curta") && !S.keyOk(null)); assert.notEqual(k, k2);
@@ -318,7 +318,7 @@ test("seals: only what was sealed with the key counts, and any change invalidate
   assert.equal(S.canonical({ b: 1, a: [2, { d: 1, c: 2 }] }), '{"a":[2,{"c":2,"d":1}],"b":1}');
 });
 
-const AG = require("../agent.js");
+const AG = require("../src/main/agent.js");
 test("agent: the request is validated before going anywhere", () => {
   assert.equal(AG.validateRequest("  makes the background darker  ").request, "makes the background darker");
   assert.equal(AG.validateRequest("line 1\r\nline 2").request, "line 1\nline 2");                                   // line break counts
@@ -345,7 +345,7 @@ test("agent: snapshot diff, new plugins and the layer the agent can touch", () =
   assert.equal(AG.safeRel("/a/b", "/a/b/c/d.txt"), "c/d.txt"); assert.equal(AG.safeRel("/a/b", "/a/x"), null); assert.equal(AG.safeRel("/a/b", "/a/b"), null);
 });
 
-const TM = require("../terminals.js");
+const TM = require("../src/main/terminals.js");
 test("terminals: valid proposal and normalized; the command is a PROGRAM, never a shell line", () => {
   assert.deepEqual(TM.validateProposal({ name: " Claude ", command: "claude", args: ["--resume"] }).profile, { name: "Claude", command: "claude", args: ["--resume"], cwd: "~" });
   assert.ok(TM.validateProposal({ name: "x", command: "/usr/local/bin/my-program", cwd: "/tmp" }).profile && TM.validateProposal({ name: "w", command: "C:\\Program Files\\App\\app.exe", cwd: "C:\\Users" }).profile);
@@ -385,7 +385,7 @@ test("terminals: the command is started WITHOUT a shell interpreting (program an
   assert.deepEqual(TM.builtins({ shell: "/bin/zsh", hasClaude: false }).map(p => p.name), ["System shell"]); assert.deepEqual(TM.builtins({ shell: "/bin/zsh", hasClaude: true }).map(p => p.name), ["System shell", "Claude Code"]);
 });
 
-const BO = require("../boosts.js");
+const BO = require("../src/main/boosts.js");
 const b0 = { name: "Reading", sites: ["Example.com", "*.wikipedia.org"], css: "body { max-width: 70ch; margin: auto; } /* ok */ a { color: #06c }" };
 test("boosts: valid proposal and normalized (sites lowercase, no repeats)", () => {
   assert.deepEqual(BO.validateProposal({ ...b0, name: " Reading ", sites: ["Example.com", "example.com"] }).boost, { name: "Reading", sites: ["example.com"], css: b0.css });
@@ -427,7 +427,7 @@ test("boosts: the approval only holds for the EXACT CSS and sites (changing any 
   assert.equal(BO.idOf({ sites: ["a.com"], css: "x" }), BO.idOf({ css: "x", sites: ["a.com"] })); assert.notEqual(BO.idOf({ sites: ["a.com"], css: "x" }), BO.idOf({ sites: ["b.com"], css: "x" }));
 });
 
-const ARCHIVE_RULES = require("../archive.js");
+const ARCHIVE_RULES = require("../src/main/archive.js");
 test("archive: only loose tabs, page tabs, http(s) and idle for a while (never the active, pinned, terminal, split, loading, with sound)", () => {
   const H = 3600000, now = 100 * H, base = { pinned: false, loading: false, url: "https://a.com/", lastUsed: now - 30 * H };
   const tabs = [{ ...base, id: 1 }, { ...base, id: 2, pinned: true }, { ...base, id: 3, kind: "terminal", url: "terminal:x" }, { ...base, id: 4 }, { ...base, id: 5 }, { ...base, id: 6, loading: true }, { ...base, id: 7, lastUsed: now - 2 * H },
@@ -448,7 +448,7 @@ test("archive: appending puts the newest in front, without repeating an address 
   assert.equal(ARCHIVE_RULES.append(Array.from({ length: 500 }, (_, i) => ({ url: `https://s${i}.com/`, title: "t", at: i })), [{ url: "https://new.com/", title: "n", at: 1 }]).length, 500);
 });
 
-const NT = require("../notes.js");
+const NT = require("../src/main/notes.js");
 test("notes: only names the browser itself generates (no path, .. or different extension)", () => {
   for (const n of ["20261202-101530.md", "20261202-101530-good-idea.md", "20261202-101530-a-2.md"]) assert.ok(NT.isValidName(n), n);
   for (const n of ["../x.md", "../../etc/passwd", "20261202-101530.md/../../x", "a/20261202-101530.md", "20261202-101530.txt", "20261202-101530.md\u0000", "x.md", "", ".removed", "20261202-101530-A.md", "20261202-101530--a.md", "20261202-101530-a-.md", 5, null, "20261202-101530-" + "a".repeat(200) + ".md"]) assert.ok(!NT.isValidName(n), String(n));
@@ -480,7 +480,7 @@ test("plugins: panels (the plugin's own .html pages) require the permission and 
   assert.ok(P.validateManifest({ ...base, panels: undefined }).manifest.warnings === undefined && P.validateManifest({ ...base, panels: undefined }).warnings.some(a => /asks for "panels"/.test(a)));
 });
 
-const I18N = require("../i18n.js");
+const I18N = require("../src/main/i18n.js");
 test("i18n: a text is its own key; placeholders are filled in order; unknown keys fall back to English", () => {
   I18N.setLanguage("en"); assert.equal(I18N.tr("Close"), "Close"); assert.equal(I18N.tr("{0} tabs in {1}", 3, "Work"), "3 tabs in Work");
   I18N.setLanguage("pt-BR"); assert.equal(I18N.tr("Cancel"), "Cancelar"); assert.equal(I18N.tr("Nobody translated this"), "Nobody translated this");
@@ -497,7 +497,7 @@ test("i18n: the pt-BR catalog only has real texts: no empty value and every {n} 
   for (const [k, v] of Object.entries(cat)) { assert.ok(typeof v === "string" && v.trim(), k); const ph = s => (s.match(/\{\d+\}/g) || []).sort().join(); assert.equal(ph(v), ph(k), `${k} -> ${v}`); }
 });
 
-const BRAND = require("../branding.js");
+const BRAND = require("../src/main/branding.js");
 test("branding: a logo/icon is accepted only when it is a real, small PNG or a plain SVG", () => {
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
   assert.ok(BRAND.logoDataUrl("logo.png", png).startsWith("data:image/png;base64,")); assert.equal(BRAND.logoDataUrl("logo.png", Buffer.from("not a png at all, just text of some length")), "");
@@ -510,7 +510,7 @@ test("branding: a logo/icon is accepted only when it is a real, small PNG or a p
   assert.ok(BRAND.isPng(png, BRAND.MAX_ICON) && !BRAND.isPng(png.subarray(0, 12), BRAND.MAX_ICON) && !BRAND.isPng("x", 10));
 });
 
-const WEL = require("../welcome.js");
+const WEL = require("../src/main/welcome.js");
 test("welcome: shortcuts are shown for the system, paths are escaped, nothing loads from outside, buttons ask only for fixed actions", () => {
   const html = (over = {}) => WEL.welcomeHtml({ tr: s => s, keys: { "CommandOrControl+T": "palette-new-tab", "CommandOrControl+Shift+D": "split-screen" }, mac: true, version: "1.2.3", configDir: "/home/<b>x</b>/.config/ownbrowse", dataDir: "/d?a=1&b=2", logo: "data:image/svg+xml;base64,AAAA", ...over });
   const mac = html(), win = html({ mac: false });
@@ -524,7 +524,7 @@ test("welcome: shortcuts are shown for the system, paths are escaped, nothing lo
 });
 
 test("interface: every id referenced by aria-*/for exists, and every CSS class the JS puts on an element has a rule (guards the renames)", () => {
-  const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8"), html = read("shell/index.html"), js = read("shell/shell.js"), css = read("shell/base.css");
+  const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8"), html = read("src/shell/index.html"), js = read("src/shell/shell.js"), css = read("src/shell/base.css");
   const ids = new Set([...[...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]), ...[...js.matchAll(/\bid:\s*"([^"$]+)"/g)].map(m => m[1])]);   // (ids made by the JS count too)
   for (const m of html.matchAll(/(?:aria-labelledby|aria-describedby|aria-controls| for)="([^"]+)"/g)) assert.ok(ids.has(m[1]), `id "${m[1]}" does not exist`);
   for (const m of js.matchAll(/\$\("#([a-z0-9-]+)"\)/g)) assert.ok(ids.has(m[1]) || /^(downloads-panel|imp-[a-z]+|cfg-[a-z]+)$/.test(m[1]), `$("#${m[1]}") does not exist in index.html`);
@@ -538,7 +538,7 @@ test("interface: every id referenced by aria-*/for exists, and every CSS class t
 });
 
 test("terminals: the built-in profile name and every key are language-independent (approvals must survive a language change)", () => {
-  const I = require("../i18n.js"), TM2 = require("../terminals.js"), names = lang => I.withLanguage(lang, () => TM2.builtins({ shell: "/bin/sh", hasClaude: true }).map(p => p.name).join());
+  const I = require("../src/main/i18n.js"), TM2 = require("../src/main/terminals.js"), names = lang => I.withLanguage(lang, () => TM2.builtins({ shell: "/bin/sh", hasClaude: true }).map(p => p.name).join());
   assert.equal(names("en"), "System shell,Claude Code"); assert.equal(names("pt-BR"), names("en"));
 });
 
@@ -554,7 +554,7 @@ test("settings: favorites_view accepts icons and list, refuses anything else", (
 });
 
 test("welcome: the settings it offers are exactly the values the validator accepts, the current one is pressed, and only whitelisted keys are in the page", () => {
-  const U = require("../url.js"), W = require("../welcome.js");
+  const U = require("../src/main/url.js"), W = require("../src/main/welcome.js");
   for (const [key, values] of Object.entries(W.SETTINGS)) assert.deepEqual(values, U.SETTINGS_FIELDS[key].values, key);
   const html = W.welcomeHtml({ tr: s => s, keys: {}, mac: true, version: "1", configDir: "/c", dataDir: "/d", settings: { theme: "light", favorites_view: "list" } });
   assert.ok(/data-setting="theme" data-value="light" aria-pressed="true"/.test(html) && /data-setting="theme" data-value="dark" aria-pressed="false"/.test(html) && /data-setting="favorites_view" data-value="list" aria-pressed="true"/.test(html));
@@ -562,7 +562,7 @@ test("welcome: the settings it offers are exactly the values the validator accep
 });
 
 test("agent: QUESTION / NEEDS_CLONE on the last line become boxes; follow-ups are cleaned and reach the prompt as data", () => {
-  const A2 = require("../agent.js");
+  const A2 = require("../src/main/agent.js");
   assert.deepEqual(A2.parseSignal("thinking\nQUESTION: red or blue?"), { text: "thinking", question: "red or blue?" });
   assert.deepEqual(A2.parseSignal("x\nNEEDS_CLONE: move the sidebar\n"), { text: "x", needsClone: "move the sidebar" });
   assert.deepEqual(A2.parseSignal("QUESTION: in the middle\nand then more text"), { text: "QUESTION: in the middle\nand then more text" });   // only the LAST line counts
@@ -574,7 +574,7 @@ test("agent: QUESTION / NEEDS_CLONE on the last line become boxes; follow-ups ar
 });
 
 test("agent adapters: every supported program reads the prompt from stdin, is confined to the config folder and never gets a flag that opens the shell wide", () => {
-  const A3 = require("../agent.js"), U = require("../url.js");
+  const A3 = require("../src/main/agent.js"), U = require("../src/main/url.js");
   assert.deepEqual(A3.AGENT_IDS, ["claude", "codex", "gemini"]); assert.deepEqual(U.SETTINGS_FIELDS.agent.values, ["auto", ...A3.AGENT_IDS]);
   for (const id of A3.AGENT_IDS) {
     const argv = A3.argvFor(id, "/cfg"); assert.ok(argv.length > 0, id);
@@ -589,7 +589,7 @@ test("agent adapters: every supported program reads the prompt from stdin, is co
 });
 
 test("updates: versions compare right, only a safe release page is accepted, and a failure never throws", async () => {
-  const UP = require("../updates.js");
+  const UP = require("../src/main/updates.js");
   assert.ok(UP.isNewer("0.2.0", "0.1.9") && UP.isNewer("v1.0.0", "0.99.99") && UP.isNewer("0.2.0", "0.2.0-beta") && !UP.isNewer("0.2.0-beta", "0.2.0") && !UP.isNewer("0.1.0", "0.1.0") && !UP.isNewer("junk", "0.1.0") && !UP.isNewer("0.2.0", "junk"));
   assert.equal(UP.apiUrl("me/ownbrowse"), "https://api.github.com/repos/me/ownbrowse/releases/latest"); assert.equal(UP.apiUrl(""), null); assert.equal(UP.apiUrl("a/b/c"), null); assert.equal(UP.apiUrl("../x"), null);
   const good = { tag_name: "v0.2.0", html_url: "https://github.com/me/ownbrowse/releases/tag/v0.2.0", name: "Second" };

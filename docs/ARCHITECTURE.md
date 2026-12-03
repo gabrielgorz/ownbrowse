@@ -42,17 +42,17 @@ an account, login or service of our own; built-in AI that sends data to a projec
 
 | File | Role |
 |---|---|
-| `main.js` | main process: window, tabs, spaces, persistence, config watcher, selftest and measurement |
-| `preload.js` | the **only** bridge between the interface and the main process (`window.nav`) |
-| `url.js` | tested pure rules: resolve an address, allowed schemes, validate config and state; the **single source** of the key actions and the settings fields |
-| `guide.js` | generates the agent guide from `url.js` and the CSS |
-| `history.js`, `downloads.js`, `permissions.js`, `bookmarks.js`, `favicon.js` | tested pure rules: history, a safe downloaded file name, site permissions, bookmarks, icon type and size |
-| `agent.js` · `agenthost.js` · `seals.js` | asking the agent for a change: pure rules (request, prompt, command, diff) · approval, snapshot, execution and undo · HMAC seals of the approvals |
-| `importer.js` · `importhost.js` | import: pure rules for format, cleaning and merging · profile discovery, safe copy and SQLite reading |
-| `plugins.js` · `pluginhost.js` · `plugin-preload.js` · `examples/` | plugins: pure rules (manifest, permissions, paths, origin, hash, diff, lock) · quarantine, install and isolated execution · the plugin's only bridge (`window.plugin`) · template plugins |
-| `terminals.js` · `terminalhost.js` · `terminal-preload.js` · `ptyboot.js` · `terminal/` | embedded terminal: pure rules for profiles · pty, approval and tab · the xterm page and its bridge · native module loading and proof |
-| `boosts.js` · `boostshost.js` · `archive.js` · `archivehost.js` · `notes.js` · `noteshost.js` · `securityhost.js` | per-site CSS, tab archive, notes and the approval lock (§8) |
-| `shell/` | the interface (HTML, CSS, JS with no framework, no `innerHTML`) |
+| `src/main/main.js` | main process: window, tabs, spaces, persistence, config watcher, selftest and measurement |
+| `src/preload/preload.js` | the **only** bridge between the interface and the main process (`window.nav`) |
+| `src/main/url.js` | tested pure rules: resolve an address, allowed schemes, validate config and state; the **single source** of the key actions and the settings fields |
+| `src/main/guide.js` | generates the agent guide from `src/main/url.js` and the CSS |
+| `src/main/history.js`, `src/main/downloads.js`, `src/main/permissions.js`, `src/main/bookmarks.js`, `src/main/favicon.js` | tested pure rules: history, a safe downloaded file name, site permissions, bookmarks, icon type and size |
+| `src/main/agent.js` · `src/main/agenthost.js` · `src/main/seals.js` | asking the agent for a change: pure rules (request, prompt, command, diff) · approval, snapshot, execution and undo · HMAC seals of the approvals |
+| `src/main/importer.js` · `src/main/importhost.js` | import: pure rules for format, cleaning and merging · profile discovery, safe copy and SQLite reading |
+| `src/main/plugins.js` · `src/main/pluginhost.js` · `src/preload/plugin-preload.js` · `examples/` | plugins: pure rules (manifest, permissions, paths, origin, hash, diff, lock) · quarantine, install and isolated execution · the plugin's only bridge (`window.plugin`) · template plugins |
+| `src/main/terminals.js` · `src/main/terminalhost.js` · `src/preload/terminal-preload.js` · `src/main/ptyboot.js` · `src/terminal/` | embedded terminal: pure rules for profiles · pty, approval and tab · the xterm page and its bridge · native module loading and proof |
+| `src/main/boosts.js` · `src/main/boostshost.js` · `src/main/archive.js` · `src/main/archivehost.js` · `src/main/notes.js` · `src/main/noteshost.js` · `src/main/securityhost.js` | per-site CSS, tab archive, notes and the approval lock (§8) |
+| `src/shell/` | the interface (HTML, CSS, JS with no framework, no `innerHTML`) |
 | `defaults/` | the default configuration, seeded into the user's folder only if missing |
 
 Each tab is a `WebContentsView`. Its page is drawn by the main process **on top of** a rectangle (`#content`) that the interface measures and reports
@@ -90,7 +90,7 @@ Known gaps: no printing, no incognito window, no bookmark folders.
 | Level | Who | Can | Cannot |
 |---|---|---|---|
 | 1. Main process | the browser's code | everything | — |
-| 2. Interface (`shell/`) | the browser's code | call the `window.nav` channels | Node, files, **any network** (icons arrive ready from the main process), navigate away |
+| 2. Interface (`src/shell/`) | the browser's code | call the `window.nav` channels | Node, files, **any network** (icons arrive ready from the main process), navigate away |
 | 3. User config | the user and their agent | change validated values | run code |
 | 4. Sites | anyone | run JS in the page | Node, the interface, `file:`/`javascript:`/`data:` schemes |
 
@@ -99,10 +99,10 @@ nor opens a window; `will-navigate` and `window.open` filtered by `isAllowed()` 
 
 The IPC channels (the full list is generated into `reference/nav-api.md`) receive untrusted data and **validate in the main process**: `open` goes through `resolve()`, `action` accepts a fixed list,
 `download-show` only acts on a download the app itself created, search limits the text size, and `bookmark-toggle`, `permission-revoke` and `site-permissions` always act
-on the **active tab** (the interface does not choose which site); `plugin-decide` only installs what went through quarantine; `import-read` only accepts a source that was **discovered** (by id) or a full-path `.md`/`.json` file, and `import-apply` only writes with `bookmarks === true` and/or `history === true`; `agent-ask` validates the request (1 to 2000 characters, no control characters), only runs with a valid **sealed** approval and **one request at a time**, and `agent-undo` only accepts the id of a snapshot the app itself took (`/^\d{10,16}$/`). There are also 2 channels **on the plugin side** (`plugin-api` and `plugin-error`), of a lower trust level, in which each call is checked against the approved permissions (§6). **Rule for new commands:** one line in `preload.js`, a handler in `main.js` that validates the input, and a test.
+on the **active tab** (the interface does not choose which site); `plugin-decide` only installs what went through quarantine; `import-read` only accepts a source that was **discovered** (by id) or a full-path `.md`/`.json` file, and `import-apply` only writes with `bookmarks === true` and/or `history === true`; `agent-ask` validates the request (1 to 2000 characters, no control characters), only runs with a valid **sealed** approval and **one request at a time**, and `agent-undo` only accepts the id of a snapshot the app itself took (`/^\d{10,16}$/`). There are also 2 channels **on the plugin side** (`plugin-api` and `plugin-error`), of a lower trust level, in which each call is checked against the approved permissions (§6). **Rule for new commands:** one line in `src/preload/preload.js`, a handler in `src/main/main.js` that validates the input, and a test.
 
 **Site permissions** (camera, microphone, location, notifications): Electron **approves everything** if nobody handles the request, so the browser decides at three levels
-(`permissions.js`): what does not expose the person is allowed (`fullscreen`, `clipboard-sanitized-write`, `pointerLock`); what they can decide (camera/microphone, location, notifications,
+(`src/main/permissions.js`): what does not expose the person is allowed (`fullscreen`, `clipboard-sanitized-write`, `pointerLock`); what they can decide (camera/microphone, location, notifications,
 clipboard reading, MIDI) **becomes a request in the sidebar**, with "Remember for this site", a queue of up to 5 and cancellation if the tab closes; **everything else is silently denied**.
 The remembered decision is kept per origin in `permissions.json`, and "Revoke the permissions of <site>" in the command bar erases it. **Not tested:** real camera and microphone
 (they depend on hardware and on the operating system's permission); the test covers the flow with notifications. The macOS installer declares the camera and microphone usage texts.
@@ -113,12 +113,12 @@ The remembered decision is kept per origin in `permissions.json`, and "Revoke th
 
 **[TODAY]** The user changes the browser by asking their agent ("make it darker", "tabs on top"). What makes that reliable:
 
-- Every field and every action has a **single source** in `url.js` (`SETTINGS_FIELDS`, `ACTION_DESCRIPTIONS`). The validator, the guide and the JSON Schemas read from there. Tests fail if they diverge.
+- Every field and every action has a **single source** in `src/main/url.js` (`SETTINGS_FIELDS`, `ACTION_DESCRIPTIONS`). The validator, the guide and the JSON Schemas read from there. Tests fail if they diverge.
 - The guide (`AGENTS.md`) is regenerated at every start: actions, fields, CSS variables with default values, selectors, recipes, security rules and the emergency exit.
 - `ownbrowse --check` validates without opening a window (code 0/1) and `error.txt` shows why an edit was refused.
 - The CSS **variables** are the stable interface. The **selectors may change** between versions, and the guide warns about it.
 
-Rule for contributing: when adding an action or field, register it in `url.js`, implement it in `main.js` and run `npm test` + `npm run selftest`.
+Rule for contributing: when adding an action or field, register it in `src/main/url.js`, implement it in `src/main/main.js` and run `npm test` + `npm run selftest`.
 
 ### 5.1 Layers and update policy **[TODAY]**
 
@@ -149,8 +149,8 @@ Guarantees, each covered by a test:
   does not have requires a change in the program, and after phase 3, a plugin.
 - **Personalizing the look** (colors, SVG/GIF as `data:`, CSS animations) works in `style.css`; an image as a **file** only works in a clone whose CSP was edited on purpose. All of this is covered by the "customize" selftest.
 
-Rule for contributing: when adding an action or field, register it in `url.js`, implement it in `main.js` and run `npm test` and `npm run selftest`. **When changing `window.nav` (`preload.js`)
-incompatibly, bump `API_INTERFACE` in `layers.js` and say so in the release note.**
+Rule for contributing: when adding an action or field, register it in `src/main/url.js`, implement it in `src/main/main.js` and run `npm test` and `npm run selftest`. **When changing `window.nav` (`src/preload/preload.js`)
+incompatibly, bump `API_INTERFACE` in `src/main/layers.js` and say so in the release note.**
 
 ### 5.2 Asking the agent for a change, through the "+" **[TODAY, v0]**
 
@@ -207,7 +207,7 @@ A folder (or git repository) with a `plugin.json` at its root. The templates are
   "commands": [{ "id": "open-hn", "title": "Open Hacker News" }] }
 ```
 
-`api` is the version of the plugin contract (today 0); the browser refuses one it does not know. The validator (`plugins.js`) **discards unknown fields**, refuses an unknown permission, requires coherence
+`api` is the version of the plugin contract (today 0); the browser refuses one it does not know. The validator (`src/main/plugins.js`) **discards unknown fields**, refuses an unknown permission, requires coherence
 (`style` needs `interface.style`; `code` and `commands` need `commands`, and one does not exist without the other; `panels` needs `panels`) and only accepts simple paths inside the folder (no `..`, no leading slash, no `.git`).
 
 ### 6.2 Kinds
@@ -221,7 +221,7 @@ A folder (or git repository) with a `plugin.json` at its root. The templates are
 
 ### 6.3 Permissions
 
-A single source in `plugins.js` (the review, the guide and the JSON Schema read from there). Every plugin call is checked by the main process against what the person **approved**, and never against the manifest.
+A single source in `src/main/plugins.js` (the review, the guide and the JSON Schema read from there). Every plugin call is checked by the main process against what the person **approved**, and never against the manifest.
 
 | Permission | Gives access to | Level |
 |---|---|---|
@@ -285,7 +285,7 @@ The person chooses where to import from in the command bar ("Import from another
 could lock the source browser. The test checks that the origin folder stays **byte for byte the same** (content and dates), that no new file shows up in it and that no temporary copy is left over. If the file is in use (Windows locks the open Chrome's),
 the error says "close the other browser".
 
-**Outside data is untrusted data** (`importer.js`, tested pure rules): only `http(s)` gets in; `javascript:`, `file:`, `data:` and `chrome://` are discarded; title, URL and folder have a maximum size; at most 5000 items per kind; depth and nesting are limited (a hostile file does not blow the stack);
+**Outside data is untrusted data** (`src/main/importer.js`, tested pure rules): only `http(s)` gets in; `javascript:`, `file:`, `data:` and `chrome://` are discarded; title, URL and folder have a maximum size; at most 5000 items per kind; depth and nesting are limited (a hostile file does not blow the stack);
 absurd dates become "unknown"; the review screen shows only **title and domain**, never the whole URL (which may carry a token).
 
 **Merging without losing anything:** what you already have **stays as it is and in the same order**; only an address that does not exist yet gets in. Importing twice does not duplicate (the test checks). The history keeps the **5000 most recent pages**, so imported pages older than that are cut, and the notice counts only what is left.
@@ -331,15 +331,15 @@ Project decision: by default there is **no approval screen** for plugins the per
 - **Notes.** One `.md` per note in `userData/notes/` (**private: outside the folder the AI agent edits**), created from the command bar ("Notes…": type and Enter). Text always shown as text; names only the ones the browser generates; deleting **moves** to `notes/.removed/`. No editor: to change a note, edit the file.
 - **Plugin panels.** The `panels` permission (medium) and `panels: [{ id, title, file.html }]` in the manifest: a page **of the plugin itself** in an isolated tab, **with no network** (only the plugin folder's files and `data:`), **with no browser bridge**, no permissions; the plugin's name always comes in front of the title; it never sleeps; it closes by itself if the plugin is turned off, modified or removed. The HTML goes into the lock's hash like any file. **Known limit:** a panel's text can imitate parts of a site, which is why the permission is "medium" and the tab shows the plugin in front.
 - **Does not exist yet:** boosts with JavaScript (they would need `pages.js:<host>`), fixed side panels next to the page, a notes editor, and tests of all this on Windows and Linux.
-- **Which AI program.** `AGENTS` in `agent.js`: Claude Code (verified for real), Codex (`exec -C <config> -s workspace-write --skip-git-repo-check --ephemeral -`: sandbox that writes only inside the folder) and Gemini CLI (`--approval-mode auto_edit`: only edits auto-approved), all with the prompt on stdin. Codex and Gemini are **experimental**: the flags come from their official docs and were only exercised against stand-in scripts (arguments, stdin, per-program sealed approval), never against the real programs; the approval screen says so and shows the exact command. `settings.agent` (`auto` | `claude` | `codex` | `gemini`) picks one; each program has its own approval and switching asks again. **Not supported:** GitHub Copilot CLI (its tool restrictions could not be confirmed from the documentation, so there is no way to keep it to file edits), and Windows `.cmd` shims (they need a shell).
+- **Which AI program.** `AGENTS` in `src/main/agent.js`: Claude Code (verified for real), Codex (`exec -C <config> -s workspace-write --skip-git-repo-check --ephemeral -`: sandbox that writes only inside the folder) and Gemini CLI (`--approval-mode auto_edit`: only edits auto-approved), all with the prompt on stdin. Codex and Gemini are **experimental**: the flags come from their official docs and were only exercised against stand-in scripts (arguments, stdin, per-program sealed approval), never against the real programs; the approval screen says so and shows the exact command. `settings.agent` (`auto` | `claude` | `codex` | `gemini`) picks one; each program has its own approval and switching asks again. **Not supported:** GitHub Copilot CLI (its tool restrictions could not be confirmed from the documentation, so there is no way to keep it to file edits), and Windows `.cmd` shims (they need a shell).
 - **The agent can ask and can ask for a clone.** Claude Code runs headless (`-p`, no Bash), so it cannot talk or run `--clone-interface`. The prompt gives it two signals, on the LAST line of its reply and only honored when nothing was changed: `QUESTION: <text>` (the interface shows a box with a text field; the answer comes back as a follow-up, passed as DATA in the next prompt, max 5, cleaned) and `NEEDS_CLONE: <why>` (the box asks the person; on yes the host clones `interface/` right after taking the snapshot, so Undo takes the copy away, and asks again). Interface reloads wait while a box is open or the agent runs. Tested with a fake agent outside the suite (flow) and unit tests (parsing).
 - **Factory version.** A switch in the gear (`factory` in `ui.json`, outside the folder the agent edits, so it cannot flip it) pauses everything the person customized: `read()` takes settings/keys/style from `defaults/`, the interface copy, logo/icon and plugin styles are ignored. Nothing is deleted or edited; turning it off brings it all back. It applies live and Cancel reverts. Plugin commands, boosts and terminals are NOT paused.
 - **Dark theme on sites.** `settings.theme` sets `prefers-color-scheme` for every page (`nativeTheme.themeSource`), but some sites (Google) choose the theme on the server from the `Sec-CH-Prefers-Color-Scheme` request header, which Electron does not send. Ownbrowse sends it on page navigations (main frame and frames) to https origins and localhost, with the chosen or system theme, never on subresources. It carries the same bit a page can already read with `matchMedia`. Tested with a local server and verified by eye on google.com. Sites that decide by cookie or account setting still follow their own choice.
 - **Blur behind the command bar.** The page is a native view, so HTML cannot blur it: on opening the bar, main takes a picture of the page (`pageSnapshot`, JPEG 640px, 350 ms limit) and the interface paints it blurred in `#content::before` (`--page-shot`); if the picture fails the area is plain dark.
-- **No white flash.** The area where the page sits (`#content`) uses `--page-bg` (dark in the dark theme), so opening the command bar, which hides the page view, no longer shows a white card. A page view is painted with the theme color (`#14141a` dark, white light; `paint()` in `main.js`) from the moment it is created, and every open tab follows a theme change, so a dark theme does not flash white before the site paints. The selftest checks the color given to each view; **the pixels themselves were not verified** (they need a screen capture, which the test environment does not allow). A site that paints its own white background still shows it.
-- **Welcome page.** A built-in tab (`kind: "home"`, `welcome.js`) shown on the very first launch (`userData/welcome-seen`) and from the command bar ("How to use Ownbrowse…", action `welcome`). It is one self-contained HTML string built in the main process (texts through `tr()`, shortcuts from the person's `keys.json`, their real folders), loaded as a `data:` page in an isolated in-memory session: no network, no file access, no Node. Its only bridge (`welcome-preload.js`) is `welcome.run(action)`; the main process accepts it only from that tab and only for the fixed list `WELCOME.ACTIONS`. It reloads when the language changes. It never sleeps and is not archived.
+- **No white flash.** The area where the page sits (`#content`) uses `--page-bg` (dark in the dark theme), so opening the command bar, which hides the page view, no longer shows a white card. A page view is painted with the theme color (`#14141a` dark, white light; `paint()` in `src/main/main.js`) from the moment it is created, and every open tab follows a theme change, so a dark theme does not flash white before the site paints. The selftest checks the color given to each view; **the pixels themselves were not verified** (they need a screen capture, which the test environment does not allow). A site that paints its own white background still shows it.
+- **Welcome page.** A built-in tab (`kind: "home"`, `src/main/welcome.js`) shown on the very first launch (`userData/welcome-seen`) and from the command bar ("How to use Ownbrowse…", action `welcome`). It is one self-contained HTML string built in the main process (texts through `tr()`, shortcuts from the person's `keys.json`, their real folders), loaded as a `data:` page in an isolated in-memory session: no network, no file access, no Node. Its only bridge (`src/preload/welcome-preload.js`) is `welcome.run(action)`; the main process accepts it only from that tab and only for the fixed list `WELCOME.ACTIONS`. It reloads when the language changes. It never sleeps and is not archived.
 - **Personalization:** colors, SVG and GIF via `data:` and CSS animations work in `style.css`; a local image file works only in a clone with the CSP edited (§5.1).
-- **Logo and icon.** The default logo is a seal (`assets/logo.svg`; the app icon is `assets/icon.svg`, rendered to `build/icon.png` for the installers). The person swaps them by copying a file into the config folder: `logo.svg`/`logo.png` (sidebar) and `icon.png` (Dock on macOS, window on Windows/Linux). The main process validates the bytes (`branding.js`: a real PNG, or a plain SVG with no script, DTD or external reference, size limits) and hands the logo to the interface as a `data:` URL, so the interface still has no file access nor network. A bad file is ignored. `show_logo: false` hides it. **Not covered:** the installer's icon (Finder, shortcuts), and the Dock/window icon swap was not verified by eye on Windows or Linux.
+- **Logo and icon.** The default logo is a seal (`assets/logo.svg`; the app icon is `assets/icon.svg`, rendered to `build/icon.png` for the installers). The person swaps them by copying a file into the config folder: `logo.svg`/`logo.png` (sidebar) and `icon.png` (Dock on macOS, window on Windows/Linux). The main process validates the bytes (`src/main/branding.js`: a real PNG, or a plain SVG with no script, DTD or external reference, size limits) and hands the logo to the interface as a `data:` URL, so the interface still has no file access nor network. A bad file is ignored. `show_logo: false` hides it. **Not covered:** the installer's icon (Finder, shortcuts), and the Dock/window icon swap was not verified by eye on Windows or Linux.
 
 ## 9. Performance and lightness
 

@@ -7,7 +7,7 @@ const LANGUAGES = ["en", "pt-BR"];
 let catalog = {}, language = "en";
 const fill = (s, args) => args.length ? s.replace(/\{(\d+)\}/g, (m, i) => (+i < args.length ? String(args[+i]) : m)) : s;
 const tr = (key, ...args) => fill(Object.hasOwn(catalog, key) ? catalog[key] : key, args);
-const catalogOf = code => { try { return code === "en" ? {} : JSON.parse(fs.readFileSync(path.join(__dirname, "locales", code + ".json"), "utf8")); } catch { return {}; } };
+const catalogOf = code => { try { return code === "en" ? {} : JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "locales", code + ".json"), "utf8")); } catch { return {}; } };
 // "auto" follows the system language; anything we do not have falls back to English.
 function resolveLanguage(setting, systemLocale) {
   const want = setting === "auto" || !setting ? String(systemLocale || "en") : setting;

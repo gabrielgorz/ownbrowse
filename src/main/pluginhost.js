@@ -199,7 +199,7 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
     const ses = session.fromPartition(`plugin-${id}`);   // no "persist:": nothing stays on disk
     ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|blob|devtools):/.test(d.url) }));   // NO NETWORK
     ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false);
-    const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: `plugin-${id}`, preload: path.join(__dirname, "plugin-preload.js") } });
+    const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: `plugin-${id}`, preload: path.join(__dirname, "..", "preload", "plugin-preload.js") } });
     const wc = view.webContents;
     wc.on("will-navigate", e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: "deny" }));
     wc.on("render-process-gone", () => hosts.delete(id));

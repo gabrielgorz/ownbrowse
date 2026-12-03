@@ -737,6 +737,7 @@
  "settings.theme must be \"dark\", \"light\" or \"system\"": "ajustes.tema precisa ser \"escuro\", \"claro\" ou \"sistema\"",
  "settings.title_bar must be \"native\" or \"custom\"": "ajustes.barra_de_titulo precisa ser \"nativa\" ou \"propria\"",
  "settings.history must be true or false": "ajustes.historico precisa ser true ou false",
+ "settings.user_agent must be empty (automatic) or printable ASCII text of 20 to 300 characters": "ajustes.agente_usuario precisa ser vazio (automatico) ou texto ASCII imprimivel de 20 a 300 caracteres",
  "settings.session_per_space must be true or false": "ajustes.sessao_por_espaco precisa ser true ou false",
  "settings.archive_after_hours must be a number of hours between 0 and 8760": "ajustes.arquivar_apos_horas precisa ser um numero de horas entre 0 e 8760",
  "settings.sleep_after_min must be a number of minutes between 0 (off) and 10080": "ajustes.dormir_apos_min precisa ser um numero de minutos entre 0 (desligado) e 10080",

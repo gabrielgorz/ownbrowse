@@ -27,6 +27,7 @@ const { safeName, unique } = require("./downloads.js");
 const { cleanBookmarks, toggle, VERSION: BOOKMARKS_VERSION } = require("./bookmarks.js");
 const createImporter = require("./importhost.js");
 const { mergeBookmarks, mergeHistory } = require("./importer.js");
+const compat = require("./compat.js");
 const { VERSION: PERMISSIONS_VERSION, ASKS, ALLOWED, originOf, requestText, decision, cleanPermissions } = require("./permissions.js");
 
 const SRC = path.join(__dirname, ".."), ROOT = path.join(SRC, "..");   // src/ and the repository root (package.json, defaults/, assets/, locales/, examples/)
@@ -264,9 +265,13 @@ const hintedSessions = new WeakSet();
 function hookThemeHint(ses) {
   if (hintedSessions.has(ses)) return; hintedSessions.add(ses);
   ses.webRequest.onBeforeSendHeaders({ urls: ["https://*/*", "http://127.0.0.1/*", "http://localhost/*"], types: ["mainFrame", "subFrame"] }, (d, cb) => {
-    cb({ requestHeaders: { ...d.requestHeaders, "Sec-CH-Prefers-Color-Scheme": nativeTheme.shouldUseDarkColors ? "dark" : "light" } });
+    cb({ requestHeaders: { ...d.requestHeaders, ...compatHints(), "Sec-CH-Prefers-Color-Scheme": nativeTheme.shouldUseDarkColors ? "dark" : "light" } });
   });
 }
+// A Chrome-shaped user agent (no "Electron/", no app token) and matching client hints; settings.user_agent overrides (then no hints, they would contradict it).
+const chromeInfo = () => ({ chrome: process.versions.chrome, platform: process.platform, arch: process.arch });
+const compatUA = () => cfg.settings?.user_agent || compat.buildUserAgent(chromeInfo());
+const compatHints = () => cfg.settings?.user_agent ? {} : compat.clientHints(chromeInfo());
 function hookDownloads(ses) {   // once per session (each space has its own)
   if (sessionsOn.has(ses)) return;
   sessionsOn.add(ses);
@@ -403,7 +408,7 @@ function createView(a) {
   const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: partition } });
   paint(view);   // no white flash before the site paints
   const wc = view.webContents;
-  hookDownloads(wc.session); hookThemeHint(wc.session);
+  hookDownloads(wc.session); hookThemeHint(wc.session); wc.session.setUserAgent(compatUA()); wc.setUserAgent(compatUA());
   a.view = view;
   wc.on("page-title-updated", (_e, t) => { a.title = t; state(); if (a.pinned) save(); });
   wc.on("page-favicon-updated", (_e, icons) => { const f = icons.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; a.faviconData = ""; loadIcon(a, wc.session); if (a.pinned) save(); } });   // the URL is kept; the icon arrives as data:
@@ -799,6 +804,33 @@ async function selftest() {
   const checks = [];
   const ok = (name, cond, extra = "") => { checks.push(cond); console.log(`  ${cond ? "ok    " : tr("FAILED")}  ${name}${extra ? " (" + extra + ")" : ""}`); };
   const settingsPath = path.join(CONFIG, "settings.json"), settingsOrig = fs.readFileSync(settingsPath, "utf8"), css = path.join(CONFIG, "style.css"), cssOrig = fs.readFileSync(css, "utf8");
+  async function compatChecks() {
+    // user agent and hints: what the server receives on a navigation and what the page sees agree and carry no "Electron"
+    let seen = {}; const pdf = Buffer.from("%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF\n");
+    const srvC = require("node:http").createServer((q, r) => {
+      if (q.url === "/t.pdf") { r.writeHead(200, { "content-type": "application/pdf" }); return r.end(pdf); }
+      if (q.url === "/") seen = q.headers;
+      r.writeHead(200, { "content-type": "text/html" }); r.end("<p>compat</p>");
+    });
+    await new Promise(r => srvC.listen(0, "127.0.0.1", r)); const base = `http://127.0.0.1:${srvC.address().port}`;
+    const tabC = newTab(base + "/"); await until(() => !tabC.loading, 5000); await wait(500);
+    const wcC = tabC.view.webContents, pageUA = await wcC.executeJavaScript("navigator.userAgent"), brands = await wcC.executeJavaScript("navigator.userAgentData.brands.map(b => b.brand).join()");
+    const major = process.versions.chrome.split(".")[0];
+    ok("compat: the server sees a Chrome user agent (no Electron, no app name) and the page's navigator.userAgent is the same", seen["user-agent"] === pageUA && !/Electron|Ownbrowse/i.test(pageUA) && pageUA.includes(`Chrome/${major}.0.0.0`), pageUA);
+    ok("compat: Sec-CH-UA names Chromium and Google Chrome with the real major, and navigator.userAgentData.brands has no Electron", /"Chromium";v="\d+", "Google Chrome";v="\d+"/.test(seen["sec-ch-ua"] || "") && seen["sec-ch-ua"].includes(`v="${major}"`) && !/Electron/i.test(seen["sec-ch-ua"] + brands) && seen["sec-ch-ua-mobile"] === "?0" && !!seen["sec-ch-ua-platform"], `${seen["sec-ch-ua"]} | ${brands}`);
+    cfg.settings = { ...cfg.settings, user_agent: "Mozilla/5.0 (Test) OwnUA/1.0 compat-check" }; const tabO = newTab(base + "/"); await until(() => !tabO.loading, 5000); await wait(500);
+    ok("compat: settings.user_agent overrides the user agent (and the client hints go away)", seen["user-agent"] === "Mozilla/5.0 (Test) OwnUA/1.0 compat-check" && !seen["sec-ch-ua"] && (await tabO.view.webContents.executeJavaScript("navigator.userAgent")) === seen["user-agent"], seen["user-agent"]);
+    cfg.settings = { ...cfg.settings, user_agent: "" };
+    // PDF: a local PDF opens in a tab with the built-in viewer
+    const dlBefore = downloads.length, tabP = newTab(base + "/t.pdf"); let failP = false; tabP.view.webContents.on("did-fail-load", () => { failP = true; }); await until(() => !tabP.loading, 6000); await wait(1000);
+    ok("compat: a PDF opens in the tab (the built-in viewer, no error, no download)", !failP && tabP.view.webContents.getURL().endsWith("/t.pdf") && downloads.length === dlBefore && (await tabP.view.webContents.executeJavaScript("document.contentType")) === "application/pdf", tabP.view.webContents.getURL());
+    // camera: getUserMedia reaches the permission handler (no hardware needed: the page is asked before the device is touched)
+    const reqBefore = requests.length + (currentRequest ? 1 : 0); wcC.executeJavaScript("navigator.mediaDevices.getUserMedia({ video: true }).catch(e => e.name)").catch(() => {});
+    const shown = await until(async () => (await js("!document.querySelector('#permission').hidden")), 4000), askText = await js("document.querySelector('#permission-text').textContent");
+    ok("compat: getUserMedia from a page reaches the permission request (asks to use the camera)", shown && /camera/.test(askText) && reqBefore === 0, askText);
+    await js("document.querySelector('#permission-remember').checked = false; document.querySelector('#permission-deny').click()");
+    for (const t of [tabC, tabO, tabP]) closeTab(t.id); srvC.close();
+  }
   try {
     await wait(4000);
     security.set(true);   // the review/approval tests below run as a person who turned the lock ON; automatic mode (the default) has its own block at the end
@@ -1651,6 +1683,7 @@ async function selftest() {
     security.set(true);   // the rest of the run (and the next test) goes back to having the lock on
 
     // [selftest:compat] (new checks of that work package go right here)
+    await compatChecks();
     // ================= WELCOME PAGE: a built-in isolated tab; its buttons ask only for fixed actions; it follows the language
     const tabsBeforeWelcome = tabs.length; HANDLERS["welcome"](); await wait(1200);
     const welcome = tabs.find(a => a.kind === "home"), wwc = welcome?.view.webContents;

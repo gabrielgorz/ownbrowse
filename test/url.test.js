@@ -602,3 +602,24 @@ test("updates: versions compare right, only a safe release page is accepted, and
   assert.equal((await UP.check({ repo: "me/ownbrowse", current: "0.1.0", fetchText: async () => { throw new Error("offline"); } })).state, "unavailable");
   assert.equal((await UP.check({ repo: "", current: "0.1.0", fetchText: async () => { throw new Error("must not be called"); } })).reason, "no update source");
 });
+
+const { buildUserAgent, clientHints, validUserAgent } = require("../src/main/compat.js");
+test("compat: Chrome-shaped user agent and hints, no Electron, same major", () => {
+  for (const platform of ["darwin", "win32", "linux"]) {
+    const ua = buildUserAgent({ chrome: "134.0.6998.88", platform, arch: "x64" }), h = clientHints({ chrome: "134.0.6998.88", platform });
+    assert.match(ua, /^Mozilla\/5\.0 \(.+\) AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/134\.0\.0\.0 Safari\/537\.36$/);
+    assert.ok(!/Electron|Ownbrowse/i.test(ua + JSON.stringify(h)));
+    assert.match(h["Sec-CH-UA"], /"Chromium";v="134", "Google Chrome";v="134"/); assert.equal(h["Sec-CH-UA-Mobile"], "?0");
+  }
+  assert.match(buildUserAgent({ chrome: "134.0.0.0", platform: "darwin" }), /Macintosh; Intel Mac OS X/);
+  assert.match(buildUserAgent({ chrome: "134.0.0.0", platform: "win32" }), /Windows NT 10\.0; Win64; x64/);
+  assert.match(buildUserAgent({ chrome: "134.0.0.0", platform: "linux", arch: "arm64" }), /Linux aarch64/);
+  assert.deepEqual(["darwin", "win32", "linux"].map(p => clientHints({ chrome: "1", platform: p })["Sec-CH-UA-Platform"]), ['"macOS"', '"Windows"', '"Linux"']);
+});
+test("compat: user_agent setting is empty or 20..300 printable ASCII", () => {
+  const base = { tab_layout: "top", search: "https://d.com/?q=%s", home: "https://d.com" };
+  assert.equal(validateSettings({ ...base, user_agent: "" }), null);
+  assert.equal(validateSettings({ ...base, user_agent: "Mozilla/5.0 (X11; Linux) Test/1" }), null);
+  for (const bad of ["short", "x".repeat(301), "Mozilla/5.0 é accent long enough", "Mozilla/5.0 line\nbreak enough", 5]) assert.ok(validateSettings({ ...base, user_agent: bad }), String(bad));
+  assert.ok(validUserAgent("") && !validUserAgent(null));
+});

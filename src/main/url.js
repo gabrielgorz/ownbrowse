@@ -1,4 +1,5 @@
 // Pure functions (tested with `npm test`). Nothing here touches Electron.
+const { validUserAgent } = require("./compat.js");
 const SAFE = new Set(["http:", "https:"]);
 const EMERGENCY_KEY = "Control+Alt+Shift+Escape";   // reserved: no config remaps it (puts the default back)
 
@@ -68,6 +69,7 @@ const SETTINGS_FIELDS = {
   archive_after_hours: { kind: "number", min: 0, max: 8760, defaultValue: 0, desc: "hours idle until a loose (unpinned) tab goes to the archive, from where it can be reopened; 0 turns it off (default). Nothing is deleted" },
   history: { kind: "boolean", defaultValue: true, desc: "keep the page history on this computer (it never leaves here); false stops recording (what already exists stays until you clear it)" },
   title_bar: { kind: "string", values: ["native", "custom"], defaultValue: "native", desc: 'Windows and Linux: "native" = system bar (default); "custom" = the window buttons sit over the interface, like on the Mac. **Not yet tested on those systems.** Takes effect on restart; on macOS it is always integrated' },
+  user_agent: { kind: "string", defaultValue: "", desc: 'the user agent sites see: "" = automatic (a Chrome-shaped one built from the real Chromium version); or your own text (printable ASCII, 20 to 300 characters). With your own text the browser sends no client hints (Sec-CH-UA). Applies to tabs opened after the change' },
   session_per_space: { kind: "boolean", defaultValue: true, desc: "each space has its own cookies and logins (like separate profiles); false = all spaces share the same session" },
 };
 function validateSettings(a) {
@@ -86,6 +88,7 @@ function validateSettings(a) {
   if (a.agent !== undefined && !SETTINGS_FIELDS.agent.values.includes(a.agent)) return tr('settings.agent must be "auto", "claude", "codex" or "gemini"');
   if (a.quick_links !== undefined && !(Array.isArray(a.quick_links) && a.quick_links.length <= 8 && a.quick_links.every(l => l && typeof l === "object" && typeof l.title === "string" && l.title.trim() && l.title.length <= 40 && typeof l.url === "string" && isAllowed(l.url)))) return tr('settings.quick_links must be a list of up to 8 items like { "title": "YouTube", "url": "https://www.youtube.com" } (http/https only)');
   if (a.language !== undefined && !SETTINGS_FIELDS.language.values.includes(a.language)) return tr('settings.language must be "auto", "en" or "pt-BR"');
+  if (a.user_agent !== undefined && !validUserAgent(a.user_agent)) return tr("settings.user_agent must be empty (automatic) or printable ASCII text of 20 to 300 characters");
   if (a.sleep_after_min !== undefined && !(typeof a.sleep_after_min === "number" && a.sleep_after_min >= 0 && a.sleep_after_min <= 10080)) return tr("settings.sleep_after_min must be a number of minutes between 0 (off) and 10080");
   return null;
 }

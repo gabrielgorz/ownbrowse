@@ -26,6 +26,8 @@ jobs:
       - run: npm ci
       - name: Pure logic
         run: npm test
+      - name: Copilot native runtime (offline, no model request)
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a npx electron . --no-sandbox --probe-copilot' || 'npm run probe-copilot' }}
       - name: "Interface selftest (Linux: virtual screen and --no-sandbox)"
         if: runner.os == 'Linux'
         run: xvfb-run -a npm run selftest:ci

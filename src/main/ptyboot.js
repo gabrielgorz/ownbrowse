@@ -27,7 +27,12 @@ function spawn(file, args, options, onData) {
   }
   // macOS spawn-helper acquires the controlling terminal after native spawn returns.
   // The first byte comes from our launcher, before any approved program can emit output.
-  const proc = load().spawn("/bin/sh", ["-c", 'printf "\\001" && exec "$@"', "ownbrowse-pty", file, ...args], options);
+  const launch = 'printf "\\001" && exec "$@"';
+  // Linux node-pty's forkpty leaves older masters inheritable, preventing hangup until the newer shell exits.
+  const linux = process.platform === "linux";
+  const closeInherited = 'shopt -s failglob; for entry in /proc/self/fd/*; do fd=${entry##*/}; if ((fd > 2)); then exec {fd}>&-; fi; done; ';
+  const proc = load().spawn(linux ? "/bin/bash" : "/bin/sh",
+    [...(linux ? ["-p"] : []), "-c", (linux ? closeInherited : "") + launch, "ownbrowse-pty", file, ...args], options);
   starting.set(proc, new Promise(resolve => {
     proc.onData(data => {
       if (starting.has(proc) && data.startsWith("\x01")) {

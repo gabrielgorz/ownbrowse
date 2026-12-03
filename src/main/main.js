@@ -2342,7 +2342,8 @@ async function selftest() {
     ok(tr("terminal: an idle terminal tab NEVER sleeps (sleeping would kill the session)"), tab1.sleeping === false && tab1.view && !tab1.view.webContents.isDestroyed() && terminals.sessions.size === 1);
     // [selftest:terminal-close]
     const neighborTab = terminals.open(s1.profileId).tab, neighbor = termSessions().at(-1);
-    const command = "trap 'exit 42' HUP; printf 'hangup-%s\\n' ready\n";
+    // Interactive dash can exit on the terminal read error before dispatching its trap.
+    const command = "exec /bin/sh -c 'trap \"exit 42\" HUP; printf \"hangup-%s\\n\" ready; read line'\n";
     await s1.wc.executeJavaScript(`window.term.input(${JSON.stringify(command)})`);
     const started = await until(async () => (await screenText(s1)).includes("hangup-ready"));
     let prompts = 0;
@@ -2352,7 +2353,7 @@ async function selftest() {
     const sameClose = closeTab(tab1.id, async () => { prompts++; return true; });
     const keptUntilExit = tabs.includes(tab1) && s1.exited === null;
     await Promise.all([closing, sameClose]);
-    ok("terminal close: concurrent requests wait for the shell to handle the PTY hangup", closing === sameClose && prompts === 2 && keptUntilExit && !tabs.includes(tab1) && s1.exited === 42);
+    ok("terminal close: concurrent requests wait for the shell to handle the PTY hangup", closing === sameClose && prompts === 2 && keptUntilExit && !tabs.includes(tab1) && s1.exited === 42, `exit code: ${s1.exited}`);
     ok("terminal close: the neighboring terminal is still running", terminals.alive(neighbor.id));
 
     const stopAll = terminals.stopAll, showErrorBox = dialog.showErrorBox, originalWindow = win;

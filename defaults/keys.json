@@ -13,6 +13,9 @@
   "CommandOrControl+F": "find-in-page",
   "CommandOrControl+B": "toggle-sidebar",
   "CommandOrControl+Shift+N": "notes",
+  "CommandOrControl+Shift+O": "bookmarks-page",
+  "CommandOrControl+Y": "history-page",
+  "CommandOrControl+Shift+J": "downloads-page",
   "CommandOrControl+Shift+D": "split-screen",
   "CommandOrControl+Alt+D": "bookmark-page"
 }

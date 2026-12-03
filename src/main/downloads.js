@@ -16,4 +16,6 @@ function unique(dir, name, exists) {
   for (let i = 1; i < 1000; i++) { const c = `${base} (${i})${ext}`; if (!exists(path.join(dir, c))) return c; }
   return `${base} (${Date.now()})${ext}`;
 }
-module.exports = { safeName, unique };
+// Programs and scripts are never launched from the downloads page: they can only be shown in the folder.
+const runnable = name => /\.(app|exe|msi|bat|cmd|com|scr|lnk|sh|command|ps1|vbs|jar|dmg|pkg|desktop)$/i.test(name);
+module.exports = { safeName, unique, runnable };

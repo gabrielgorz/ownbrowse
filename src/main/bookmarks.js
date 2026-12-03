@@ -1,23 +1,85 @@
 // Bookmarks (global favorites): pure rules, tested with `npm test`. Search reuses the history's (same shape { url, title, t }).
+// File v2: { version: 2, folders: [{ id, name, parent }], items: [{ url, title, t, folder? }] }; "folder" is a folder id, no folder = the root. v1 had "folder" as a path text ("A / B").
 const { isAllowed } = require("./url.js");
-const VERSION = 1, MAX = 5000;
+const VERSION = 2, MAX = 5000, MAX_FOLDERS = 500, MAX_DEPTH = 8, UNSORTED = "Unsorted", SEP = " / ";
+const text = (s, n) => String(typeof s === "string" ? s : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
 
-// Reads bookmarks.json (it may have been edited or corrupted): only http(s), no repeated address, at most MAX.
+// Keeps the folders whose chain of parents reaches the root in at most MAX_DEPTH steps (drops cycles, orphans, repeated ids, junk).
+function cleanFolders(raw) {
+  const byId = new Map();
+  for (const f of Array.isArray(raw) ? raw : []) if (f && typeof f.id === "string" && /^f\d+$/.test(f.id) && !byId.has(f.id) && typeof f.parent === "string" && text(f.name, 100)) byId.set(f.id, { id: f.id, name: text(f.name, 100), parent: f.parent });
+  const reaches = f => { for (let i = 0; i < MAX_DEPTH; i++) { if (f.parent === "") return true; f = byId.get(f.parent); if (!f) return false; } return false; };
+  return [...byId.values()].filter(reaches).slice(0, MAX_FOLDERS);
+}
+const nextId = folders => "f" + (Math.max(0, ...folders.map(f => +f.id.slice(1))) + 1);
+// The folder for a path like "Bookmarks bar / Work", creating what is missing. Returns { folders, id } ("" = the root, also when the limit is reached).
+function ensurePath(folders, path) {
+  let list = folders, parent = "";
+  for (const part of String(path).split(SEP).map(p => text(p, 100)).filter(Boolean).slice(0, MAX_DEPTH)) {
+    let f = list.find(x => x.parent === parent && x.name === part);
+    if (!f) { if (list.length >= MAX_FOLDERS) break; f = { id: nextId(list), name: part, parent }; list = [...list, f]; }
+    parent = f.id;
+  }
+  return { folders: list, id: parent };
+}
+// Items whose "folder" is a path text (v1 file, import from another browser) -> items with a folder id.
+function fromPaths(folders, items) {
+  let list = folders;
+  const out = items.map(({ folder, ...m }) => { if (!folder) return m; const r = ensurePath(list, folder); list = r.folders; return r.id ? { ...m, folder: r.id } : m; });
+  return { folders: list, items: out };
+}
+// Reads bookmarks.json (it may have been edited or corrupted): only http(s), no repeated address, at most MAX. Returns { folders, items }.
 function cleanBookmarks(d) {
-  if (!d || typeof d !== "object" || (d.version !== undefined && d.version !== VERSION) || !Array.isArray(d.items)) return [];
-  const seen = new Set(), r = [];
+  const empty = { folders: [], items: [] };
+  if (!d || typeof d !== "object" || ![undefined, 1, VERSION].includes(d.version) || !Array.isArray(d.items)) return empty;
+  const folders = d.version === VERSION ? cleanFolders(d.folders) : [], ids = new Set(folders.map(f => f.id)), seen = new Set(), items = [];
   for (const e of d.items) {
     if (!e || typeof e.url !== "string" || !/^https?:\/\//.test(e.url) || !isAllowed(e.url) || seen.has(e.url) || !Number.isFinite(e.t)) continue;
-    seen.add(e.url); r.push({ url: e.url, title: String(e.title || "").slice(0, 200), t: e.t, ...(typeof e.folder === "string" && e.folder.trim() ? { folder: e.folder.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200) } : {}) });
-    if (r.length >= MAX) break;
+    seen.add(e.url);
+    const m = { url: e.url, title: String(e.title || "").slice(0, 200), t: e.t };
+    if (typeof e.folder === "string" && e.folder.trim() && (d.version !== VERSION || ids.has(e.folder))) m.folder = e.folder;
+    items.push(m);
+    if (items.length >= MAX) break;
   }
-  return r;
+  return d.version === VERSION ? { folders, items } : fromPaths(folders, items);
 }
-// Bookmarks if it was not, unbookmarks if it was. Returns the new list and whether it ended up bookmarked.
-function toggle(list, { url, title }, now) {
+// Bookmarks if it was not, unbookmarks if it was. Returns the new list and whether it ended up bookmarked. "folder" is the id for a new one.
+function toggle(list, { url, title, folder }, now) {
   if (!/^https?:\/\//.test(url || "")) return { list, isBookmarked: false };   // only a real page
   if (list.some(e => e.url === url)) return { list: list.filter(e => e.url !== url), isBookmarked: false };
   if (list.length >= MAX) return { list, isBookmarked: false };
-  return { list: [{ url, title: String(title || "").slice(0, 200), t: now }, ...list], isBookmarked: true };
+  return { list: [{ url, title: String(title || "").slice(0, 200), t: now, ...(folder ? { folder } : {}) }, ...list], isBookmarked: true };
 }
-module.exports = { cleanBookmarks, toggle, VERSION, MAX };
+const exists = (folders, id) => id === "" || folders.some(f => f.id === id);
+// The operations below return the new value, or null when they refuse (unknown id, empty name, a cycle, too deep, too many).
+function createFolder(folders, name, parent = "") {
+  const n = text(name, 100);
+  if (!n || !exists(folders, parent) || folders.length >= MAX_FOLDERS) return null;
+  const f = { id: nextId(folders), name: n, parent }, list = [...folders, f];
+  return cleanFolders(list).length === list.length ? { folders: list, id: f.id } : null;
+}
+function renameFolder(folders, id, name) {
+  const n = text(name, 100);
+  return n && folders.some(f => f.id === id) ? folders.map(f => f.id === id ? { ...f, name: n } : f) : null;
+}
+function moveFolder(folders, id, parent) {
+  if (!folders.some(f => f.id === id) || !exists(folders, parent)) return null;
+  const list = folders.map(f => f.id === id ? { ...f, parent } : f);
+  return cleanFolders(list).length === list.length ? list : null;   // a cycle (into itself or its own child) or an absurd depth drops folders: refused
+}
+const put = (m, folder) => { const { folder: _, ...rest } = m; return folder ? { ...rest, folder } : rest; };   // "no folder" = the field is absent
+// The folders inside it go to its parent, and so do its bookmarks: deleting a folder never deletes a bookmark.
+function deleteFolder(folders, items, id) {
+  const gone = folders.find(f => f.id === id); if (!gone) return null;
+  return { folders: folders.filter(f => f.id !== id).map(f => f.parent === id ? { ...f, parent: gone.parent } : f), items: items.map(m => m.folder === id ? put(m, gone.parent) : m) };
+}
+function moveBookmark(folders, items, url, folder) {
+  return items.some(m => m.url === url) && exists(folders, folder) ? items.map(m => m.url === url ? put(m, folder) : m) : null;
+}
+// "A / B" for a folder id ("" for the root or an unknown id).
+function pathOf(folders, id) {
+  const parts = [];
+  for (let f = folders.find(x => x.id === id); f && parts.length < MAX_DEPTH; f = folders.find(x => x.id === f.parent)) parts.unshift(f.name);
+  return parts.join(SEP);
+}
+module.exports = { cleanBookmarks, toggle, ensurePath, fromPaths, createFolder, renameFolder, moveFolder, deleteFolder, moveBookmark, pathOf, VERSION, MAX, UNSORTED };

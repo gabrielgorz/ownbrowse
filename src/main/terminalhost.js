@@ -107,24 +107,53 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
   }
   const sessionOf = e => sessions.get(e.sender.id);
 
-  // ------------------------------------------------------------ stop: kill and WAIT for it to finish (quitting the app with a live pty brings the process down)
+  // Unix node-pty.kill() only signals the leader. Job control can create several
+  // groups on the slave tty, so get those groups from the OS while the PTY is open.
+  function killSession(s) {
+    if (process.platform === "win32") return s.pty.kill(); // ConPTY owns its console; Windows takes no signal argument.
+    const tty = /^\/dev\/(ttys\w+|pts\/\d+)$/.exec(s.pty._pty)?.[1]; // node-pty's native slave name
+    if (!tty) throw new Error("Missing PTY slave name");
+    const rows = execFileSync("/bin/ps", ["-ax", "-o", "pid=,ppid=,pgid=,tty="], { encoding: "utf8", timeout: 2000 });
+    const groups = new Set();
+    let starting = false;
+    for (const row of rows.trim().split("\n")) {
+      const [pid, parent, group, terminal] = row.trim().split(/\s+/);
+      if (terminal === tty && Number(group) > 1) groups.add(Number(group));
+      if (Number(pid) === s.pid && Number(parent) === process.pid && /^\?+$/.test(terminal)) starting = true;
+    }
+    // Stop jobs first, leaving the shell alive until its groups have been signaled.
+    if (groups.delete(s.pid)) groups.add(s.pid);
+    for (const group of groups) {
+      try { process.kill(-group, "SIGKILL"); } catch (e) { if (e.code !== "ESRCH") throw e; }
+    }
+    if (starting) s.pty.kill("SIGKILL");
+  }
+
   function stop(wcId) {
     const s = sessions.get(wcId); if (!s) return Promise.resolve();
-    sessions.delete(wcId);
-    return new Promise(ok => {
-      if (s.exited !== null) return ok();
-      const end = () => { clearTimeout(t1); clearTimeout(t2); ok(); }; s.end = end;
-      try { s.pty.kill(); } catch { return ok(); }
-      const t1 = setTimeout(() => { try { s.pty.kill("SIGKILL"); } catch { /* already exited */ } }, 2500), t2 = setTimeout(ok, 5000);
-    });
+    if (s.stopping) return s.stopping;
+    s.stopping = Promise.resolve().then(async () => {
+      if (s.exited === null) {
+        let timeout;
+        try {
+          await new Promise((resolve, reject) => {
+            s.end = resolve;
+            timeout = setTimeout(() => reject(new Error("PTY did not exit")), 5000);
+            killSession(s);
+          });
+        } finally { clearTimeout(timeout); s.end = null; }
+      }
+      sessions.delete(wcId);
+    }).finally(() => { s.stopping = null; });
+    return s.stopping;
   }
   const stopAll = () => Promise.all([...sessions.keys()].map(stop));
   const alive = wcId => { const s = sessions.get(wcId); return !!s && s.exited === null; };
 
   // ------------------------------------------------------------ IPC from the terminal PAGE (only its own session) and from the INTERFACE (only the person)
   ipcMain.handle("terminal-ready", e => { const s = sessionOf(e); if (!s) return { title: "", buffer: "", exited: null }; const b = s.buffer; s.buffer = ""; s.ready = true; return { title: s.name, buffer: b, exited: s.exited }; });
-  ipcMain.on("terminal-input", (e, payload) => { const s = sessionOf(e); if (s && s.exited === null && typeof payload === "string" && payload.length <= MAX_INPUT) { try { s.pty.write(payload); } catch { /* already exited */ } } });
-  ipcMain.on("terminal-size", (e, c, l) => { const s = sessionOf(e); if (s && s.exited === null && Number.isInteger(c) && Number.isInteger(l) && c >= 2 && c <= 500 && l >= 1 && l <= 300) { try { s.pty.resize(c, l); } catch { /* already exited */ } } });
+  ipcMain.on("terminal-input", (e, payload) => { const s = sessionOf(e); if (s && !s.stopping && s.exited === null && typeof payload === "string" && payload.length <= MAX_INPUT) { try { s.pty.write(payload); } catch { /* already exited */ } } });
+  ipcMain.on("terminal-size", (e, c, l) => { const s = sessionOf(e); if (s && !s.stopping && s.exited === null && Number.isInteger(c) && Number.isInteger(l) && c >= 2 && c <= 500 && l >= 1 && l <= 300) { try { s.pty.resize(c, l); } catch { /* already exited */ } } });
   const attempt = fn => async (...a) => { try { return { ok: true, ...(await fn(...a)) }; } catch (e) { return { ok: false, error: e.message }; } };
   ipcMain.handle("terminal-list", () => list());
   ipcMain.handle("terminal-prepare", attempt(async (_e, itemKey) => ({ review: prepare(String(itemKey)) })));

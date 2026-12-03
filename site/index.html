@@ -67,6 +67,7 @@ a.link { color: var(--accent); }
 .dl a { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; color: var(--fg); text-decoration: none; background: color-mix(in srgb, var(--card) 70%, transparent); }
 .dl a:hover { border-color: var(--accent); } .dl small { color: var(--muted); }
 .note { font-size: 13px; color: var(--muted); }
+details.how { margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; } details.how summary { cursor: pointer; } details.how ul { margin-top: 10px; }
 </style></head><body>
 <div id="progress"></div><div class="blob a"></div><div class="blob b"></div><nav id="dots" aria-label="Sections"></nav>
 <main>
@@ -100,7 +101,15 @@ a.link { color: var(--accent); }
 <a href="https://github.com/gabrielgorz/ownbrowse/releases/latest" data-os="deb"><span>Linux (Debian, Ubuntu)<br><small>.deb</small></span><span>Releases &rarr;</span></a>
 </div>
 <p class="note" id="ver" style="margin-top:14px"></p>
-<p class="note"><b>The installers are not signed yet</b>, so macOS and Windows will warn that the app is from an unidentified developer. Compare the file with <code>SHA256SUMS.txt</code> in the release before opening it. The macOS build is the one tested by hand; Windows and Linux build and pass the automated tests, but have not been installed on a real machine by the maintainer.</p>
+<details class="how"><summary><b>First launch: the system will warn you (the installers are not signed)</b></summary>
+<p class="note">Signing costs money every year, so the installers are unsigned. The warning is expected.</p>
+<ul>
+<li><span><b>macOS:</b> drag the app to Applications. The first launch is blocked. Open <i>System Settings &rsaquo; Privacy &amp; Security</i>, scroll down and press <b>Open Anyway</b>. Or run <code>xattr -dr com.apple.quarantine /Applications/Ownbrowse.app</code> in a terminal.</span></li>
+<li><span><b>Windows:</b> in the SmartScreen window press <b>More info</b>, then <b>Run anyway</b>.</span></li>
+<li><span><b>Linux:</b> <code>chmod +x Ownbrowse-*.AppImage &amp;&amp; ./Ownbrowse-*.AppImage</code>, or <code>sudo apt install ./Ownbrowse-*.deb</code>.</span></li>
+</ul>
+<p class="note">Check the file: macOS/Linux <code>shasum -a 256 -c SHA256SUMS.txt</code>; Windows PowerShell <code>Get-FileHash .\Ownbrowse-*.exe -Algorithm SHA256</code>, then compare with <code>SHA256SUMS.txt</code> in the release. These steps were not tried on every system version: if one fails, open an issue.</p></details>
+<p class="note">The macOS build is the one tested by hand; Windows and Linux build and pass the automated tests, but have not been installed on a real machine by the maintainer.</p>
 <p class="note">Ownbrowse has no account and no telemetry. Once a day it asks GitHub for the latest release to tell you about a new version (it never downloads anything); you can turn that off in Settings.</p></div></section>
 
 <footer class="closing"><div class="big">Ownbrowse</div><div>MIT license &middot; <a class="link" href="https://github.com/gabrielgorz/ownbrowse">Source</a> &middot; <a class="link" href="https://github.com/gabrielgorz/ownbrowse/issues">Issues</a> &middot; <a class="link" href="https://github.com/gabrielgorz/ownbrowse/security/policy">Security</a></div></footer>

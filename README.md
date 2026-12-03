@@ -31,6 +31,17 @@ and site permissions asked of you (what is not asked is denied). **Bookmarks** (
 
 On macOS the window has no title bar (the three buttons sit over the sidebar). On Windows/Linux the native bar is used: the custom one has not been tested there yet.
 
+## Install (the installers are not signed)
+Signing costs money every year, so the installers are **not signed**: your system will warn you the first time. That is expected. Download from the [Releases](https://github.com/gabrielgorz/ownbrowse/releases) page and, if you want, check the file first (below).
+
+- **macOS** (`.dmg`, Apple silicon): open the dmg and drag Ownbrowse to Applications. The first launch is blocked ("Apple cannot check it"). Open **System Settings > Privacy & Security**, scroll down and press **Open Anyway** next to Ownbrowse, then confirm. Or, in a terminal: `xattr -dr com.apple.quarantine /Applications/Ownbrowse.app`.
+- **Windows** (`.exe`): when SmartScreen says "Windows protected your PC", press **More info**, then **Run anyway**.
+- **Linux**: AppImage: `chmod +x Ownbrowse-*.AppImage && ./Ownbrowse-*.AppImage`. Debian/Ubuntu: `sudo apt install ./Ownbrowse-*.deb`.
+
+**Check the download** against `SHA256SUMS.txt` from the same release: macOS/Linux `shasum -a 256 -c SHA256SUMS.txt` (it reports the files you have), Windows PowerShell `Get-FileHash .\Ownbrowse-*.exe -Algorithm SHA256` and compare the hash by eye.
+
+These steps follow each system's documented behavior; the macOS ones were not tried on every macOS version, and Windows and Linux installs have not been tried on a real machine by the maintainer yet. If one fails for you, please open an issue with your system version.
+
 ## Repository layout
 ```
 src/main      the program (main.js + one *host.js per feature; the plain *.js files are pure rules, covered by tests)

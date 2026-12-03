@@ -76,10 +76,21 @@ function deleteFolder(folders, items, id) {
 function moveBookmark(folders, items, url, folder) {
   return items.some(m => m.url === url) && exists(folders, folder) ? items.map(m => m.url === url ? put(m, folder) : m) : null;
 }
+// Folder edits and loads replace the array, so its identity is the path cache key.
+const pathsByList = new WeakMap();
 // "A / B" for a folder id ("" for the root or an unknown id).
 function pathOf(folders, id) {
-  const parts = [];
-  for (let f = folders.find(x => x.id === id); f && parts.length < MAX_DEPTH; f = folders.find(x => x.id === f.parent)) parts.unshift(f.name);
-  return parts.join(SEP);
+  let paths = pathsByList.get(folders);
+  if (!paths) {
+    const byId = new Map(folders.map(f => [f.id, f]));
+    paths = new Map();
+    for (const [folderId, folder] of byId) {
+      const parts = [];
+      for (let f = folder; f && parts.length < MAX_DEPTH; f = byId.get(f.parent)) parts.unshift(f.name);
+      paths.set(folderId, parts.join(SEP));
+    }
+    pathsByList.set(folders, paths);
+  }
+  return paths.get(id) ?? "";
 }
 module.exports = { cleanBookmarks, toggle, ensurePath, fromPaths, createFolder, renameFolder, moveFolder, deleteFolder, moveBookmark, pathOf, VERSION, MAX, UNSORTED };

@@ -699,6 +699,26 @@ test("compat: user_agent setting is empty or 20..300 printable ASCII", () => {
 });
 
 const BM = require("../src/main/bookmarks.js");
+test("bookmark paths are reused until the folder list is replaced", () => {
+  let reads = 0;
+  const initial = [{ id: "f1", get name() { reads++; return "Work"; }, parent: "" }, { id: "f2", name: "Deep", parent: "f1" }, { id: "f3", name: "Other", parent: "" }];
+  assert.equal(BM.pathOf(initial, "f2"), "Work / Deep");
+  const warmReads = reads;
+  assert.equal(BM.pathOf(initial, "f2"), "Work / Deep");
+  assert.equal(reads, warmReads);
+  const renamed = BM.renameFolder(initial, "f1", "Renamed");
+  assert.equal(BM.pathOf(renamed, "f2"), "Renamed / Deep");
+  const moved = BM.moveFolder(renamed, "f1", "f3");
+  assert.equal(BM.pathOf(moved, "f2"), "Other / Renamed / Deep");
+  const deleted = BM.deleteFolder(moved, [], "f1").folders;
+  assert.equal(BM.pathOf(deleted, "f2"), "Other / Deep");
+  for (const id of ["f1", "", undefined]) assert.equal(BM.pathOf(deleted, id), "");
+  const imported = BM.fromPaths(deleted, [{ folder: "Other / New" }]);
+  assert.equal(imported.items[0].folder, "f4");
+  assert.equal(BM.pathOf(imported.folders, "f4"), "Other / New");
+  const loaded = BM.cleanBookmarks({ version: 2, folders: [{ id: "f2", name: "Loaded", parent: "" }], items: [] });
+  assert.equal(BM.pathOf(loaded.folders, "f2"), "Loaded");
+});
 test("bookmark folders: a v1 file (folder as a path text) migrates to folder ids", () => {
   const r = BM.cleanBookmarks({ version: 1, items: [{ url: "https://a.com", t: 1, folder: "Bar / Work" }, { url: "https://b.com", t: 2, folder: "Bar" }, { url: "https://c.com", t: 3 }] });
   assert.deepEqual(r.folders, [{ id: "f1", name: "Bar", parent: "" }, { id: "f2", name: "Work", parent: "f1" }]);

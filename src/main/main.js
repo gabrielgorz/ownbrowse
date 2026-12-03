@@ -2202,6 +2202,11 @@ async function selftest() {
     const fChild = await libCall(libB, "folder-create", { name: "Deep", parent: fWork.id }), fChildId = (await libCall(libB, "list")).data.folders.find(f => f.name === "Deep").id;
     const mv = await libCall(libB, "move", { url: "https://lib-a.test/", folder: fWork.id });
     ok("library: create a folder and move a bookmark into it (saved as v2, with ids)", fNew.ok && mv.ok && libBookmarksFile().version === 2 && libBookmarksFile().folders.length === 2 && libBookmarksFile().items.find(m => m.url === "https://lib-a.test/").folder === fWork.id && (await js("nav.bookmarks('work')")).some(m => m.url === "https://lib-a.test/" && m.folder === "Work"));
+    // [selftest:bookmark-search]
+    const libRename = await libCall(libB, "folder-rename", { id: fWork.id, name: "Project Shelf" });
+    ok("bookmark search: renaming a folder changes matches and hints", libRename.ok
+      && (await js("nav.bookmarks('work')")).length === 0
+      && (await js("nav.bookmarks('project shelf')")).some(m => m.url === "https://lib-a.test/" && m.folder === "Project Shelf"));
     const cyc = await libCall(libB, "folder-move", { id: fWork.id, parent: fChildId }), cyc2 = await libCall(libB, "folder-move", { id: fWork.id, parent: fWork.id });
     ok("library: moving a folder into itself or into its own child is refused", !cyc.ok && !cyc2.ok && bookFolders.find(f => f.id === fWork.id).parent === "");
     ok("library: the page draws folder and bookmarks after a change", await until(async () => (await libJs(libB, "document.querySelectorAll('.row').length")) === 4));
@@ -2210,7 +2215,9 @@ async function selftest() {
     const bad = [await libCall(libB, "clear"), await libCall(libB, "delete-day", { day: "2024-05-01" }), await libCall(libB, "open", { url: "https://not-saved.test/" }), await libCall(libB, "delete", { url: "https://not-saved.test/" }), await libCall(libB, "move", { url: "https://lib-b.test/", folder: "f99" }), await libCall(libB, "folder-create", { name: { x: 1 } }), await libCall(libB, "__proto__"), await libCall(libB, "constructor")];
     ok("library: a verb outside the page's whitelist, an unknown id or a bad argument does nothing", bad.every(r => r.ok === false) && hist.size === histN && bookmarks.length === bmN && tabs.length === nLib0 + 2);
     const fDel = await libCall(libB, "folder-delete", { id: fWork.id }), afterDel = libBookmarksFile();
-    ok("library: deleting a folder moves what is inside up, and never deletes a bookmark", fDel.ok && afterDel.items.length === 2 && afterDel.folders.length === 1 && afterDel.folders[0].parent === "" && !("folder" in afterDel.items.find(m => m.url === "https://lib-a.test/")));
+    ok("library: deleting a folder moves what is inside up, and never deletes a bookmark", fDel.ok && afterDel.items.length === 2 && afterDel.folders.length === 1 && afterDel.folders[0].parent === "" && !("folder" in afterDel.items.find(m => m.url === "https://lib-a.test/"))
+      && (await js("nav.bookmarks('project shelf')")).length === 0
+      && (await js("nav.bookmarks('lib a')")).some(m => m.url === "https://lib-a.test/" && m.folder === ""));
     const dBm = await libCall(libB, "delete", { url: "https://lib-b.test/" });
     ok("library: delete a bookmark", dBm.ok && libBookmarksFile().items.length === 1);
     // star keeps working and files into Unsorted

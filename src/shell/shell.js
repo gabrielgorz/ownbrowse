@@ -131,14 +131,18 @@ function openReview(res) {
 let updateInfo = null;   // { version, url } when a newer release is known (the address itself stays in the main process)
 // Code-only update: only on the person's click. The main process downloads, verifies and unpacks; nothing runs until the restart.
 const codeReady = () => updateInfo?.code?.state === "ready", codeLabel = () => tr("Update now (code only, ~{0} MB)", Math.max(1, Math.round(updateInfo.code.size / 1048576)));
+const updateLabel = () => codeReady() ? codeLabel() : tr("Update app");
 function updateNow() {
+  if (!codeReady()) return nav.installerUpdateStart().then(result => {
+    if (result === false) showNotice(tr("Update"), tr("no newer version is known: check for updates first"));
+  });
   showNotice(tr("Update"), tr("Downloading and checking the update…"));
   nav.codeUpdateStart().then(r => {
     if (!r.ok) { showNotice(tr("Update"), tr("The update was not applied: {0}", r.error)); return; }
     openOverlay(tr("Restart to apply"), [el("p", { textContent: tr("Version {0} is ready. Restart Ownbrowse to start using it. Your settings and files are not touched.", r.version) })], tr("Restart now"), tr("Later")); reviewType = "code-restart";
   });
 }
-function checkUpdatesNow() { return nav.updateCheck().then(r => { showNotice(tr("Update"), r.state === "newer" ? (r.code?.state === "ready" ? tr("Version {0} is available. Open the command bar and choose «Update now».", r.version) : tr("Version {0} is available. Open the command bar and choose «Update available».", r.version)) : r.state === "current" ? tr("You are up to date ({0}).", r.version) : r.reason === "no update source" ? tr("This build has no update source yet.") : r.reason === "HTTP 404" ? tr("No version has been published yet, so there is nothing newer.") : tr("Could not check for updates: {0}", r.reason)); return r; }); }
+function checkUpdatesNow() { return nav.updateCheck().then(r => { showNotice(tr("Update"), r.state === "newer" ? (r.code?.state === "ready" ? tr("Version {0} is available. Open the command bar and choose «Update now».", r.version) : tr("Version {0} is available. Open the command bar and choose «Update app».", r.version)) : r.state === "current" ? tr("You are up to date ({0}).", r.version) : r.reason === "no update source" ? tr("This build has no update source yet.") : r.reason === "HTTP 404" ? tr("No version has been published yet, so there is nothing newer.") : tr("Could not check for updates: {0}", r.reason)); return r; }); }
 let settingsOriginal = null;   // what the gear had when it opened: Cancel puts it back (the choices apply live while it is open)
 let currentFactory = false;   // "factory version" is on: the person's customizations are paused
 let currentSettings = {};   // the last settings.json the main process sent (for the gear)
@@ -255,7 +259,7 @@ async function openSettings() {   // the gear: preferences in groups; the approv
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Updates") }),
       el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Look for new versions once a day") }), el("span", { className: "rev-note", textContent: updateCfg.configured ? tr("Asks GitHub which release is the latest (it sees your IP address, nothing else) and only tells you. It never downloads or installs anything. On by default; turn it off here.") : tr("Not available yet: this build has no update source.") })), updatesBox),
       el("button", { className: "rev-button", textContent: tr("Check now"), onclick: () => { closeAgentOverlay(); checkUpdatesNow(); } }),
-      codeReady() ? el("button", { className: "rev-button", textContent: codeLabel(), onclick: () => { closeAgentOverlay(); updateNow(); } }) : null,
+      updateInfo ? el("button", { className: "rev-button", textContent: updateLabel(), onclick: () => { closeAgentOverlay(); updateNow(); } }) : null,
       updateInfo?.code?.state === "full" ? el("div", { className: "rev-note", textContent: tr("Version {0} needs the full installer (it changes more than the code).", updateInfo.version) }) : null,
       updateInfo ? el("button", { className: "rev-button", textContent: tr("What changed"), onclick: () => { closeAgentOverlay(); nav.updateOpen(); } }) : null),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Factory version") }),
@@ -563,8 +567,8 @@ function computeItems() {
     { label: tr("Reload"), f: () => nav.action("reload") },
     { label: tr("Inspect the browser interface"), f: () => nav.action("inspect-interface") },
   ];
-  if (updateInfo) actions.unshift({ label: tr("Update available: {0} (see what is new)", updateInfo.version), hint: updateInfo.code?.state === "full" ? tr("this version needs the full installer; opens the release page") : tr("opens the release page"), f: () => nav.updateOpen() });
-  if (codeReady()) actions.unshift({ label: codeLabel(), hint: tr("downloads only the code, asks you to restart"), f: () => updateNow() });   // first in the list when there is one
+  if (updateInfo) actions.unshift({ label: tr("Update available: {0} (see what is new)", updateInfo.version), hint: tr("opens the release page"), f: () => nav.updateOpen() });
+  if (updateInfo) actions.unshift({ label: updateLabel(), hint: codeReady() ? tr("downloads only the code, asks you to restart") : tr("Full installer required"), f: () => updateNow() });   // first in the list when there is one
   for (const x of actions) if (q && x.label.toLowerCase().includes(ql)) r.push({ ...x, hint: tr("command") });
   if (!q) for (const x of actions.slice(0, 3)) r.push({ ...x, hint: tr("command") });
   return r;

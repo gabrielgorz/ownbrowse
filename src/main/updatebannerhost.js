@@ -27,14 +27,14 @@ module.exports = function createUpdateBanner({ win, file, openRelease, install }
     } else view?.setVisible(false);
   }
 
-  function action(e, verb) {
-    if (!view || !view.getVisible() || e.sender !== view.webContents ||
+  function action(e, verb, ...args) {
+    if (args.length || !info || !view || !view.getVisible() || e.sender !== view.webContents ||
         e.senderFrame !== view.webContents.mainFrame || e.senderFrame.url !== url) return;
     if (verb === "dismiss") {
       dismissed = info.version;
       try { fs.writeFileSync(file + ".tmp", dismissed); fs.renameSync(file + ".tmp", file); } catch { /* still dismiss for this session */ }
       sync(suppressed);
-    } else if (verb === "notes" || (verb === "update" && info.code?.state !== "ready")) {
+    } else if (verb === "notes") {
       openRelease();
       win.webContents.focus();
     } else if (verb === "update") install(info.version);

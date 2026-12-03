@@ -944,3 +944,20 @@ test("Copilot proposals allow only a single bounded customization, not network o
   ]) assert.equal(parse(file, edit), null);
   assert.equal(proposal(" ".repeat(20000), before), null);
 });
+
+test("installer assets match the release tag, platform and packaging architecture", () => {
+  const { installerName, installerAddress } = require("../src/main/updates.js");
+  assert.equal(installerName("1.2.3", "darwin", "arm64"), "Ownbrowse-1.2.3-mac-arm64.dmg");
+  assert.equal(installerName("1.2.3", "win32", "x64"), "Ownbrowse-1.2.3-win-x64.exe");
+  assert.equal(installerName("1.2.3", "linux", "x64"), "Ownbrowse-1.2.3-linux-amd64.deb");
+  assert.equal(installerName("1.2.3", "linux", "x64", true), "Ownbrowse-1.2.3-linux-x86_64.AppImage");
+  assert.equal(installerName("../1.2.3", "linux", "x64"), null);
+  assert.equal(installerName("1.2.3", "linux", "riscv64"), null);
+  const page = "https://github.com/me/ownbrowse/releases/tag/v1.2.3";
+  const name = "Ownbrowse-1.2.3-mac-arm64.dmg";
+  const good = page.replace("/tag/", "/download/") + "/" + name;
+  assert.equal(installerAddress(good, page, name), true);
+  for (const bad of [good + "?x", good + "#x", good.replace("github.com", "a@github.com"), good.replace("v1.2.3", "v1.2.4"), good.replace("arm64", "x64"), good.replace("/download/", "/download/other/../")]) {
+    assert.equal(installerAddress(bad, page, name), false, bad);
+  }
+});

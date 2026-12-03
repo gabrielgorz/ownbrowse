@@ -127,7 +127,7 @@ function openReview(res) {
 }
 // ---- ask the agent for a change (approve the command, follow along, see the result and, if you want, UNDO)
 let updateInfo = null;   // { version, url } when a newer release is known (the address itself stays in the main process)
-function checkUpdatesNow() { return nav.updateCheck().then(r => { showNotice(tr("Update"), r.state === "newer" ? tr("Version {0} is available. Open the command bar and choose «Update available».", r.version) : r.state === "current" ? tr("You are up to date ({0}).", r.version) : r.reason === "no update source" ? tr("This build has no update source yet.") : tr("Could not check for updates: {0}", r.reason)); return r; }); }
+function checkUpdatesNow() { return nav.updateCheck().then(r => { showNotice(tr("Update"), r.state === "newer" ? tr("Version {0} is available. Open the command bar and choose «Update available».", r.version) : r.state === "current" ? tr("You are up to date ({0}).", r.version) : r.reason === "no update source" ? tr("This build has no update source yet.") : r.reason === "HTTP 404" ? tr("No version has been published yet, so there is nothing newer.") : tr("Could not check for updates: {0}", r.reason)); return r; }); }
 let settingsOriginal = null;   // what the gear had when it opened: Cancel puts it back (the choices apply live while it is open)
 let currentFactory = false;   // "factory version" is on: the person's customizations are paused
 let currentSettings = {};   // the last settings.json the main process sent (for the gear)

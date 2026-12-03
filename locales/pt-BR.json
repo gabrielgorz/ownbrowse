@@ -895,5 +895,6 @@
  "Not available yet: this build has no update source.": "Ainda não disponível: esta versão não tem uma fonte de atualizações.",
  "Check now": "Verificar agora",
  "settings.check_updates must be true or false": "settings.check_updates precisa ser true ou false",
- "Asks GitHub which release is the latest (it sees your IP address, nothing else) and only tells you. It never downloads or installs anything. On by default; turn it off here.": "Pergunta ao GitHub qual é a última versão (ele vê o seu endereço IP, mais nada) e só avisa você. Nunca baixa nem instala nada. Vem ligado; desligue aqui."
+ "Asks GitHub which release is the latest (it sees your IP address, nothing else) and only tells you. It never downloads or installs anything. On by default; turn it off here.": "Pergunta ao GitHub qual é a última versão (ele vê o seu endereço IP, mais nada) e só avisa você. Nunca baixa nem instala nada. Vem ligado; desligue aqui.",
+ "No version has been published yet, so there is nothing newer.": "Ainda não há nenhuma versão publicada, então não há nada mais novo."
 }

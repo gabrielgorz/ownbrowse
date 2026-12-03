@@ -1,7 +1,9 @@
 {
   "name": "ownbrowse",
   "version": "0.1.0",
-  "ownbrowse": { "updateRepo": "" },
+  "ownbrowse": {
+    "updateRepo": "gabrielgorz/ownbrowse"
+  },
   "description": "An Electron browser whose interface (layout, style, keys) is made of files that an AI agent edits",
   "main": "main.js",
   "scripts": {
@@ -121,5 +123,13 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "node-pty": "^1.1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gabrielgorz/ownbrowse.git"
+  },
+  "homepage": "https://github.com/gabrielgorz/ownbrowse",
+  "bugs": {
+    "url": "https://github.com/gabrielgorz/ownbrowse/issues"
   }
 }

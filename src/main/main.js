@@ -2075,6 +2075,7 @@ async function selftest() {
     const spaceHits = await js("[...document.querySelectorAll('#palette-list li')].map(li => li.textContent)");
     await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))"); await wait(300);
     ok(tr("Cmd/Ctrl+T: typing a space name lists it to switch to"), spaceHits.some(t => /Switch to space «Zebra»/.test(t)), JSON.stringify(spaceHits));
+    // [selftest:code-update] (new checks of that work package go right here)
     // ================= UPDATE CHECK (opt-in; here against a local server standing in for GitHub; nothing is downloaded or installed)
     let releaseJson = { tag_name: "v9.9.9", html_url: "https://github.com/test/ownbrowse/releases/tag/v9.9.9", name: "Test" };
     const srvRel = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "application/json" }); r.end(JSON.stringify(releaseJson)); }); await new Promise(r => srvRel.listen(0, "127.0.0.1", r));

@@ -824,12 +824,13 @@ async function selftest() {
     await js("document.querySelector('#sidebar-edge').dispatchEvent(new MouseEvent('mouseenter'))"); await wait(900);
     const peeks = (await js("(() => { const c = getComputedStyle(document.querySelector('#sidebar')); return c.display !== 'none' && c.position === 'fixed'; })()")) && peeking && !win.contentView.children.includes(activeTab().view);   // over a picture of the page, the real page hidden meanwhile
     await js("document.querySelector('#sidebar').dispatchEvent(new MouseEvent('mouseleave'))");
+    const reducedMotion = await js("matchMedia('(prefers-reduced-motion: reduce)').matches");   // some CI machines ask for no animation: then there is none to see, by design
     let exitAnim = "none"; for (let n = 0; n < 40 && exitAnim !== "sidebar-out"; n++) { await wait(40); exitAnim = await js("getComputedStyle(document.querySelector('#sidebar')).animationName"); }   // polled: a slow machine moves the moment the exit starts
     await wait(500);
     const peekEnds = (await js("getComputedStyle(document.querySelector('#sidebar')).display === 'none'")) && !peeking;
     HANDLERS["toggle-sidebar"](); await wait(700);
     const xBack = activeTab().view.getBounds().x;
-    ok(tr("sidebar collapses (the page takes the space and a button to show it appears) and comes back"), xHidden < 30 && revealShown && xBack > 200 && peeks && peekEnds && exitAnim === "sidebar-out" && buttonsHiddenCollapsed && !windowButtonsHidden, `${xHidden} ${revealShown} ${xBack} peek=${peeks}/${peekEnds} exit=${exitAnim} buttons=${buttonsHiddenCollapsed}/${windowButtonsHidden}`);
+    ok(tr("sidebar collapses (the page takes the space and a button to show it appears) and comes back"), xHidden < 30 && revealShown && xBack > 200 && peeks && peekEnds && (exitAnim === "sidebar-out" || reducedMotion) && buttonsHiddenCollapsed && !windowButtonsHidden, `${xHidden} ${revealShown} ${xBack} peek=${peeks}/${peekEnds} exit=${exitAnim}${reducedMotion ? "(reduced motion)" : ""} buttons=${buttonsHiddenCollapsed}/${windowButtonsHidden}`);
 
     app.focus({ steal: true }); win.focus(); await wait(300);   // the OS must consider the window active, or no webContents can hold the keyboard focus
     activeTab().view.webContents.focus(); await wait(300);   // the keyboard focus is in the page, as when someone is reading it
@@ -1520,7 +1521,7 @@ async function selftest() {
     await until(async () => (await screenText(s1)).length > 0 && (await s1.wc.executeJavaScript("typeof window.term")) === "object", 10000);
     // ---- really write and read (via the path page -> main -> pty -> main -> page)
     await s1.wc.executeJavaScript(tr("window.term.input('echo via-page; echo TERM=$TERM; tty\\n')"));
-    ok(tr("terminal: what is typed in the page reaches the program and the answer shows on screen (TERM=xterm-256color, on a real tty)"), await until(async () => { const t = await screenText(s1); return t.includes("via-page") && t.includes("TERM=xterm-256color") && /\/dev\/tty/.test(t); }, 10000));
+    ok(tr("terminal: what is typed in the page reaches the program and the answer shows on screen (TERM=xterm-256color, on a real tty)"), await until(async () => { const t = await screenText(s1); return t.includes("via-page") && t.includes("TERM=xterm-256color") && /\/dev\/(tty|pts)/.test(t); }, 10000));   // (macOS prints /dev/ttysNNN, Linux /dev/pts/N)
     await s1.wc.executeJavaScript("window.term.size(97, 31)"); await wait(300); await s1.wc.executeJavaScript("window.term.input('stty size\\n')");
     ok(tr("terminal: resizing reaches the pty ('stty size' shows 31 97)"), await until(async () => (await screenText(s1)).includes("31 97"), 8000));
     const iso = await s1.wc.executeJavaScript("`${typeof require},${typeof process},${typeof window.nav},${typeof window.plugin},${Object.keys(window.term).sort().join('+')}`");

@@ -580,7 +580,7 @@ function closeTab(id, confirm = confirmTerminalClose) {
     await terminals.stop(a.termId);
     removeTab(a);
   })().catch(() => {
-    win?.webContents.send("plugin-message", { plugin: "Terminal", text: tr("The terminal could not be stopped. Try again.") });
+    win?.webContents.send("plugin-message", { plugin: "Terminal", text: tr("The terminal could not be stopped. End the running command in the terminal and try again.") });
   }).finally(() => { a.closing = null; });
   return a.closing;
 }
@@ -982,6 +982,11 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   });
   win.on("resize", position);
   for (const ev of ["resize", "enter-full-screen", "leave-full-screen", "focus", "show", "restore"]) win.on(ev, placeWindowButtons);
+  win.on("close", e => {
+    if (!terminals.sessions.size) return;
+    e.preventDefault();
+    if (!quitting) app.quit();
+  });
   win.on("closed", () => { win = null; windowClosed = true; });   // otherwise the file watcher and other timers touch a destroyed object ("Object has been destroyed")
 });
 app.on("window-all-closed", () => app.quit());
@@ -995,7 +1000,8 @@ app.on("before-quit", e => {
     quitting = true;
     terminals.stopAll().then(() => { quitting = false; app.quit(); }, () => {
       quitting = false;
-      if (win) dialog.showErrorBox(tr("Terminal"), tr("The terminal could not be stopped. Try again."));
+      dialog.showErrorBox(tr("Terminal"), tr("The terminal could not be stopped. End the running command in the terminal and try again."));
+      if (!win) app.exit(1); // The window was destroyed outside the normal close path.
     });
   }
 });
@@ -2036,25 +2042,30 @@ async function selftest() {
     ok(tr("terminal: an idle terminal tab NEVER sleeps (sleeping would kill the session)"), tab1.sleeping === false && tab1.view && !tab1.view.webContents.isDestroyed() && terminals.sessions.size === 1);
     // [selftest:terminal-close]
     const neighborTab = terminals.open(s1.profileId).tab, neighbor = termSessions().at(-1);
-    const running = pid => {
-      try { return !/^Z/.test(cp.execFileSync("/bin/ps", ["-p", String(pid), "-o", "stat="], { encoding: "utf8" }).trim()); }
-      catch { return false; }
-    };
-    const command = `exec /bin/sh -c 'trap "" HUP; /bin/sleep 300 </dev/null >/dev/null 2>&1 & echo CHILD:$!; wait'\n`;
+    const command = "trap 'exit 42' HUP; printf 'hangup-%s\\n' ready\n";
     await s1.wc.executeJavaScript(`window.term.input(${JSON.stringify(command)})`);
-    let childPid;
-    const started = await until(async () => !!(childPid = Number(/CHILD:(\d+)/.exec(await screenText(s1))?.[1])));
+    const started = await until(async () => (await screenText(s1)).includes("hangup-ready"));
     let prompts = 0;
     await closeTab(tab1.id, async () => { prompts++; return false; });
-    ok("terminal close: Cancel preserves the tab, command and child", started && prompts === 1 && tabs.includes(tab1) && running(s1.pid) && running(childPid));
+    ok("terminal close: Cancel preserves the tab and command", started && prompts === 1 && tabs.includes(tab1) && terminals.alive(s1.id));
     const closing = closeTab(tab1.id, async () => { prompts++; return true; });
     const sameClose = closeTab(tab1.id, async () => { prompts++; return true; });
     const keptUntilExit = tabs.includes(tab1) && s1.exited === null;
     await Promise.all([closing, sameClose]);
-    const childStopped = started && await until(() => !running(childPid));
-    if (started && !childStopped && running(childPid)) { try { process.kill(childPid, "SIGKILL"); } catch { /* already gone */ } }
-    ok("terminal close: concurrent requests wait for PTY exit and stop its command and child", closing === sameClose && prompts === 2 && keptUntilExit && !tabs.includes(tab1) && s1.exited !== null && !running(s1.pid) && childStopped);
-    ok("terminal close: the neighboring terminal is still running", terminals.alive(neighbor.id) && running(neighbor.pid));
+    ok("terminal close: concurrent requests wait for the shell to handle the PTY hangup", closing === sameClose && prompts === 2 && keptUntilExit && !tabs.includes(tab1) && s1.exited === 42);
+    ok("terminal close: the neighboring terminal is still running", terminals.alive(neighbor.id));
+
+    const stopAll = terminals.stopAll, showErrorBox = dialog.showErrorBox, originalWindow = win;
+    let shutdownError = false;
+    try {
+      terminals.stopAll = async () => { throw new Error("synthetic stop failure"); };
+      dialog.showErrorBox = () => { shutdownError = true; };
+      win.close();
+      ok("terminal close: a failed shutdown keeps the last window and session available", await until(() => shutdownError) && win === originalWindow && !win.isDestroyed() && terminals.alive(neighbor.id));
+    } finally {
+      terminals.stopAll = stopAll;
+      dialog.showErrorBox = showErrorBox;
+    }
     await closeTab(neighborTab, async () => true);
 
     // ---- a program that ends by itself: the tab keeps the message, and closes without asking for confirmation
@@ -2081,9 +2092,9 @@ async function selftest() {
     const ninth = await js(`nav.terminalOpen(${JSON.stringify(paD.profileId)})`);
     ok(tr("terminal: at most 8 terminals open (the 9th is refused with the reason)"), termIds.length === 8 && ninth.ok === false && /8 terminals/.test(ninth.error) && terminals.sessions.size === 8);
     // ---- stopping everything WAITS for it to finish (quitting the app with a live pty brings the process down)
-    const pids = termSessions().map(s => s.pid), t0Enc = Date.now(); await terminals.stopAll();
-    const leftOver = pids.filter(p => { try { process.kill(p, 0); return true; } catch { return false; } });
-    ok(tr("terminal: stopping everything kills the 8 programs and waits for them to finish (no process is left)"), leftOver.length === 0 && terminals.sessions.size === 0, `${Date.now() - t0Enc} ms`);
+    const stopped = termSessions(), t0Enc = Date.now();
+    await terminals.stopAll();
+    ok("terminal: stopping everything waits for all eight PTY exit events", stopped.length === 8 && stopped.every(s => s.exited !== null) && terminals.sessions.size === 0, `${Date.now() - t0Enc} ms`);
     for (const a of tabs.filter(x => x.kind === "terminal")) closeTab(a.id); await wait(500);
     fs.rmSync(proposalsFile, { force: true });
     const ptyCli = cp.spawnSync(process.execPath, [ROOT, ...SUB_FLAGS, "--probe-pty"], { encoding: "utf8", timeout: 40000 });

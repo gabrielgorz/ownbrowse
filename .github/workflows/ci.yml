@@ -37,6 +37,6 @@ jobs:
         run: npm run measure
         continue-on-error: true
       - name: Default config is valid (checks the defaults/ files against the validator)
-        run: npm run check
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a npx electron . --check --no-sandbox' || 'npm run check' }}
         env:
           OWNBROWSE_HOME: ${{ github.workspace }}/defaults

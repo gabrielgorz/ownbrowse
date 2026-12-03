@@ -9,6 +9,13 @@ const { WebContentsView, ipcMain, session } = require("electron");
 const P = require("./plugins.js");
 const S = require("./seals.js");
 
+// Removes a temporary folder. git leaves READ-ONLY files in .git, which Windows refuses to delete: make them writable and try again. Never throws (a leftover temp folder is harmless).
+function removeTree(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); return; } catch { /* read-only files, probably */ }
+  const unlock = d => { let entries; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) { const p = path.join(d, e.name); try { if (e.isSymbolicLink()) continue; fs.chmodSync(p, e.isDirectory() ? 0o777 : 0o666); } catch { /* skip */ } if (e.isDirectory()) unlock(p); } };
+  unlock(dir); try { fs.chmodSync(dir, 0o777); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* leave it */ }
+}
 module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions, notify, onChanged, key = () => null, createPanelTab = null, automatic = () => false }) {
   const DIR = path.join(CONFIG, "plugins"), LOCK_FILE = path.join(CONFIG, "plugins.lock.json"), REMOVED = path.join(DIR, ".removed");
   let lock = { version: P.LOCK_VERSION, plugins: {} };
@@ -110,7 +117,7 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
     const origin = P.validOrigin(input, { allowFile: TEST_MODE });
     if (!origin) throw new Error(tr("invalid origin: use a folder on your computer (full path) or an https address of a git repository"));
     const staging = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-quarantine-"));
-    const clean = () => fs.rmSync(staging, { recursive: true, force: true });
+    const clean = () => removeTree(staging);
     try {
       let source = origin.pathStr, commit = null;
       if (origin.kind === "git") {

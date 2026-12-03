@@ -905,7 +905,7 @@
  "settings.spellcheck must be true or false": "settings.spellcheck deve ser true ou false",
  "Search": "Pesquisar",
  "Open in the current tab": "Abrir na aba atual",
- "Delete": "Apagar",
+ "Delete": "Excluir",
  "Click again to confirm": "Clique de novo para confirmar",
  "Nothing here yet.": "Nada aqui ainda.",
  "Nothing found.": "Nada encontrado.",
@@ -1014,5 +1014,12 @@
  "the pack holds another version than the manifest": "o pacote traz outra versão que a do manifesto",
  "the pack is incomplete": "o pacote está incompleto",
  "no newer version is known: check for updates first": "nenhuma versão mais nova conhecida: verifique as atualizações primeiro",
- "an update is already running": "já há uma atualização em andamento"
+ "an update is already running": "já há uma atualização em andamento",
+ "the last space cannot be deleted": "o último espaço não pode ser excluído",
+ "close the terminals of this space first": "feche antes os terminais deste espaço",
+ "Spaces": "Espaços",
+ "Use the Private badge to close a private space.": "Use a etiqueta Privado para fechar um espaço privado.",
+ "Delete the space «{0}»?": "Excluir o espaço «{0}»?",
+ "Its {0} tabs will be closed and its logins and cookies erased. This cannot be undone.": "As {0} abas dele serão fechadas e os logins e cookies dele apagados. Não dá para desfazer.",
+ "Delete space «{0}»…": "Excluir o espaço «{0}»…"
 }

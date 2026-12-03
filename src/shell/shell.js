@@ -67,12 +67,12 @@ function render(e) {
       el("button", { title: tr("Close tab"), "aria-label": tr("Close tab"), onclick: ev => { ev.stopPropagation(); nav.closeTabAction(a.id); } }, icon("close")))), a, false));
   $("#tabs").replaceChildren(el("button", { className: "new-tab-row", onclick: () => openPalette("new") }, icon("plus"), tr("New tab")), ...lines);
   // footer: spaces
-  $("#footer").replaceChildren(...(currentLogo ? [el("img", { className: "app-logo", src: currentLogo, alt: "", draggable: false })] : []), ...e.spaces.map(x => el("button", { className: "space-dot" + (x.id === e.space ? " active" : ""), title: x.name, style: `--c:${x.color}`, onclick: () => nav.selectSpace(x.id) }, el("span"))),
+  $("#footer").replaceChildren(...[...(currentLogo ? [el("img", { className: "app-logo", src: currentLogo, alt: "", draggable: false })] : []), ...e.spaces.map(x => el("button", { className: "space-dot" + (x.id === e.space ? " active" : ""), title: x.name, style: `--c:${x.color}`, onclick: () => nav.selectSpace(x.id), oncontextmenu: ev => { ev.preventDefault(); openSpaceDelete(x); } }, el("span"))),
     ...e.spaces.filter(x => x.private && x.id === e.space).map(x => el("button", { className: "private-badge", title: tr("Close the private space and erase its data"), onclick: () => nav.closePrivateSpace(x.id) }, tr("Private"), " ×")),
     el("button", { className: "icon", title: tr("New space"), "aria-label": tr("New space"), onclick: () => openPalette("new-space") }, icon("space")),
     el("button", { id: "btn-downloads", className: "icon" + (D.some(d => d.state === "downloading") ? " active" : ""), title: "Downloads", "aria-label": "Downloads", style: D.length ? "" : "display:none", onclick: () => { $("#downloads-panel").hidden = !$("#downloads-panel").hidden; } }, icon("download")),
     currentFactory && el("button", { className: "factory-pill", title: tr("Your settings, style and plugin styles are paused. Click to open the settings."), onclick: () => openSettings() }, tr("Factory version")),
-    space && el("span", { className: "footer-name", textContent: space.name }));
+    space && el("span", { className: "footer-name", textContent: space.name })].filter(Boolean));
   if (!$("#palette").hidden) renderList();
 }
 // ---------------------------------------------------------------- plugins: notice and review (the decision is ALWAYS a person's, here)
@@ -182,6 +182,12 @@ function showAgentClone(why) {
   openOverlay(tr("Copy the interface to your folder?"), [el("p", { textContent: tr("To do this the agent needs its own copy of the browser's interface (the interface/ folder). The copy becomes yours: it no longer receives the browser's updates to the interface.") }),
     el("div", { className: "rev-block" }, el("b", { textContent: tr("Why") }), el("div", { className: "rev-item", textContent: why })),
     el("p", { className: "rev-note", textContent: tr("The browser makes the copy and asks the agent again by itself. When it finishes you can still Undo, which takes the copy away.") })], tr("Copy and continue"), tr("Cancel"));
+}
+function openSpaceDelete(sp) {   // right-click on a space (or the command bar): the person confirms; its tabs close and its logins are erased
+  const n = E.tabs.filter(t => t.space === sp.id).length;
+  if (sp.private || E.spaces.filter(x => !x.private).length < 2) { showNotice(tr("Spaces"), sp.private ? tr("Use the Private badge to close a private space.") : tr("the last space cannot be deleted")); return; }
+  reviewId = sp.id; reviewType = "space-delete";
+  openOverlay(tr("Delete the space «{0}»?", sp.name), [el("p", { textContent: tr("Its {0} tabs will be closed and its logins and cookies erased. This cannot be undone.", n) })], tr("Delete"), tr("Cancel"));
 }
 function openAgentApproval(rev) {
   agentApprovalId = rev.id; reviewType = "agent-approval";
@@ -296,6 +302,7 @@ function closeReview(accept) {
     nav.terminalApprove(id).then(x => { if (!x.ok) { closeAgentOverlay(); showNotice("Terminal", x.error); return; } closeAgentOverlay(); nav.terminalOpen(x.profileId).then(y => { if (!y.ok) showNotice("Terminal", y.error); }); });
     return;
   }
+  if (reviewType === "space-delete") { const id = reviewId; closeAgentOverlay(); if (accept) nav.deleteSpace(id).then(r => { if (!r.ok && r.error) showNotice(tr("Spaces"), r.error); }); return; }
   if (reviewType === "agent-question") {
     const answer = ($("#agent-answer")?.value || "").trim(); closeAgentOverlay();
     if (accept && answer) askAgent(agentText, [...agentFollowUps, { question: agentQuestion, answer }]);
@@ -490,6 +497,7 @@ function computeItems() {
   const actions = [
     { label: tr("Security settings…"), f: () => openSettings() },
     { label: tr("Check for updates…"), f: () => checkUpdatesNow() },
+    ...(E.spaces.filter(x => !x.private).length > 1 ? E.spaces.filter(x => !x.private).map(x => ({ label: tr("Delete space «{0}»…", x.name), f: () => openSpaceDelete(x) })) : []),
     { label: tr("How to use Ownbrowse…"), f: () => nav.action("welcome") },
     { label: tr("Passwords…"), f: () => openPasswords() },
     { label: tr("Notes…"), f: () => openPalette("notes") },

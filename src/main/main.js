@@ -632,6 +632,19 @@ async function closePrivateSpace(id) {
   try { await ses.clearStorageData(); await ses.clearCache(); } catch { /* the session dies with the app anyway */ }
   state();
 }
+// Deleting a normal space: its tabs close, its pins go, and (when each space has its own session) its logins/cookies are erased. At least one normal space always stays.
+async function deleteSpace(id) {
+  const target = spaces.find(e => e.id === id); if (!target || target.private) return { ok: false };
+  const others = spaces.filter(e => e.id !== id && !e.private); if (!others.length) return { ok: false, error: tr("the last space cannot be deleted") };
+  if (tabs.some(a => a.space === id && a.kind === "terminal")) return { ok: false, error: tr("close the terminals of this space first") };
+  if (space === id) activateSpace((others.find(e => e.id > id) || others[0]).id);
+  for (const a of tabs.filter(x => x.space === id)) { if (splitView?.ids.includes(a.id)) splitView = null; tabs.splice(tabs.indexOf(a), 1); if (a.view) { detach(a.view); try { a.view.webContents.close(); } catch { /* already gone */ } } }
+  const ses = cfg.settings?.session_per_space === false ? null : session.fromPartition(partitionOf(id));   // with a shared session the cookies belong to every space: leave them
+  spaces = spaces.filter(e => e.id !== id); sessionsOn.delete(ses);
+  if (ses) { try { await ses.clearStorageData(); await ses.clearCache(); } catch { /* the folder stays; harmless */ } }
+  save(); state(); return { ok: true };
+}
+ipcMain.handle("space-delete", (e, id) => (e.sender === win?.webContents && Number.isInteger(id) ? deleteSpace(id) : { ok: false }));   // only the interface window
 // The page of the active tab holds the keyboard focus: give it to the interface first, or the box that opens would need a click before typing.
 const focusInterface = () => { try { win.webContents.focus(); } catch { /* window closing */ } };
 // The page is a native view above the interface, so HTML cannot blur it: we take a picture of the page and the interface shows it blurred where the page was.
@@ -1852,6 +1865,13 @@ async function selftest() {
     ok(tr("boosts: turning off removes the CSS from the open page right away and empties the list"), (await colorOf(boostTab)) === "rgb(0, 0, 0)" && boosts.readApproved().length === 0 && (await listBoosts()).items.length === 0);
     closeTab(boostTab.id); srvB.close();
 
+    // spaces: deleting one (and the footer never prints the word "false": a falsy item reached the DOM once)
+    await js("nav.newSpace('Tmp delete')"); await wait(1200);
+    const delId = await js("E.spaces.find(s => s.name === 'Tmp delete')?.id"), nSpacesBefore = await js("E.spaces.length");
+    const footerHasFalse = await js("document.querySelector('#footer').textContent.includes('false')");
+    const delRes = await js(`nav.deleteSpace(${JSON.stringify(delId)})`); await wait(1200);
+    const badDel = await js("nav.deleteSpace('x')");
+    ok("spaces: delete removes the space and its tabs (an invalid id does nothing), and the footer never prints 'false'", Number.isInteger(delId) && delRes.ok === true && badDel.ok === false && (await js("E.spaces.length")) === nSpacesBefore - 1 && !(await js("E.spaces.some(s => s.name === 'Tmp delete')")) && !tabs.some(a => a.space === delId) && !footerHasFalse, JSON.stringify([delId, delRes, nSpacesBefore]));
     // [selftest:private] (new checks of that work package go right here)
     {
       const srvP = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html", "set-cookie": "pv=1; Path=/" }); r.end("<html><body>private</body></html>"); });

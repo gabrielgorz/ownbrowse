@@ -89,6 +89,8 @@
       "**/node_modules/@microsoft/copilot-sdk-*/**",
       "**/node_modules/@koromix/koffi-*/**"
     ],
+    "beforePack": "scripts/runtime-identity.js",
+    "extraResources": [{"from": "dist/runtime-identity.json", "to": "runtime-identity.json"}],
     "afterPack": "scripts/adhoc-sign.js"
   },
   "author": {

@@ -822,6 +822,8 @@ test("passwords: CSV round trip, columns of Chrome and Firefox, hostile rows", (
 
 // ---------------------------------------------------------------- code-only update (006): manifest, hostile tar, which code boots
 const CUP = require("../src/main/codeupdate.js"), PACK = require("../scripts/pack-code.js");
+const PROTOCOL = require("../src/main/codeprotocol.js");
+const runtime = { electron: "45.5.0", abi: "143", target: PROTOCOL.target, identity: "a".repeat(64) };
 const tarOf = (entries, { raw } = {}) => {   // entries: { name, data?, type? }; `raw` lets a test corrupt a header before the checksum is computed
   const parts = entries.map(e => { const d = Buffer.from(e.data ?? ""), h = PACK.header(e.name, d.length); if (e.type) { h.write(e.type, 156); h.write("        ", 148); let s = 0; for (const b of h) s += b; h.write(s.toString(8).padStart(6, "0") + "\0 ", 148); } return Buffer.concat([h, d, Buffer.alloc((512 - (d.length % 512)) % 512)]); });
   return Buffer.concat([...parts, Buffer.alloc(1024)]);
@@ -829,7 +831,7 @@ const tarOf = (entries, { raw } = {}) => {   // entries: { name, data?, type? };
 test("code update: the tar reader reads a good pack and refuses every hostile entry", () => {
   const good = CUP.readTar(tarOf([{ name: "package.json", data: "{}" }, { name: "src/main/main.js", data: "x" }, { name: "src", type: "5" }, { name: "node_modules/@xterm/xterm/lib/xterm.js", data: "y" }]));
   assert.deepEqual(good.map(f => f.name), ["package.json", "src/main/main.js", "node_modules/@xterm/xterm/lib/xterm.js"]);
-  for (const name of ["/etc/passwd", "../x", "src/../../x", "src/./a", "src//a", "src\\a", "C:/x", "evil/a.js", "node_modules/left-pad/i.js", "package.json/x", "SRC/a"]) assert.throws(() => CUP.readTar(tarOf([{ name, data: "x" }])), /./, name);
+  for (const name of ["/etc/passwd", "../x", "src/../../x", "src/./a", "src//a", "src\\a", "C:/x", "evil/a.js", "node_modules/left-pad/i.js", "node_modules/@xterm/xterm/prebuilds/native.node", "src/boot.js", "src/file:stream", "package.json/x", "SRC/a"]) assert.throws(() => CUP.readTar(tarOf([{ name, data: "x" }])), /./, name);
   for (const type of ["2", "1", "3", "4", "6", "x", "g", "L"]) assert.throws(() => CUP.readTar(tarOf([{ name: "src/a", type, data: "" }])), /type not allowed/, type);   // symlink, hardlink, devices, fifo, pax, GNU
   const cut = tarOf([{ name: "src/a", data: "x".repeat(2000) }]).subarray(0, 700); assert.throws(() => CUP.readTar(cut), /cut short/);
   const bad = tarOf([{ name: "src/a", data: "x" }]); bad[0] ^= 1; assert.throws(() => CUP.readTar(bad), /checksum/);
@@ -838,20 +840,23 @@ test("code update: the tar reader reads a good pack and refuses every hostile en
   assert.throws(() => CUP.gunzip(require("node:zlib").gzipSync(Buffer.alloc(CUP.MAX_TOTAL + 5 * 1024 * 1024))), /./);   // a gzip bomb stops at the cap
 });
 test("code update: the manifest and the checksum list are validated", () => {
-  const m = { version: "0.3.0", electron: "45.5.0", file: "ownbrowse-code-0.3.0.tar.gz", sha256: "a".repeat(64), size: 1000 };
+  const m = { protocol: 2, version: "0.3.0", runtime, file: PROTOCOL.packName("0.3.0", runtime.target), sha256: "a".repeat(64), size: 1000 };
   assert.deepEqual(CUP.readManifest(m), m);
-  for (const bad of [null, [], { ...m, version: "0.3" }, { ...m, version: "0.3.0-beta" }, { ...m, file: "../x.tar.gz" }, { ...m, file: "ownbrowse-code-0.4.0.tar.gz" }, { ...m, sha256: "A".repeat(64) }, { ...m, size: 0 }, { ...m, size: CUP.MAX_PACK + 1 }, { ...m, electron: "latest" }]) assert.equal(CUP.readManifest(bad), null, JSON.stringify(bad));
-  assert.deepEqual(CUP.parseSums(`${"b".repeat(64)}  one.tar.gz\n${"C".repeat(64)} *two\nnonsense\n${"d".repeat(64)}  ../evil`), { "one.tar.gz": "b".repeat(64), two: "c".repeat(64) });
+  for (const bad of [null, [], { ...m, version: "0.3" }, { ...m, version: "0.3.0-beta" }, { ...m, file: "../x.tar.gz" }, { ...m, file: "ownbrowse-code-0.4.0.tar.gz" }, { ...m, sha256: "A".repeat(64) }, { ...m, size: 0 }, { ...m, size: CUP.MAX_PACK + 1 }, { ...m, protocol: 1 }, { ...m, runtime: null }, { ...m, runtime: { ...runtime, electron: "latest" } }]) assert.equal(CUP.readManifest(bad), null, JSON.stringify(bad));
+  assert.deepEqual({ ...CUP.parseSums(`${"b".repeat(64)}  one.tar.gz\n${"C".repeat(64)} *two\nnonsense\n${"d".repeat(64)}  ../evil`) }, { "one.tar.gz": "b".repeat(64), two: "c".repeat(64) });
 });
 test("code update: chooseCode picks an update only when everything agrees, and rolls back otherwise", () => {
-  const ok = { ok: true, electron: "45.5.0" }, base = { bundledVersion: "0.2.0", electron: "45.5.0", bootState: null, inspect: () => ok };
+  const ok = { ok: true, runtime }, base = { bundledVersion: "0.2.0", runtime, bootState: null, inspect: () => ok };
   const cur = (version, previous = null, badVersions = []) => ({ version, previous, badVersions });
   assert.equal(CUP.chooseCode({ ...base, current: null }).version, null);
   const run = CUP.chooseCode({ ...base, current: cur("0.3.0") });
   assert.deepEqual([run.version, run.bootState, run.keep], ["0.3.0", { version: "0.3.0", attempts: 1 }, ["0.3.0"]]);
   assert.equal(CUP.chooseCode({ ...base, current: cur("0.2.0") }).version, null, "not newer than the bundled");
   assert.equal(CUP.chooseCode({ ...base, bundledVersion: "0.4.0", current: cur("0.3.0") }).current.version, null, "a full installer caught up: the update is dropped");
-  assert.equal(CUP.chooseCode({ ...base, current: cur("0.3.0"), inspect: () => ({ ok: true, electron: "44.0.0" }) }).version, null, "other Electron");
+  for (const diff of [{ electron: "44.0.0" }, { identity: "b".repeat(64) }, { abi: "999" }, { target: runtime.target === "win32-arm64" ? "darwin-x64" : "win32-arm64" }]) {
+    assert.equal(CUP.chooseCode({ ...base, current: cur("0.3.0"), inspect: () => ({ ok: true, runtime: { ...runtime, ...diff } }) }).version, null);
+  }
+  assert.equal(CUP.chooseCode({ ...base, runtime: null, current: cur("0.3.0") }).version, null);
   assert.equal(CUP.chooseCode({ ...base, current: cur("0.3.0"), inspect: () => ({ ok: false }) }).version, null, "broken folder");
   assert.equal(CUP.chooseCode({ ...base, current: cur("0.3.0", null, ["0.3.0"]) }).version, null, "marked bad");
   assert.equal(CUP.chooseCode({ ...base, current: cur("0.3.0"), bootState: { version: "0.3.0", attempts: 1 } }).bootState.attempts, 2, "second try is allowed");
@@ -865,6 +870,10 @@ test("code update: chooseCode picks an update only when everything agrees, and r
 });
 test("code update: the release asset addresses are collected by name only", () => {
   const UP = require("../src/main/updates.js"), json = { tag_name: "v0.3.0", html_url: "https://github.com/me/ownbrowse/releases/tag/v0.3.0", assets: [{ name: "code-manifest.json", browser_download_url: "https://x/m" }, { name: "ownbrowse-code-0.3.0.tar.gz", browser_download_url: "https://x/p" }, { name: "evil", browser_download_url: "https://x/e" }, { name: "SHA256SUMS.txt", browser_download_url: "y".repeat(500) }] };
+  assert.deepEqual(UP.readRelease(json, "me/ownbrowse").assets, {});
+  json.assets[0].name = PROTOCOL.manifestName(runtime.target);
+  json.assets[1].name = PROTOCOL.packName("0.3.0", runtime.target);
+  assert.ok(json.assets.every(a => !["code-manifest.json", "ownbrowse-code-0.3.0.tar.gz"].includes(a.name)));
   assert.deepEqual(UP.readRelease(json, "me/ownbrowse").assets, { manifest: "https://x/m", pack: "https://x/p" });
 });
 

@@ -5,23 +5,17 @@ import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { app } from "electron";
-import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
+import { CopilotClient, RuntimeConnection, runtimePath } from "./copilot-runtime.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "ownbrowse-copilot-probe-"));
 app.setPath("userData", root);
-if (app.isPackaged) {
-  const platform = process.platform === "linux" && !process.report.getReport().header.glibcVersionRuntime
-    ? "linuxmusl" : process.platform;
-  const target = `${platform}-${process.arch}`;
-  // The runtime wrapper is only a path anchor for FFI. The SDK loads its sibling runtime.node without executing it.
-  process.env.COPILOT_CLI_PATH = join(process.resourcesPath, "app.asar.unpacked", "node_modules",
-    "@microsoft", `copilot-sdk-${target}`, "prebuilds", target, process.platform === "win32" ? "copilot-runtime.exe" : "copilot-runtime");
-} else delete process.env.COPILOT_CLI_PATH;
 const client = new CopilotClient({
   mode: "empty",
   runtime: RuntimeConnection.forInProcess({ baseDirectory: join(root, "runtime") }),
   github: { useLoggedInUser: false },
 });
+
+client.resolvedEnv = runtimePath ? { COPILOT_CLI_PATH: runtimePath } : {};
 
 async function checkTools(availableTools, definitions, expected) {
   const session = await client.createSession({
@@ -64,5 +58,5 @@ try {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
-if (status === 0) console.log(`Copilot FFI and tool metadata verified on Electron ${process.versions.electron} (${process.platform}/${process.arch}); no model call`);
+if (status === 0) console.log(`Copilot FFI and tool metadata verified on Electron ${process.versions.electron} (${process.platform}/${process.arch}); no model call${globalThis.ownbrowseBoot ? `; overlay ${globalThis.ownbrowseBoot.version}` : ""}`);
 app.exit(status);

@@ -8,6 +8,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { ipcMain } = require("electron");
 const CU = require("./codeupdate.js");
+const { target, manifestName, packName, matchesRuntime } = require("./codeprotocol.js");
+const runtime = require(path.join(require("electron").app.getAppPath(), "src/main/bundled-runtime.js"));
 const { isNewer } = require("./updates.js");
 
 const { download, hostOk, parse, local } = require("./updatedownload.js");
@@ -20,30 +22,51 @@ module.exports = function createCodeUpdate({ app, session, repo, TEST_MODE, rele
     if (!hostOk(u, TEST_MODE) || !(local(u, TEST_MODE) || u.hostname === "github.com" && u.pathname.startsWith(`/${repo()}/releases/download/`))) throw new Error("not a release address");
     return download(session, url, { max, timeout, redirect: to => hostOk(parse(to), TEST_MODE) });
   }
-  const assets = rel => { const a = rel?.assets || {}, d = x => (a[x] || "").replace(/[^/]*$/, ""); return a.manifest && a.sums && a.pack && d("manifest") === d("sums") && d("sums") === d("pack") ? a : null; };
-  const manifestOf = async rel => { const a = assets(rel); if (!a) return null; const m = CU.readManifest(JSON.parse((await get(a.manifest, 16 * 1024, 8000)).toString("utf8"))); return m && m.version === rel.version ? m : null; };
+  function assets(rel) {
+    if (!runtime || !rel?.assets) return null;
+    const a = rel.assets, base = rel.url.replace("/releases/tag/", "/releases/download/") + "/";
+    const names = { manifest: manifestName(target), sums: "SHA256SUMS.txt", pack: packName(rel.version, target) };
+    if (!Object.entries(names).every(([key, name]) => {
+      if (a[key] === base + name) return true;
+      const url = parse(a[key]);
+      return local(url, TEST_MODE) && url?.href === new URL(name, a.manifest).href;
+    })) return null;
+    return a;
+  }
+  const hash = bytes => crypto.createHash("sha256").update(bytes).digest("hex");
+  async function manifestOf(rel, a, sums) {
+    const bytes = await get(a.manifest, 16 * 1024, 8000);
+    if (hash(bytes) !== sums[manifestName(target)]) throw new Error(tr("the download does not match its checksums: refused"));
+    const m = CU.readManifest(JSON.parse(bytes.toString("utf8")));
+    return m?.version === rel.version && m.sha256 === sums[m.file] ? m : null;
+  }
+  const sumsOf = async a => CU.parseSums((await get(a.sums, 256 * 1024, 8000)).toString("utf8"));
 
   // After a check found a newer release: can its code pack be used here? { state: "ready", size } | { state: "full" } (needs the full installer)
   async function inspect(rel) {
-    try { const m = await manifestOf(rel); return m && m.electron === process.versions.electron && isNewer(m.version, running()) ? { state: "ready", size: m.size } : { state: "full" }; } catch { return { state: "full" }; }
+    try {
+      const a = assets(rel), m = a && await manifestOf(rel, a, await sumsOf(a));
+      if (m && matchesRuntime(m.runtime, runtime) && isNewer(m.version, running()) && isNewer(m.version, app.getVersion())) return { state: "ready", size: m.size };
+    } catch { /* a missing or invalid pack never hides the full installer */ }
+    return { state: "full" };
   }
   async function install(rel) {
-    const a = assets(rel), m = await manifestOf(rel);
-    if (!a || !m) throw new Error(tr("this release has no code pack"));
-    if (m.electron !== process.versions.electron) throw new Error(tr("this version needs the full installer"));
+    const a = assets(rel), sums = a && await sumsOf(a), m = a && await manifestOf(rel, a, sums);
+    if (!m) throw new Error(tr("this release has no code pack"));
+    if (!matchesRuntime(m.runtime, runtime)) throw new Error(tr("this version needs the full installer"));
     if (!isNewer(m.version, running()) || !isNewer(m.version, app.getVersion())) throw new Error(tr("this version is not newer than the one running"));
     let cur = null; try { cur = CU.clean(JSON.parse(fs.readFileSync(path.join(dir(), "current.json"), "utf8"))); } catch { /* no update installed yet */ }
     if (cur?.badVersions.includes(m.version)) throw new Error(tr("this version failed to start before and is not tried again"));
-    const sums = CU.parseSums((await get(a.sums, 256 * 1024, 8000)).toString("utf8")), pack = await get(a.pack, CU.MAX_PACK, 120000);
-    const sha = crypto.createHash("sha256").update(pack).digest("hex");
+    if ([cur?.version, cur?.previous].includes(m.version)) throw new Error(tr("this version is not newer than the one running"));
+    const pack = await get(a.pack, CU.MAX_PACK, 120000), sha = hash(pack);
     if (pack.length !== m.size || sha !== m.sha256 || sha !== sums[m.file]) throw new Error(tr("the download does not match its checksums: refused"));
     const files = CU.readTar(CU.gunzip(pack)), tmp = path.join(dir(), `${m.version}.tmp`), final = path.join(dir(), m.version);
     fs.rmSync(tmp, { recursive: true, force: true });
     try {
       for (const f of files) { const to = path.join(tmp, f.name); if (!to.startsWith(tmp + path.sep)) throw new Error("unsafe path"); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, f.data); }
       if (JSON.parse(fs.readFileSync(path.join(tmp, "package.json"), "utf8")).version !== m.version) throw new Error(tr("the pack holds another version than the manifest"));
-      if (!CU.REQUIRED.every(f => fs.existsSync(path.join(tmp, f)))) throw new Error(tr("the pack is incomplete"));
-      fs.writeFileSync(path.join(tmp, "code-manifest.json"), JSON.stringify(m));
+      if (!CU.REQUIRED.every(f => fs.statSync(path.join(tmp, f), { throwIfNoEntry: false })?.isFile())) throw new Error(tr("the pack is incomplete"));
+      fs.writeFileSync(path.join(tmp, "code-v2-manifest.json"), JSON.stringify(m));
       fs.rmSync(final, { recursive: true, force: true }); fs.renameSync(tmp, final);
     } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
     const next = { version: m.version, previous: cur?.version || null, badVersions: cur?.badVersions || [] }, file = path.join(dir(), "current.json");

@@ -3,12 +3,13 @@
 const { tr } = require("./i18n.js");
 const fs = require("node:fs");
 const path = require("node:path");
+const bundledRequire = require("node:module").createRequire(path.join(require("electron").app.getAppPath(), "package.json"));
 
 // The node-pty package ships `spawn-helper` WITHOUT execute permission (macOS/Linux): without this the terminal fails with "posix_spawnp failed".
 // In a packaged app the binary lives in app.asar.unpacked (the asar does not hold executables).
 function ensureHelper() {
   if (process.platform === "win32") return [];
-  const base = path.dirname(require.resolve("node-pty/package.json")).replace("app.asar", "app.asar.unpacked");
+  const base = path.dirname(bundledRequire.resolve("node-pty/package.json")).replace("app.asar", "app.asar.unpacked");
   const done = [];
   for (const dir of [path.join(base, "prebuilds", `${process.platform}-${process.arch}`), path.join(base, "build", "Release")]) {
     const h = path.join(dir, "spawn-helper");
@@ -16,7 +17,7 @@ function ensureHelper() {
   }
   return done;
 }
-function load() { ensureHelper(); return require("node-pty"); }
+function load() { ensureHelper(); return bundledRequire("node-pty"); }
 
 const starting = new WeakMap();
 function spawn(file, args, options, onData) {

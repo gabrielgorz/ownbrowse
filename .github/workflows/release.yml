@@ -28,6 +28,19 @@ jobs:
         run: npx electron-builder --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"     # no code signing
+      - name: Check code update flag
+        id: code-update
+        shell: bash
+        run: node -p '"enabled=" + (require("./package.json").ownbrowse?.codeUpdate === true)' >> "$GITHUB_OUTPUT"
+      - name: Gate and generate per-target v2 pack from the packaged app
+        if: steps.code-update.outputs.enabled == 'true'
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a node scripts/smoke-code-overlay.js code-assets' || 'node scripts/smoke-code-overlay.js code-assets' }}
+      - uses: actions/upload-artifact@v4
+        if: steps.code-update.outputs.enabled == 'true'
+        with:
+          name: code-v2-${{ matrix.os }}
+          path: code-assets/ownbrowse-code-v2-*
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.os }}
@@ -41,19 +54,6 @@ jobs:
     needs: package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Check code update flag
-        id: code-update
-        run: node -p '"enabled=" + (require("./package.json").ownbrowse?.codeUpdate !== false)' >> "$GITHUB_OUTPUT"
-      - if: steps.code-update.outputs.enabled == 'true'
-        run: npm ci --ignore-scripts          # only for the Electron version written into the code manifest
-      - name: Code-only update pack
-        if: steps.code-update.outputs.enabled == 'true'
-        run: node scripts/pack-code.js packages
       - uses: actions/download-artifact@v4
         with:
           path: packages

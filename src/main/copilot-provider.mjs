@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
+import { CopilotClient, RuntimeConnection } from "./copilot-runtime.mjs";
 
 
 export async function copilotProposal(token, request, runtimePath, Client = CopilotClient) {

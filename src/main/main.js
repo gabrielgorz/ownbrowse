@@ -885,10 +885,7 @@ const copilot = require("./copilothost.js")(CONFIG, async request => {
     return '{"file":"style.css","edit":{"--accent":"#123456"}}';
   }
   const { copilotProposal } = await import("./copilot-provider.mjs");
-  const platform = process.platform === "linux" && !process.report.getReport().header.glibcVersionRuntime ? "linuxmusl" : process.platform;
-  const target = `${platform}-${process.arch}`;
-  const runtimePath = app.isPackaged ? path.join(process.resourcesPath, "app.asar.unpacked", "node_modules", "@microsoft",
-    `copilot-sdk-${target}`, "prebuilds", target, process.platform === "win32" ? "copilot-runtime.exe" : "copilot-runtime") : undefined;
+  const { runtimePath } = await import("./copilot-runtime.mjs");
   const result = await copilotProposal(token, request, runtimePath);
   return result?.unavailable ? { error: copilotUnavailable } : result;
 }, () => agent?.running || resetPending);
@@ -1010,7 +1007,7 @@ const importIndex = process.argv.indexOf("--import"), reviewIndex = process.argv
 if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves the terminal works ON THIS system (runs in the packaged app and in CI)
   app.whenReady().then(async () => {
     const r = await require("./ptyboot.js").probe();
-    console.log(`Terminal (node-pty) on ${process.platform}-${process.arch}, Electron ${process.versions.electron}:\n${r.lines.join("\n")}\n${r.ok ? "OK" : tr("FAILED")}`);
+    console.log(`Terminal (node-pty) on ${process.platform}-${process.arch}, Electron ${process.versions.electron}${globalThis.ownbrowseBoot ? `, overlay ${globalThis.ownbrowseBoot.version}` : ""}:\n${r.lines.join("\n")}\n${r.ok ? "OK" : tr("FAILED")}`);
     app.exit(r.ok ? 0 : 1);
   });
 } else if (importIndex >= 0) {   // `ownbrowse --import [chrome|firefox|edge|brave|<Arc file>]`: only SHOWS what it would find; never imports
@@ -2666,13 +2663,16 @@ async function selftest() {
     // ================= [selftest:code-update] code-only update, whole flow against a local server standing in for GitHub (into the temp data folder)
     {
       const PACKER = require("../../scripts/pack-code.js"), cp = require("node:child_process"), tmpPack = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-pack-"));
-      const man = PACKER.pack(ROOT, tmpPack, "9.9.9"), goodPack = fs.readFileSync(path.join(tmpPack, man.file)), codeDir = path.join(app.getPath("userData"), "code");
-      let served = { manifest: man, pack: goodPack, sums: `${man.sha256}  ${man.file}\n`, redirect: false }, srvPort = 0;
+      const { manifestName } = require("./codeprotocol.js");
+      const man = PACKER.pack(ROOT, tmpPack, require("./bundled-runtime.js"), "9.9.9"), manifestFile = manifestName(man.runtime.target), goodPack = fs.readFileSync(path.join(tmpPack, man.file)), codeDir = path.join(app.getPath("userData"), "code");
+      let served = { manifest: man, pack: goodPack, packSum: man.sha256, redirect: false, badManifestSum: false }, srvPort = 0;
+      const manifestBytes = () => JSON.stringify(served.manifest);
       const srvCode = require("node:http").createServer((q, r) => {
         const u = q.url.split("?")[0], send = (t, b) => { r.writeHead(200, { "content-type": t }); r.end(b); };
-        if (u === "/latest") return send("application/json", JSON.stringify({ tag_name: "v9.9.9", html_url: "https://github.com/test/ownbrowse/releases/tag/v9.9.9", assets: ["code-manifest.json", "SHA256SUMS.txt", man.file].map(name => ({ name, browser_download_url: `http://127.0.0.1:${srvPort}/dl/${name}` })) }));
-        if (u === "/dl/code-manifest.json") return send("application/json", JSON.stringify(served.manifest));
-        if (u === "/dl/SHA256SUMS.txt") return send("text/plain", served.sums);
+        if (u === "/latest") return send("application/json", JSON.stringify({ tag_name: "v9.9.9", html_url: "https://github.com/test/ownbrowse/releases/tag/v9.9.9", assets: [manifestFile, "SHA256SUMS.txt", man.file].map(name => ({ name, browser_download_url: `http://127.0.0.1:${srvPort}/dl/${name}` })) }));
+        if (u === `/dl/${manifestFile}`) return send("application/json", manifestBytes());
+        if (u === "/dl/SHA256SUMS.txt") return send("text/plain", `${served.packSum}  ${man.file}\n${served.badManifestSum ? "0".repeat(64)
+          : require("node:crypto").createHash("sha256").update(manifestBytes()).digest("hex")}  ${manifestFile}\n`);
         if (u === `/dl/${man.file}`) { if (served.redirect) { r.writeHead(302, { location: `http://localhost:${srvPort}/dl/x` }); return r.end(); } return send("application/gzip", served.pack); }
         r.writeHead(404); r.end();
       });
@@ -2683,17 +2683,22 @@ async function selftest() {
       ok(tr("code update: a newer release with a pack for this Electron is offered as «code only»"), checked.state === "newer" && checked.code?.state === "ready" && checked.code.size === man.size, JSON.stringify(checked));
       const tampered = Buffer.from(goodPack); tampered[tampered.length - 20] ^= 1;
       served.pack = tampered; const rTamper = await start();
-      served.pack = goodPack; served.sums = `${"0".repeat(64)}  ${man.file}\n`; const rSums = await start();
-      served.sums = `${man.sha256}  ${man.file}\n`; served.redirect = true; const rRedirect = await start(); served.redirect = false;
-      ok(tr("code update: a tampered pack, checksums that disagree and a redirect to another host are refused and leave the code untouched"), !rTamper.ok && !rSums.ok && !rRedirect.ok && untouched(), JSON.stringify([rTamper, rSums, rRedirect]));
-      served.manifest = { ...man, electron: "1.0.0" }; const otherElectron = await js("nav.updateCheck()"), rOther = await start(); served.manifest = man;
+      served.pack = goodPack.subarray(0, -20); const rTruncated = await start();
+      served.pack = goodPack; served.packSum = "0".repeat(64); const rSums = await start();
+      served.packSum = man.sha256; served.redirect = true; const rRedirect = await start(); served.redirect = false;
+      ok(tr("code update: a tampered pack, checksums that disagree and a redirect to another host are refused and leave the code untouched"), !rTamper.ok && !rTruncated.ok && !rSums.ok && !rRedirect.ok && untouched(), JSON.stringify([rTamper, rTruncated, rSums, rRedirect]));
+      served.manifest = { ...man, runtime: { ...man.runtime, electron: "1.0.0" } }; const otherElectron = await js("nav.updateCheck()"), rOther = await start(); served.manifest = man;
       ok(tr("code update: a pack for another Electron is not offered and not installed (the full installer is needed)"), otherElectron.code?.state === "full" && !rOther.ok && untouched(), JSON.stringify([otherElectron.code, rOther]));
+      served.badManifestSum = true;
+      const badManifest = await js("nav.updateCheck()"), rBadManifest = await start();
+      served.badManifestSum = false;
+      ok("code update: a bad manifest checksum leaves the full installer route available", badManifest.code?.state === "full" && !rBadManifest.ok && untouched());
       await js("nav.codeUpdateRestart()").then(v => ok(tr("code update: restart is refused before an update was applied"), v === false));   // never reaches app.relaunch here
       await js("nav.updateCheck()");
       ok("code update: the full installer IPC is refused when a code-only pack is ready", await js("nav.installerUpdateStart()") === false);
       const good = await start(), cur = (() => { try { return JSON.parse(fs.readFileSync(path.join(codeDir, "current.json"), "utf8")); } catch { return null; } })();
       const there = f => fs.existsSync(path.join(codeDir, "9.9.9", f));
-      ok(tr("code update: the good pack is unpacked, checked and made current (nothing runs yet)"), good.ok && good.version === "9.9.9" && cur?.version === "9.9.9" && there("src/main/main.js") && there("code-manifest.json") && there("node_modules/@xterm/xterm/lib/xterm.js") && !fs.existsSync(path.join(codeDir, "9.9.9.tmp")), JSON.stringify([good, cur]));
+      ok(tr("code update: the good pack is unpacked, checked and made current (nothing runs yet)"), good.ok && good.version === "9.9.9" && cur?.version === "9.9.9" && there("src/main/main.js") && there("code-v2-manifest.json") && there("node_modules/@xterm/xterm/lib/xterm.js") && !fs.existsSync(path.join(codeDir, "9.9.9.tmp")), JSON.stringify([good, cur]));
       const sub = cp.spawnSync(process.execPath, [ROOT, ...SUB_FLAGS, "--version"], { env: { ...process.env, OWNBROWSE_CODE_DIR: codeDir, OWNBROWSE_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-boot-")) }, encoding: "utf8", timeout: 30000 });
       const plain = cp.spawnSync(process.execPath, [ROOT, ...SUB_FLAGS, "--version"], { env: { ...process.env, OWNBROWSE_CODE_DIR: "" }, encoding: "utf8", timeout: 30000 });
       ok(tr("code update: the boot loader starts the updated code (--version says 9.9.9) and the bundled code without one"), sub.stdout.trim() === "9.9.9" && plain.stdout.trim() === JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version, JSON.stringify([sub.stdout, sub.stderr.slice(0, 200), plain.stdout]));

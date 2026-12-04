@@ -1,6 +1,7 @@
 // Update check (opt-in): only asks GitHub which release is the latest and compares it with this version. It never downloads or installs anything.
 // Pure rules here (tested with `npm test`); the request itself is made by main.js, only when the person turned it on or pressed "Check now".
 const REPO_RE = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;   // owner/name; no "..", no leading dot: it goes into a URL path
+const { target, manifestName, packName } = require("./codeprotocol.js");
 const MAX_BODY = 200 * 1024;
 
 function parseVersion(v) {
@@ -36,7 +37,7 @@ function readRelease(json, repo) {
   try { page = new URL(url); } catch { return null; }
   if (page.href !== `https://github.com/${repo}/releases/tag/${tag}` || page.href !== url) return null;
   // Asset addresses are only collected here (checked again by codeupdatehost before any download): the code pack, its manifest and the checksums.
-  const assets = {}, installer = installerName(version, process.platform, process.arch, !!process.env.APPIMAGE), want = { "code-manifest.json": "manifest", "SHA256SUMS.txt": "sums", [`ownbrowse-code-${version}.tar.gz`]: "pack" };
+  const assets = {}, installer = installerName(version, process.platform, process.arch, !!process.env.APPIMAGE), want = { [manifestName(target)]: "manifest", "SHA256SUMS.txt": "sums", [packName(version, target)]: "pack" };
   if (installer) want[installer] = "installer";
   for (const a of Array.isArray(json.assets) ? json.assets : []) {
     const k = Object.hasOwn(want, a?.name) ? want[a.name] : null, u = String(a?.browser_download_url || "");

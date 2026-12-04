@@ -46,6 +46,20 @@ function render(e) {
   const inSpace = e.tabs.filter(a => a.space === e.space);
   const currentTab = e.tabs.find(a => a.id === e.active);
 
+  const content = $("#content");
+  const panes = e.splitView?.includes(e.active) ? e.splitView : [e.active];
+  content.classList.toggle("split-content", panes.length === 2);
+  panes.forEach((id, index) => {
+    const failure = e.tabs.find(a => a.id === id)?.failure;
+    const old = content.querySelector(`[data-recovery-pane="${index}"]`);
+    if (failure && old?.dataset.tab === String(id) && old.dataset.failure === failure) return;
+    old?.remove();
+    if (failure) content.append(el("section", { className: "page-recovery", "data-recovery-pane": index, "data-tab": id, "data-failure": failure },
+      el("div", {}, el("p", { role: "status", textContent: failure === "crash" ? tr("The page stopped running.") : tr("This page could not load.") }),
+        el("button", { textContent: tr("Retry page"), onclick: () => nav.retryPage(id) }))));
+  });
+  if (panes.length === 1) content.querySelector('[data-recovery-pane="1"]')?.remove();
+
   // current address (the "pill"): only the domain, like in Arc; clicking opens the command bar
   for (const id of ["#pill", "#pill2"]) {
     const isTerm = currentTab?.kind === "terminal" || currentTab?.kind === "panel" || currentTab?.kind === "home" || currentTab?.kind === "library";

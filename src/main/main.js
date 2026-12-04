@@ -174,7 +174,10 @@ function loadConfig() {
   const filePath = path.join(CONFIG, "error.txt");
   if (errors.length) fs.writeFileSync(filePath, errors.join("\n") + "\n"); else fs.rmSync(filePath, { force: true });
   applySpell(); buildMenu(); applyIcon();   // the icon follows icon.png in the config folder (it reloads by itself like everything else)
-  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("config", { factory, settings: cfg.settings, css: cssTotal(), logo: readLogo(), language: i18n.language, catalog: i18n.catalogOf(i18n.language), errors: currentInterface.notice ? [...errors, currentInterface.notice] : errors });   // the interface notice is not a config error: it only shows, it does not go to error.txt
+  // The interface notice only goes to the renderer, not error.txt.
+  const config = { factory, settings: cfg.settings, css: cssTotal(), logo: readLogo(), language: i18n.language, catalog: i18n.catalogOf(i18n.language), errors: currentInterface.notice ? [...errors, currentInterface.notice] : errors };
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("config", config);
+  return config;
 }
 const marks = () => [...CONFIG_FILES, ...BR.LOGO_FILES, BR.ICON_FILE].map(n => { try { return fs.statSync(path.join(CONFIG, n)).mtimeMs; } catch { return 0; } }).join(",");
 let seenMark = "";
@@ -985,7 +988,7 @@ ipcMain.handle("copilot-preview", (e, action, ...args) => {
   if (action === "undo" && args.length === 1) return copilot.undo(args[0]);
   return { ok: false };
 });
-ipcMain.handle("ready", (e) => { loadConfig(); state(); return { copilotPreview: builtInShell(e), ui: readUi(), factory, settings: cfg.settings, css: cssTotal(), logo: readLogo(), platform: process.platform, customTitle: !MAC && customTitleBar(), language: i18n.language, catalog: i18n.catalogOf(i18n.language) }; });
+ipcMain.handle("ready", (e) => { const config = loadConfig(); state(); return { ...config, copilotPreview: builtInShell(e), ui: readUi(), platform: process.platform, customTitle: !MAC && customTitleBar() }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; position(); });
 ipcMain.on("new-tab", (_e, input) => newTab(typeof input === "string" ? input : undefined));
 ipcMain.on("close-tab", (_e, id) => closeTab(id));
@@ -2017,6 +2020,7 @@ async function selftest() {
     const editedSnapshot = cloneSnapshot(), manifest = path.join(clone, "interface.json");
     fs.writeFileSync(manifest, JSON.stringify({ api: 1 })); const snapshotWrongApi = cloneSnapshot();
     ok(tr("incompatible API: uses the default interface and shows the notice"), await until(async () => !win.webContents.getURL().includes("/interface/index.html") && (await js("!document.querySelector('#error').hidden && /API/.test(document.querySelector('#error').textContent)")), 10000));
+    ok(tr("incompatible API: the ready reply retains the notice"), await js("nav.ready().then(({ errors }) => errors?.some(error => /API/.test(error)) === true)"));
     ok(tr("incompatible API: the user's folder stays exactly as it was"), cloneSnapshot() === snapshotWrongApi && editedSnapshot !== undefined);
     // emergency: the clone goes aside and the default comes back
     restoreConfig();

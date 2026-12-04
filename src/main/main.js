@@ -35,7 +35,7 @@ const PRIVATE = require("./private.js"), SPELL = require("./spellcheck.js");
 const { safeName, unique, runnable } = require("./downloads.js");
 const BM = require("./bookmarks.js"), { cleanBookmarks, toggle, VERSION: BOOKMARKS_VERSION } = BM;
 const createImporter = require("./importhost.js");
-const { mergeBookmarks, mergeHistory } = require("./importer.js");
+const { appendArcSpaces, mergeBookmarks, mergeHistory } = require("./importer.js");
 const compat = require("./compat.js");
 const { VERSION: PERMISSIONS_VERSION, ASKS, ALLOWED, originOf, requestText, decision, cleanPermissions } = require("./permissions.js");
 
@@ -201,15 +201,18 @@ function loadState() {
   } catch { /* first time or bad file: starts from scratch */ }
   spaces = d?.spaces || [{ id: 1, name: tr("Main"), color: COLORS[0], pinnedTabs: [], tabs: [] }];
   space = d?.activeSpace ?? spaces[0].id;
-  for (const e of spaces) for (const f of e.pinnedTabs) {
+  return restoreSpaceTabs(spaces);
+}
+function restoreSpaceTabs(restored, fetchIcons = true) {
+  for (const e of restored) for (const f of e.pinnedTabs) {
     if (f.url === "ownbrowse:welcome") { welcomePinned = true; continue; }   // the welcome page is rebuilt at startup (openWelcome), not restored as a site
     // a pinned tab is born sleeping: it shows in the bar without using memory until you click
     const fx = { id: nextId++, view: null, title: f.title || f.url, url: f.url, favicon: f.favicon, faviconData: "", loading: false, lastUsed: 0, sleeping: true, pinned: true, space: e.id };
     tabs.push(fx);
-    setImmediate(() => loadIcon(fx, session.fromPartition(partitionOf(e.id))));   // from the disk cache when there is one; otherwise fetches once
+    if (fetchIcons) setImmediate(() => loadIcon(fx, session.fromPartition(partitionOf(e.id))));   // from the disk cache when there is one; otherwise fetches once
   }
   let woken = null;
-  if (cfg.settings?.restore_tabs !== false) for (const e of spaces) for (const f of e.tabs) {   // open tabs come back asleep too; the last active one of the active space is woken by the caller
+  if (cfg.settings?.restore_tabs !== false) for (const e of restored) for (const f of e.tabs) {   // open tabs come back asleep too; the last active one of the active space is woken by the caller
     const fx = { id: nextId++, view: null, title: f.title || f.url, url: f.url, favicon: "", faviconData: "", loading: false, lastUsed: Date.now(), sleeping: true, pinned: false, space: e.id };
     tabs.push(fx); if (f.active && e.id === space) woken = fx;
   }
@@ -355,13 +358,15 @@ function saveHistory() {   // rewrites the whole log (after an import), the same
 }
 
 let saving;
-function writeState() {
-  clearTimeout(saving); saving = null;
+function statePayload() {
   const loose = e => cfg.settings?.restore_tabs === false ? [] : tabs.filter(a => !a.pinned && a.space === e.id && (a.kind || "page") === "page" && !PRIVATE.isPrivateSpace(a.space) && a.url !== "about:blank" && isAllowed(a.url));
-  const payload = { version: STATE_VERSION, activeSpace: PRIVATE.isPrivateSpace(space) ? spaces.find(e => !e.private).id : space, spaces: PRIVATE.persistable(spaces).map(e => { const l = loose(e), last = l.find(a => a.id === active) || l.reduce((m, a) => !m || a.lastUsed > m.lastUsed ? a : m, null); return { id: e.id, name: e.name, color: e.color,
+  return { version: STATE_VERSION, activeSpace: PRIVATE.isPrivateSpace(space) ? spaces.find(e => !e.private).id : space, spaces: PRIVATE.persistable(spaces).map(e => { const l = loose(e), last = l.find(a => a.id === active) || l.reduce((m, a) => !m || a.lastUsed > m.lastUsed ? a : m, null); return { id: e.id, name: e.name, color: e.color,
     pinnedTabs: tabs.filter(a => a.pinned && a.space === e.id && ((a.kind || "page") === "page" || a.kind === "home")).map(a => ({ url: a.url, title: a.title, favicon: a.favicon || "" })),
     tabs: l.map(a => ({ url: a.url, title: a.title, active: a === last })) }; }) };
-  try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.writeFileSync(STATE_FILE(), JSON.stringify(payload, null, 2)); } catch (e) { console.error(tr("could not save the state:"), e.message); }
+}
+function writeState() {
+  clearTimeout(saving); saving = null;
+  try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.writeFileSync(STATE_FILE(), JSON.stringify(statePayload(), null, 2)); } catch (e) { console.error(tr("could not save the state:"), e.message); }
 }
 function save() { clearTimeout(saving); saving = setTimeout(writeState, 400); }
 
@@ -981,6 +986,38 @@ ipcMain.on("import-discard", (_e, id) => importer.discard(Number(id)));
 ipcMain.handle("import-apply", (_e, id, choice) => {
   const p = importer.consume(Number(id)); if (!p) return { ok: false, error: tr("the review expired: read it again") };
   const result = {};
+  if (p.arc && (choice?.spaces === true || choice?.preferences === true)) {
+    try {
+      const imported = choice.spaces === true ? p.arc.spaces : [];
+      const current = statePayload();
+      if (spaces.length + imported.length > 20) throw new Error(tr("Not enough room to import these Arc spaces or tabs without dropping local data."));
+      const next = appendArcSpaces(current, imported, Math.max(lastSpaceId, ...spaces.map(s => s.id)), COLORS, cfg.settings?.restore_tabs !== false);
+      const prefs = choice.preferences === true ? p.arc.preferences : {};
+      const saveJson = (file, data) => {
+        const tmp = file + ".tmp";
+        fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
+        fs.renameSync(tmp, file);
+      };
+      if (Object.keys(prefs).length) {
+        if (factory) throw new Error(tr("Leave factory mode before importing preferences."));
+        const file = path.join(CONFIG, "settings.json");
+        const local = JSON.parse(fs.readFileSync(file, "utf8"));
+        const settings = { ...local, ...prefs }, why = validateSettings(settings);
+        if (why) throw new Error(why);
+        saveJson(file, settings);
+        result.preferences = Object.keys(prefs).length;
+      }
+      if (imported.length) {
+        saveJson(STATE_FILE(), next);
+        const added = next.spaces.slice(current.spaces.length);
+        spaces.push(...added);
+        lastSpaceId = added.at(-1).id;
+        restoreSpaceTabs(added, false);
+        state();
+        result.spaces = added.length;
+      }
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
   if (choice?.bookmarks === true && p.bookmarks.length) { const adopted = BM.fromPaths(bookFolders, p.bookmarks), r = mergeBookmarks(bookmarks, adopted.items); bookmarks = r.list; bookFolders = adopted.folders; saveBookmarks(); state(); result.bookmarks = { added: r.added, droppedByLimit: r.droppedByLimit }; }
   if (choice?.history === true && p.history.length) {
     const had = new Set(hist.keys()), r = mergeHistory(hist, p.history); trim(hist); saveHistory();
@@ -1065,6 +1102,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
       if (!target.file && !target.id) throw new Error(tr("I did not find \"{0}\" among the sources (run without an argument to see the list)", arg));
       const r = imp.readIt(target);
       console.log([tr("Source: {0}", r.source.name), `Bookmarks: ${r.bookmarks.n}${r.bookmarks.sample.length ? "  e.g.: " + r.bookmarks.sample.join("; ") : ""}`, `History: ${r.history.n}${r.history.sample.length ? "  e.g.: " + r.history.sample.join("; ") : ""}`,
+        ...(r.arc ? [...r.arc.spaces.map(s => [s.name, ...s.tabs.map(t => `  ${t.pinned ? "[pinned] " : ""}${t.label}`)].join("\n")), ...Object.entries(r.arc.preferences).map(([k, v]) => `${k}: ${v}`)] : []),
         ...(r.warnings.length ? [tr("Warnings: ") + r.warnings.join("; ")] : []), tr("Only a copy was read and NOTHING was imported. The person imports, from the command bar (\"Import from another browser…\").")].join("\n"));
       app.exit(0);
     } catch (e) { console.log(tr("Failed: ") + e.message); app.exit(1); }
@@ -2070,13 +2108,41 @@ async function selftest() {
     const mdFile = path.join(importRoot, "Arc Data Export.md"); fs.writeFileSync(mdFile, tr("# Work\n## Favorites\n- [Docs](https://docs.arc.com/a)\n- [Bad](javascript:1)\n## Pinned\n  - [Repo](https://git.arc.com/x)\n# Personal\n- https://loose.arc.com/p\n"));
     const jsFile = path.join(importRoot, "StorableSidebar.json"); fs.writeFileSync(jsFile, JSON.stringify({ sidebar: { containers: [{}, { items: ["i1", { data: { tab: { savedURL: "https://json.arc.com/1", savedTitle: tr("One") } } }, "i2", { data: { tab: { savedURL: "file:///x", savedTitle: "bad" } } }] }] } }));
     const rMd = importer.readIt({ file: mdFile }), rJs = importer.readIt({ file: jsFile }); const dMd = importer.consume(rMd.id); importer.discard(rJs.id);
-    ok(tr("import Arc: finds the links in the .md and the .json without depending on the structure, and warns that the format was not verified"), rMd.bookmarks.n === 3 && dMd.bookmarks.map(m => m.folder).join() === "Favorites,Pinned,Personal" && rJs.bookmarks.n === 1 && rMd.warnings.some(a => /was not checked/.test(a)));
+    ok(tr("import Arc: finds the links in the .md and the .json without depending on the structure, and warns when only bookmarks can be restored"), rMd.bookmarks.n === 3 && dMd.bookmarks.map(m => m.folder).join() === "Favorites,Pinned,Personal" && rJs.bookmarks.n === 1 && rMd.warnings.some(a => /bookmarks only/.test(a)));
     const mFile = await rejects(async () => importer.readIt({ file: "/etc/hosts" })), mRelBad = await rejects(async () => importer.readIt({ file: "relative.md" })), mIdBad = await rejects(async () => importer.readIt({ id: "f999" }));
     ok(tr("import: refuses a file of another type, a relative path and a source that was not discovered"), /\.md|\.json/.test(mFile || "") && /\.md|\.json/.test(mRelBad || "") && /unknown/.test(mIdBad || ""));
     const bookmarksBeforeCli = fs.readFileSync(BOOKMARKS_FILE(), "utf8"), historyBeforeCli = fs.readFileSync(HISTORY_FILE(), "utf8");
     const cli = cp.spawnSync(process.execPath, [ROOT, ...SUB_FLAGS, "--import", mdFile], { env: { ...process.env, OWNBROWSE_HOME: CONFIG, OWNBROWSE_DATA: app.getPath("userData") }, encoding: "utf8", timeout: 30000 });
     const badCli = cp.spawnSync(process.execPath, [ROOT, ...SUB_FLAGS, "--import", "/does/not/exist.md"], { env: { ...process.env, OWNBROWSE_HOME: CONFIG }, encoding: "utf8", timeout: 30000 });
     ok(tr("--import: shows what it would find, imports NOTHING (bookmarks and history untouched) and exits with 1 if it fails"), cli.status === 0 && /Bookmarks: 3/.test(cli.stdout) && /NOTHING was imported/.test(cli.stdout) && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === bookmarksBeforeCli && fs.readFileSync(HISTORY_FILE(), "utf8") === historyBeforeCli && badCli.status === 1, `${cli.status}/${badCli.status}`);
+    // [selftest:arc-import] Exercise the real apply handler and the startup readers against the same files.
+    const arcFile = path.join(importRoot, "structured-arc.json"), arcSettingsFile = path.join(CONFIG, "settings.json");
+    fs.writeFileSync(arcFile, JSON.stringify({ format: "ownbrowse-arc-v1",
+      spaces: [{ name: "Arc work", tabs: [{ url: "https://p2.test", pinned: true }, { url: "https://p1.test", pinned: true },
+        { url: "https://t2.test" }, { url: "https://t1.test" }] }, { name: "Arc personal", tabs: [] }],
+      favorites: [{ url: "https://arc-favorite.test" }], preferences: { spellcheck: false } }));
+    writeState();
+    const arcBefore = statePayload(), arcSettingsBefore = fs.readFileSync(arcSettingsFile, "utf8");
+    const arcFoldersBefore = bookFolders, arcBookmarksBefore = bookmarks;
+    const arcReview = importer.readIt({ file: arcFile });
+    importer.discard(arcReview.id);
+    const arcCancelled = await js(`nav.importApply(${arcReview.id}, { bookmarks: true, spaces: true, preferences: true })`);
+    ok("Arc import: cancelled review leaves state, settings and bookmarks untouched", !arcCancelled.ok &&
+      JSON.stringify(statePayload()) === JSON.stringify(arcBefore) && fs.readFileSync(arcSettingsFile, "utf8") === arcSettingsBefore &&
+      fs.readFileSync(BOOKMARKS_FILE(), "utf8") === bookmarksBeforeCli);
+    const arcConfirmed = await js(`nav.importApply(${importer.readIt({ file: arcFile }).id}, { bookmarks: true, spaces: true, preferences: true })`);
+    const arcAfter = cleanState(JSON.parse(fs.readFileSync(STATE_FILE(), "utf8")));
+    const arcReopened = arcAfter.spaces.slice(arcBefore.spaces.length);
+    ok("Arc import: startup files keep local spaces, imported space order, pinned/open order, bookmarks and settings", arcConfirmed.ok &&
+      JSON.stringify(arcAfter.spaces.slice(0, arcBefore.spaces.length)) === JSON.stringify(cleanState(arcBefore).spaces) &&
+      arcReopened.map(s => s.name).join() === "Arc work,Arc personal" &&
+      arcReopened[0].pinnedTabs.map(t => t.url).join() === "https://p2.test,https://p1.test" &&
+      arcReopened[0].tabs.map(t => t.url).join() === "https://t2.test,https://t1.test" &&
+      JSON.parse(read("settings.json")).spellcheck === false && JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")).items.some(x => x.url === "https://arc-favorite.test"));
+    const arcIds = new Set(arcReopened.map(s => s.id));
+    spaces = spaces.filter(s => !arcIds.has(s.id)); tabs = tabs.filter(t => !arcIds.has(t.space)); writeState();
+    bookmarks = arcBookmarksBefore; bookFolders = arcFoldersBefore; saveBookmarks();
+    fs.writeFileSync(arcSettingsFile, arcSettingsBefore); loadConfig(); state();
     delete process.env.OWNBROWSE_PROFILES; fs.rmSync(importRoot, { recursive: true, force: true });
 
     await copilotChecks();

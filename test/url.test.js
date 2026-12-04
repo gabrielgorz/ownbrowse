@@ -359,6 +359,19 @@ test("import: tolerant Arc (Markdown and JSON), without depending on the structu
   const background = {}; let p = background; for (let i = 0; i < 200; i++) { p.x = {}; p = p.x; } p.savedURL = "https://background.com/";
   assert.deepEqual(I.arcJson(background, NOW), []);                                                                      // absurd nesting: stopped, without blowing the stack
 });
+test("import: Arc preview names what is not migrated and leaves the export unchanged", t => {
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-arc-test-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "Arc Data Export.md");
+  const exported = "# Work\n## Favorites\n- [Docs](https://docs.test/?token=synthetic)\n";
+  fs.writeFileSync(file, exported);
+  const preview = require("../src/main/importhost.js")({ TEST_MODE: true }).readIt({ file });
+  assert.equal(preview.bookmarks.n, 1);
+  assert.match(preview.warnings.join(" "), /spaces, tab order, pinning, preferences, history, passwords, and signed-in sessions/i);
+  assert.doesNotMatch(JSON.stringify(preview), /token=synthetic/);
+  assert.equal(fs.readFileSync(file, "utf8"), exported);
+});
 test("import: merging never deletes or alters what already exists, and importing twice does not duplicate", () => {
   const already = [{ url: "https://a.com/", title: "My title", t: 5 }, { url: "https://b.com/", title: "B", t: 1 }];
   const r = I.mergeBookmarks(already, [{ url: "https://a.com/", title: "other", t: 99 }, { url: "https://new1.com/", title: "n1", t: 10 }, { url: "https://new2.com/", title: "n2", t: 20 }]);

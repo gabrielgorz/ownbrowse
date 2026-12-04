@@ -1,6 +1,7 @@
 // Importing from other browsers: PURE rules (formats, dates, cleaning, merging), tested with `npm test`.
 // Everything that comes from another program is UNTRUSTED data: only http(s) gets in, limited sizes, limited quantities. Nothing here touches a file.
-const { isAllowed } = require("./url.js");
+const { tr } = require("./i18n.js");
+const { isAllowed, SETTINGS_FIELDS } = require("./url.js");
 const { MAX } = require("./bookmarks.js");
 
 const HISTORY_LIMIT = 5000, BOOKMARK_LIMIT = MAX, DEPTH = 20;
@@ -90,6 +91,53 @@ function arcJson(obj, now = Date.now()) {
   return noRepeat(output);
 }
 
+// Explicit interchange format for structured imports. Unknown Arc layouts use the link-only reader.
+function arcStructured(data) {
+  if (data?.format !== "ownbrowse-arc-v1") return null;
+  const object = x => x && typeof x === "object" && !Array.isArray(x);
+  const invalid = () => new Error(tr("Invalid structured Arc import"));
+  if (!Array.isArray(data.spaces) || (data.favorites !== undefined && !Array.isArray(data.favorites)) ||
+      (data.preferences !== undefined && !object(data.preferences))) throw invalid();
+  let ignored = 0, loose = 0;
+  const entry = x => object(x) && cleanEntry({ url: x.url, title: typeof x.title === "string" ? x.title : "", t: 0, folder: typeof x.folder === "string" ? x.folder : "" });
+  if (data.spaces.length > 20 || (data.favorites?.length || 0) > BOOKMARK_LIMIT) throw invalid();
+  const spaces = data.spaces.map(s => {
+    if (!object(s) || typeof s.name !== "string" || !Array.isArray(s.tabs)) throw invalid();
+    const name = s.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40);
+    if (!name) throw invalid();
+    let pinned = 0;
+    const tabs = [];
+    for (const x of s.tabs) {
+      const e = entry(x);
+      if (!e || (x.pinned !== undefined && typeof x.pinned !== "boolean")) { ignored++; continue; }
+      if (x.pinned ? ++pinned > 100 : ++loose > 200) throw invalid();
+      tabs.push({ url: e.url, title: e.title, pinned: x.pinned === true });
+    }
+    return { name, tabs };
+  });
+  const bookmarks = noRepeat((data.favorites || []).map(x => { const e = entry(x); if (!e) ignored++; return e; }));
+  const preferences = {};
+  for (const [key, value] of Object.entries(data.preferences || {})) {
+    if ((key === "theme" && SETTINGS_FIELDS.theme.values.includes(value)) || (key === "spellcheck" && typeof value === "boolean")) preferences[key] = value;
+    else ignored++;
+  }
+  return { spaces, bookmarks, preferences, ignored };
+}
+
+// State stores pinned and loose tabs in separate ordered groups. Never evict local data to make room.
+function appendArcSpaces(state, imported, lastId, colors, restoreTabs) {
+  const loose = imported.reduce((n, s) => n + s.tabs.filter(t => !t.pinned).length, 0);
+  if (loose && !restoreTabs) throw new Error(tr("Enable tab restoration before importing open tabs."));
+  if (state.spaces.length + imported.length > 20 || (loose && state.spaces.reduce((n, s) => n + s.tabs.length, 0) + loose > 200))
+    throw new Error(tr("Not enough room to import these Arc spaces or tabs without dropping local data."));
+  const added = imported.map(({ name, tabs }, i) => ({
+    id: lastId + i + 1, name, color: colors[(state.spaces.length + i) % colors.length],
+    pinnedTabs: tabs.filter(t => t.pinned).map(({ url, title }) => ({ url, title })),
+    tabs: tabs.filter(t => !t.pinned).map(({ url, title }) => ({ url, title })),
+  }));
+  return { ...state, spaces: [...state.spaces, ...added] };
+}
+
 // ---------------------------------------------------------------- merge: NEVER deletes or changes what already exists
 // Bookmarks: those that already exist stay as they are and in the same order; the new ones (address not yet there) come after, the most recent first.
 function mergeBookmarks(existing, newOnes, max = BOOKMARK_LIMIT) {
@@ -112,4 +160,4 @@ function mergeHistory(mapObj, newOnes) {
 function sample(inputs, n = 4) {
   return inputs.slice(0, n).map(e => { let d = ""; try { d = new URL(e.url).hostname.replace(/^www\./, ""); } catch { /* no domain */ } return `${e.title || d}${e.title && d ? ` (${d})` : ""}`; });
 }
-module.exports = { HISTORY_LIMIT, BOOKMARK_LIMIT, webkitToMs, firefoxToMs, arcToMs, cleanEntry, chromiumBookmarks, chromiumHistory, firefoxBookmarks, firefoxHistory, arcMarkdown, arcJson, mergeBookmarks, mergeHistory, sample };
+module.exports = { HISTORY_LIMIT, BOOKMARK_LIMIT, webkitToMs, firefoxToMs, arcToMs, cleanEntry, chromiumBookmarks, chromiumHistory, firefoxBookmarks, firefoxHistory, arcMarkdown, arcJson, arcStructured, appendArcSpaces, mergeBookmarks, mergeHistory, sample };

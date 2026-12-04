@@ -1146,3 +1146,32 @@ test("session state: a partial backup write leaves only the original snapshot", 
   assert.deepStrictEqual(fs.readFileSync(file), raw);
   assert.deepStrictEqual(fs.readdirSync(dir), ["state.json"]);
 });
+
+test("Windows terminal routes only the configured new-tab shortcut once", () => {
+  const { terminalTabAction, dispatchTerminalTabKey } = require("../src/main/terminalkeys.js");
+  const keys = require("../defaults/keys.json");
+  const input = { type: "keyDown", control: true, key: "t" };
+  const action = (patch = {}, bindings = keys, platform = "win32") =>
+    terminalTabAction(platform, bindings, { ...input, ...patch });
+  assert.equal(action(), "palette-new-tab");
+  for (const patch of [{ type: "keyUp" }, { isComposing: true }, { shift: true }, { alt: true }, { meta: true },
+    { control: false }, ...["r", "l", "d", "w", "f", "c"].map(key => ({ key }))]) {
+    assert.equal(action(patch), undefined);
+  }
+  assert.equal(action({ isAutoRepeat: true }), "palette-new-tab"); // consume without dispatching again
+  assert.equal(action({}, keys, "darwin"), undefined);
+  assert.equal(action({}, keys, "linux"), undefined);
+  assert.equal(action({}, {}), undefined);
+  const remapped = { "Ctrl+T": "reload", "CmdOrCtrl+Shift+K": "new-tab" };
+  assert.equal(action({}, remapped), undefined);
+  assert.equal(action({ shift: true, key: "K" }, remapped), "new-tab");
+  assert.equal(action({ control: false, meta: true }, { "Command+T": "new-tab" }), undefined);
+  assert.equal(action({ alt: true, shift: true, key: "Escape" }, { "Ctrl+Alt+Shift+Esc": "new-tab" }), undefined);
+  let opens = 0, consumed = 0;
+  for (const patch of [{ key: "r" }, {}, { isAutoRepeat: true }, { type: "keyUp" }]) {
+    dispatchTerminalTabKey("win32", keys, { preventDefault: () => consumed++ }, { ...input, ...patch },
+      { "palette-new-tab": () => opens++ });
+  }
+  assert.equal(opens, 1);
+  assert.equal(consumed, 2);
+});

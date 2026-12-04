@@ -16,6 +16,7 @@ const { generateGuide, settingsSchema, keysSchema, pluginSchema } = require("./g
 const createPlugins = require("./pluginhost.js");
 const createAgent = require("./agenthost.js");
 const createTerminals = require("./terminalhost.js");
+const { dispatchTerminalTabKey } = require("./terminalkeys.js");
 const createBoosts = require("./boostshost.js");
 const createArchive = require("./archivehost.js");
 const createPageUx = require("./pageuxhost.js");
@@ -587,6 +588,9 @@ let lastWasTerminal = false;
 function openTerminalTab(view, { title, termId }) {
   const a = { id: nextId++, view, title, url: "terminal:" + title, favicon: "", faviconData: "", loading: false, lastUsed: Date.now(), sleeping: false, pinned: false, space, kind: "terminal", termId };
   view.webContents.on("focus", () => { if (splitView?.ids.includes(a.id) && active !== a.id) { active = a.id; a.lastUsed = Date.now(); state(); } });   // in the split view, clicking on the terminal makes it the active tab
+  if (process.platform === "win32") view.webContents.on("before-input-event", (event, input) => {
+    if (active === a.id) dispatchTerminalTabKey(process.platform, cfg.keys, event, input, HANDLERS);
+  });
   tabs.push(a); activateTab(a.id); return a.id;
 }
 // A plugin PANEL tab: an isolated page from the plugin itself (no network, no preload). Never sleeps; closes by itself if the plugin is turned off, modified or removed.
@@ -2978,6 +2982,23 @@ async function selftest() {
     // ---- terminal never sleeps
     const beforeSleep = cfg.settings; cfg.settings = { ...cfg.settings, sleep_after_min: 0.0001 }; tab1.lastUsed = 0; sleepIdleTabs(); cfg.settings = beforeSleep;
     ok(tr("terminal: an idle terminal tab NEVER sleeps (sleeping would kill the session)"), tab1.sleeping === false && tab1.view && !tab1.view.webContents.isDestroyed() && terminals.sessions.size === 1);
+    // [selftest:terminal-new-tab] Replay Windows inputs against a running fixture.
+    {
+      const before = paletteShotId, count = tabs.length;
+      const input = { type: "keyDown", control: true, key: "t" };
+      let consumed = 0;
+      const event = { preventDefault: () => consumed++ };
+      const keys = { "CommandOrControl+T": "palette-new-tab", "Control+R": "reload" };
+      for (const patch of [{ key: "r" }, {}, { isAutoRepeat: true }, { type: "keyUp" }]) {
+        dispatchTerminalTabKey("win32", keys, event, { ...input, ...patch }, HANDLERS);
+      }
+      ok("Windows terminal shortcut: opens the new-tab palette once and preserves the running session",
+        consumed === 2 && paletteShotId === before + 1 && tabs.length === count &&
+        terminals.alive(s1.id) && (await screenText(s1)).includes("via-page"));
+      await until(() => palette);
+      await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+      await until(() => !palette);
+    }
     // [selftest:terminal-close]
     const neighborTab = terminals.open(s1.profileId).tab, neighbor = termSessions().at(-1);
     // Interactive dash can exit on the terminal read error before dispatching its trap.

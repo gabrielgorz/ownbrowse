@@ -3,6 +3,17 @@ const { validUserAgent } = require("./compat.js");
 const SAFE = new Set(["http:", "https:"]);
 const EMERGENCY_KEY = "Control+Alt+Shift+Escape";   // reserved: no config remaps it (puts the default back)
 
+// OS links are explicit destinations, never address-bar input or searches.
+function externalWebUrl(input) {
+  const limit = 8192;
+  if (typeof input !== "string" || input.length > limit || /[\s\x00-\x1f\x7f\\]/.test(input) ||
+      !/^https?:\/\/[^/@?#]+(?:[/?#]|$)/i.test(input)) return null;
+  try {
+    const url = new URL(input);
+    return SAFE.has(url.protocol) && url.href.length <= limit ? url.href : null;
+  } catch { return null; }
+}
+
 // What the user typed in the bar -> URL, or null if it cannot be opened.
 function resolve(input, searchTemplate) {
   const t = String(input || "").trim();
@@ -145,4 +156,4 @@ function checkConfig(dir) {
   if (!fs.existsSync(path.join(dir, "style.css"))) errors.push(tr("style.css: file does not exist"));
   return errors;
 }
-module.exports = { resolve, isAllowed, validateSettings, validateKeys, cleanState, futureState, STATE_VERSION, checkConfig, ACTIONS, ACTION_DESCRIPTIONS, SETTINGS_FIELDS, EMERGENCY_KEY };
+module.exports = { resolve, isAllowed, externalWebUrl, validateSettings, validateKeys, cleanState, futureState, STATE_VERSION, checkConfig, ACTIONS, ACTION_DESCRIPTIONS, SETTINGS_FIELDS, EMERGENCY_KEY };

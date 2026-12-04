@@ -373,7 +373,8 @@ The installer only shrinks by switching engines (Tauri), which loses consistency
 
 ## 10. Platforms and distribution
 
-- **[TODAY]** Code with nothing macOS-specific (paths with `path`, `CommandOrControl` shortcuts). Tested **only on macOS**. On Windows and Linux the title bar is the native one by default; `title_bar: "custom"` (optional) puts the window buttons over the interface, and **only the layout was tested, simulated on the Mac**.
+- **[TODAY]** On Windows and Linux the title bar is the native one by default; `title_bar: "custom"` (optional) puts the window buttons over the interface, and **only the layout was tested, simulated on the Mac**.
+- **[TODAY]** The macOS bundle declares HTTP and HTTPS handling. The user chooses the default browser in macOS System Settings. Ownbrowse never changes that preference. A native link opens a new tab in the existing window, using the current regular space or the first regular space if a private space is active. Invalid links are ignored. Bundle metadata needs a full installer, so this change ships with `ownbrowse.codeUpdate: false`.
 - **[TODAY, but not yet run on GitHub]** `.github/workflows/ci.yml` runs `npm test`, the selftest (on Linux with a virtual screen and `--no-sandbox`), the terminal proof (`--probe-pty`), the weight measurement (informational) and `npm run check` over `defaults/`, on
   macOS, Windows and Linux. The YAML was validated and the selftest runs with `--no-sandbox` on macOS, but it **never ran on Windows nor on Linux**: the first CI will show what breaks, and that is expected.
 - **[TODAY, partial]** `electron-builder` packages for the three systems (I tested the three app folders locally and ran the **packaged** macOS app: `--clone-interface` and `--check` work from the `asar`).

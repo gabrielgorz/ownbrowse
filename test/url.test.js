@@ -445,6 +445,33 @@ test("agent: snapshot diff, new plugins and the layer the agent can touch", () =
 });
 
 const TM = require("../src/main/terminals.js");
+test("terminals: the installed Copilot CLI is offered and launched as an approved Windows executable", () => {
+  const prefix = String.raw`C:\Test User (QA)\npm`;
+  const exe = prefix + "\\copilot.exe";
+  const shim = prefix + "\\copilot.cmd";
+  const pack = prefix + "\\node_modules\\@github\\copilot-win32-x64\\copilot.exe";
+  const nested = prefix + "\\node_modules\\@github\\copilot\\node_modules\\@github\\copilot-win32-x64\\copilot.exe";
+  const files = new Set([shim, pack, "copilot.exe", "relative\\copilot.exe"]);
+  const resolve = name => TM.resolveWindowsProgram(name, { arch: "x64", env: { Path: `.;relative;"${prefix}"` }, exists: file => files.has(file) });
+  assert.equal(resolve("copilot"), pack);
+  files.add(nested);
+  assert.equal(resolve("copilot"), nested);
+  files.add(exe);
+  assert.equal(resolve("copilot"), exe);
+  assert.equal(resolve("copilot.exe"), exe);
+  assert.equal(resolve(exe), exe);
+  assert.equal(TM.resolveWindowsProgram("copilot", { fullPathOnly: true, arch: "x64", env: { PATH: prefix }, exists: file => files.has(file) }), null);
+  assert.equal(resolve("copilot.cmd"), null);
+  assert.equal(resolve(shim), null);
+  assert.equal(resolve("missing"), null);
+  files.delete(exe);
+  files.delete(shim);
+  assert.equal(resolve("copilot"), null);
+  const profile = TM.builtins({ shell: "cmd.exe", hasCopilot: true }).find(p => p.command === "copilot");
+  assert.equal(profile.name, "GitHub Copilot CLI");
+  assert.deepEqual(TM.howToStart({ platform: "win32", program: pack, args: profile.args }), { file: pack, args: [] });
+  assert.ok(!TM.builtins({ shell: "cmd.exe" }).some(p => p.command === "copilot"));
+});
 test("terminals: valid proposal and normalized; the command is a PROGRAM, never a shell line", () => {
   assert.deepEqual(TM.validateProposal({ name: " Claude ", command: "claude", args: ["--resume"] }).profile, { name: "Claude", command: "claude", args: ["--resume"], cwd: "~" });
   assert.ok(TM.validateProposal({ name: "x", command: "/usr/local/bin/my-program", cwd: "/tmp" }).profile && TM.validateProposal({ name: "w", command: "C:\\Program Files\\App\\app.exe", cwd: "C:\\Users" }).profile);

@@ -52,6 +52,28 @@ function expandCwd(cwd, home) {
   if (cwd.startsWith("~/") || cwd.startsWith("~\\")) return path.join(home, cwd.slice(2));
   return cwd;
 }
+function resolveWindowsProgram(name, { arch, env, exists, fullPathOnly }) {
+  const win = path.win32;
+  const absolute = value => /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/])/i.test(value);
+  if (absolute(name)) return /\.(exe|com)$/i.test(name) && exists(name) ? name : null;
+  if (fullPathOnly || win.basename(name) !== name || name.includes(":")) return null;
+  const exe = /\.exe$/i.test(name) ? name : name + ".exe";
+  const pathValue = Object.entries(env).find(([key]) => key.toLowerCase() === "path")?.[1] || "";
+  for (const entry of pathValue.split(";")) {
+    const dir = entry.trim().replace(/^"(.*)"$/, "$1");
+    if (!absolute(dir)) continue;
+    const candidate = win.join(dir, exe);
+    if (exists(candidate)) return candidate;
+    // The npm shim is not executable by the PTY. Use the binary from its platform package directly.
+    if (name.toLowerCase() !== "copilot" || !exists(win.join(dir, "copilot.cmd"))) continue;
+    const binary = win.join("@github", `copilot-win32-${arch}`, "copilot.exe");
+    const nested = win.join(dir, "node_modules", "@github", "copilot", "node_modules", binary);
+    const hoisted = win.join(dir, "node_modules", binary);
+    if (exists(nested)) return nested;
+    if (exists(hoisted)) return hoisted;
+  }
+  return null;
+}
 // How the program is started. WITHOUT interpreting the command in a shell: the program and the arguments become argv ("$0" "$@"), never shell text.
 // On macOS/Linux uses the interactive LOGIN shell only to inherit the person's PATH (nvm, global npm): an app opened from Finder does not have it.
 function howToStart({ platform, shell, program, args, isShell }) {
@@ -65,5 +87,5 @@ function systemShell({ platform, env, exists }) {
   return platform === "darwin" ? "/bin/zsh" : "/bin/bash";
 }
 // The app's own suggestions (they do not depend on terminals.json): they still need approval.
-const builtins = ({ shell, hasClaude }) => [{ name: "System shell", command: shell, args: [], cwd: "~", isShell: true }, ...(hasClaude ? [{ name: "Claude Code", command: "claude", args: [], cwd: "~" }] : [])];
-module.exports = { MAX_PROFILES, MAX_OPEN, validateProposal, cleanProposals, idOf, proposalState, expandCwd, howToStart, systemShell, builtins };
+const builtins = ({ shell, hasClaude, hasCopilot }) => [{ name: "System shell", command: shell, args: [], cwd: "~", isShell: true }, ...(hasClaude ? [{ name: "Claude Code", command: "claude", args: [], cwd: "~" }] : []), ...(hasCopilot ? [{ name: "GitHub Copilot CLI", command: "copilot", args: [], cwd: "~" }] : [])];
+module.exports = { MAX_PROFILES, MAX_OPEN, validateProposal, cleanProposals, idOf, proposalState, expandCwd, resolveWindowsProgram, howToStart, systemShell, builtins };

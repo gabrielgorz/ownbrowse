@@ -314,7 +314,8 @@ absurd dates become "unknown"; the review screen shows only **title and domain**
 
 A real terminal (pty, `node-pty` + xterm.js) in a tab, in which the person runs **any** program, including an AI CLI. Command bar → **"New terminal…"**.
 
-- **Profiles:** the system shell, Claude Code (if installed) and those proposed in `terminals.json`. The browser knows no AI at all. `terminals.json` is in the folder the agent writes to, so it is **only a proposal**: nothing runs until the person sees the **exact command** and approves.
+- **Profiles:** the system shell, Claude Code (if installed), GitHub Copilot CLI on Windows (if found), and those proposed in `terminals.json`. `terminals.json` is in the folder the agent writes to, so it is **only a proposal**: nothing runs until the person sees the **exact command** and approves.
+- **Copilot CLI on Windows:** the terminal launches the installed native executable from Ownbrowse’s inherited `PATH`, including the executable behind a supported global npm shim. It uses the CLI’s own GitHub sign-in. The terminal does not use the experimental SDK or require a PAT or a separate API key.
 - **The approval is sealed** (HMAC, key outside the config folder) in `terminals-approved.json` in the data folder. Changing the proposed command afterwards requires approving again; editing the approval file invalidates it. The interface opens by the **id** of an approved profile, never by a command.
 - **The command is a program, not a shell line** (no quotes, `;`, `|`, `$`…). On macOS/Linux it starts through `$SHELL -l -i -c 'exec "$0" "$@"'` only to inherit the PATH (an app opened from Finder), with the arguments as argv.
 - **Only the interface opens a terminal, by the person's action.** Sites and plugins cannot. The xterm page is local, with no network and no links/clipboard through escape sequences; the title the program asks for is not used.

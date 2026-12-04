@@ -21,13 +21,13 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
 
   // ------------------------------------------------------------ find the program (IN TEST only a full path: never the claude nor the person's real shell)
   function resolveProgram(name) {
+    if (process.platform === "win32") return TM.resolveWindowsProgram(name, { arch: process.arch, env: process.env, exists: isExecutable, fullPathOnly: TEST_MODE });
     if (path.isAbsolute(name)) return isExecutable(name) ? name : null;
     if (TEST_MODE) return null;
-    for (const dir of (process.env.PATH || "").split(path.delimiter)) { const c = path.join(dir, name + (process.platform === "win32" ? ".exe" : "")); if (dir && isExecutable(c)) return c; }
-    if (process.platform !== "win32") {   // an app opened from Finder does not have the terminal's PATH (nvm, global npm)
-      try { const r = execFileSync(process.env.SHELL || "/bin/zsh", ["-lic", `command -v ${name.replace(/[^A-Za-z0-9_.-]/g, "")}`], { timeout: 6000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").pop();
-        if (path.isAbsolute(r) && isExecutable(r)) return r; } catch { /* did not find it */ }
-    }
+    for (const dir of (process.env.PATH || "").split(path.delimiter)) { const c = path.join(dir, name); if (dir && isExecutable(c)) return c; }
+    // An app opened from Finder does not have the terminal's PATH (nvm, global npm).
+    try { const r = execFileSync(process.env.SHELL || "/bin/zsh", ["-lic", `command -v ${name.replace(/[^A-Za-z0-9_.-]/g, "")}`], { timeout: 6000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").pop();
+      if (path.isAbsolute(r) && isExecutable(r)) return r; } catch { /* did not find it */ }
     return null;
   }
   const systemShell = () => TEST_MODE ? (process.env.OWNBROWSE_TEST_SHELL || "/bin/sh") : TM.systemShell({ platform: process.platform, env: process.env, exists: isExecutable });
@@ -36,7 +36,7 @@ module.exports = function createTerminals({ CONFIG, DATA_DIR, TEST_MODE, key, cr
   function proposals() {
     let json; try { json = JSON.parse(fs.readFileSync(PROPOSALS_FILE, "utf8")); } catch (e) { json = e.code === "ENOENT" ? undefined : "invalid"; }
     const parsed = TM.cleanProposals(json);
-    const builtin = TM.builtins({ shell: systemShell(), hasClaude: !TEST_MODE && !!resolveProgram("claude") }).map(p => ({ ...p, origin: "builtin", key: `builtin:${p.name}` }));
+    const builtin = TM.builtins({ shell: systemShell(), hasClaude: !TEST_MODE && !!resolveProgram("claude"), hasCopilot: !TEST_MODE && process.platform === "win32" && !!resolveProgram("copilot") }).map(p => ({ ...p, origin: "builtin", key: `builtin:${p.name}` }));
     return { items: [...builtin, ...parsed.valid.map(p => ({ ...p, origin: "terminals.json", key: `file:${p.name}` }))], refused: parsed.refused };
   }
   const body = profiles => ({ version: 1, profiles });

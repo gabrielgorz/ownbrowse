@@ -43,7 +43,7 @@ async function gate(workflow, branch, commit, deadline) {
 async function main() {
   const { branch, commit } = localPlan();
   if (process.argv.includes("--check")) {
-    console.log(JSON.stringify({ repo, tag, branch, commit, codeUpdate: pkg.ownbrowse.codeUpdate === true }));
+    console.log(JSON.stringify({ repo, tag, branch, target: "origin/main", ci: "ci.yml", release: "release.yml", commit, codeUpdate: pkg.ownbrowse.codeUpdate === true }));
     return;
   }
   gh("auth", "status", "--hostname", "github.com");
@@ -57,9 +57,10 @@ async function main() {
     assert.equal(sha, commit, "Tag already points to another revision");
   } else {
     run("npm", "test");
-    git("push", "origin", "HEAD:refs/heads/" + branch);
-    await gate("ci.yml", branch, commit, Date.now() + 13 * 60 * 1000);
     git("push", "origin", "HEAD:refs/heads/main");
+    await gate("ci.yml", "main", commit, Date.now() + 13 * 60 * 1000);
+    assert.equal(git("ls-remote", "origin", "refs/heads/main").split(/\s+/)[0], commit,
+      "Main advanced after CI; review the new release candidate before tagging");
     try { assert.equal(git("rev-parse", tag + "^{}"), commit); }
     catch (error) { if (!Number.isInteger(error.status)) throw error; git("tag", "-a", tag, commit, "-m", "Ownbrowse " + pkg.version); }
     git("push", "origin", "refs/tags/" + tag);

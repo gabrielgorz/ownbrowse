@@ -9,22 +9,28 @@ function readSessionState(file, io = fs) {
     throw e;
   }
   let parsed;
-  try { parsed = JSON.parse(raw.toString("utf8")); } catch { /* preserve the undecodable snapshot below */ }
+  try { parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw)); } catch { /* preserve the undecodable snapshot below */ }
   const state = cleanState(parsed);
   if (state) return { state };
   const backup = file + (futureState(parsed) ? ".future-version-" : ".corrupt-") + randomUUID();
-  io.writeFileSync(backup, raw, { flag: "wx", mode: 0o600, flush: true });
+  writeAtomically(backup, raw, io);
   return { state: null, backup };
 }
 
 function writeSessionState(file, state, io = fs) {
   io.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = file + ".tmp-" + randomUUID();
+  writeAtomically(file, JSON.stringify(state, null, 2), io);
+}
+
+function writeAtomically(file, data, io) {
+  const tmp = path.join(path.dirname(file), ".session-state.tmp-" + randomUUID());
+  let staged = false;
   try {
-    io.writeFileSync(tmp, JSON.stringify(state, null, 2), { flag: "wx", mode: 0o600, flush: true });
+    io.writeFileSync(tmp, data, { flag: "wx", mode: 0o600, flush: true });
+    staged = true;
     io.renameSync(tmp, file);
   } catch (e) {
-    if (e.code !== "EEXIST") try { io.unlinkSync(tmp); } catch { /* cleanup only */ }
+    if (staged || e.code !== "EEXIST") try { io.unlinkSync(tmp); } catch { /* cleanup only */ }
     throw e;
   }
 }

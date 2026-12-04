@@ -2453,7 +2453,10 @@ async function selftest() {
     fs.writeFileSync(sessionFile, corruptSession);
     const diskWrite = fs.writeFileSync;
     fs.writeFileSync = (file, ...args) => {
-      if (String(file).startsWith(sessionFile + ".corrupt-")) throw new Error("injected backup failure");
+      if (Buffer.isBuffer(args[0]) && args[0].equals(corruptSession)) {
+        diskWrite(file, corruptSession.subarray(0, 2), args[1]);
+        throw Object.assign(new Error("injected partial backup write"), { code: "ENOSPC" });
+      }
       return diskWrite(file, ...args);
     };
     try { dropFresh(relaunch()); writeState(); } finally { fs.writeFileSync = diskWrite; }

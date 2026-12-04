@@ -1074,7 +1074,9 @@ test("session state: malformed and unsupported inputs survive a replacement and 
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "state.json");
   const replacement = { spaces: [{ id: 1, name: "Fixture", color: "#112233" }] };
-  for (const [raw, kind] of [[Buffer.from([0x7b, 0xff]), "corrupt"], [Buffer.from("{}"), "corrupt"], [Buffer.from('{"version":99}'), "future-version"]]) {
+  const invalidName = Buffer.from(JSON.stringify(replacement).replace("Fixture", "Fi\xffxture"), "latin1");
+  assert.ok(cleanState(JSON.parse(invalidName.toString("utf8"))));
+  for (const [raw, kind] of [[invalidName, "corrupt"], [Buffer.from([0x7b, 0xff]), "corrupt"], [Buffer.from("{}"), "corrupt"], [Buffer.from('{"version":99}'), "future-version"]]) {
     fs.writeFileSync(file, raw);
     assert.throws(() => readSessionState(file, { ...fs, writeFileSync() { throw new Error("injected backup failure"); } }), /injected backup failure/);
     assert.deepStrictEqual(fs.readFileSync(file), raw);
@@ -1085,4 +1087,20 @@ test("session state: malformed and unsupported inputs survive a replacement and 
     assert.deepStrictEqual(fs.readFileSync(backup), raw);
     assert.deepStrictEqual(readSessionState(file).state, cleanState(replacement));
   }
+});
+
+test("session state: a partial backup write leaves only the original snapshot", t => {
+  const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
+  const { readSessionState } = require("../src/main/sessionstate.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-state-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "state.json"), raw = Buffer.from('{"spaces":[');
+  fs.writeFileSync(file, raw);
+  const io = { ...fs, writeFileSync(target, data, options) {
+    fs.writeFileSync(target, data.subarray(0, 2), options);
+    throw Object.assign(new Error("injected partial write"), { code: "ENOSPC" });
+  } };
+  assert.throws(() => readSessionState(file, io), { code: "ENOSPC" });
+  assert.deepStrictEqual(fs.readFileSync(file), raw);
+  assert.deepStrictEqual(fs.readdirSync(dir), ["state.json"]);
 });

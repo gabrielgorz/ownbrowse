@@ -1,9 +1,9 @@
 {
   "name": "ownbrowse",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "ownbrowse": {
     "updateRepo": "gabrielgorz/ownbrowse",
-    "codeUpdate": false
+    "codeUpdate": true
   },
   "description": "An Electron browser whose interface (layout, style, keys) is made of files that an AI agent edits",
   "main": "src/boot.js",

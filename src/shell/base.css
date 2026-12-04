@@ -30,6 +30,7 @@ body.mac #sidebar-top { padding-left: 74px; justify-content: space-between; -web
 body.mac.native-fullscreen #sidebar-top { padding-left: 0; }
 body.mac #sidebar-top button { -webkit-app-region: no-drag; }
 #sidebar-top { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 28px; }
+body.windows #sidebar-top { justify-content: flex-start; }
 body.mac #sidebar-top { padding-top: 4px; }
 .icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--text-soft); }
 .icon.bookmarked, .icon.bookmarked:hover { color: #f5c542; }

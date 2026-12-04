@@ -1772,6 +1772,35 @@ async function selftest() {
     for (const t of [tabC, tabO, tabP]) closeTab(t.id); srvC.close();
   }
   try {
+    // [selftest:windows-settings] Verify both Windows renderer layouts without requiring a Windows host.
+    await until(() => js("document.querySelector('#sidebar-top').offsetWidth > 0"));
+    const windowsLayout = await js(`(() => {
+      const body = document.body, original = body.className;
+      const row = document.querySelector("#sidebar-top"), app = document.querySelector("#app");
+      try {
+        return [false, true].map(custom => {
+          body.classList.remove("mac");
+          body.classList.add("windows");
+          body.classList.toggle("custom-title", custom);
+          return {
+            leadingGap: row.firstElementChild.getBoundingClientRect().left - row.getBoundingClientRect().left,
+            appTop: app.getBoundingClientRect().top,
+          };
+        });
+      } finally { body.className = original; }
+    })()`);
+    ok("Windows sidebar: navigation uses the leading edge with either title bar",
+      windowsLayout.every(x => x.leadingGap === 0) && windowsLayout[0].appTop === 0 && windowsLayout[1].appTop === 36,
+      JSON.stringify(windowsLayout));
+    await js("document.querySelector('#config').click()");
+    const importEntry = await until(() => js("!document.querySelector('#review').hidden && !!document.querySelector('#cfg-import')"));
+    if (importEntry) await js("document.querySelector('#cfg-import').click()");
+    ok("Settings: import opens the existing source picker and closes Settings", importEntry &&
+      await js("document.querySelector('#review').hidden && !document.querySelector('#palette').hidden && mode === 'import'"));
+    await js("closeAgentOverlay(); closePalette()");
+    if (process.argv.includes("--test-windows-settings")) {
+      return exitApp(checks.every(Boolean) ? 0 : 1, "Windows settings selftest finished");
+    }
     if (MAC) {
       // [selftest:sidebar-fullscreen] Exercise native macOS transitions in the same shell.
       const hasInset = px => js(`(() => {
@@ -2353,10 +2382,13 @@ async function selftest() {
     const rEdge = importer.readIt({ id: ids.edge }); importer.discard(rEdge.id);
     ok(tr("import: only a corrupted database refuses with a reason; good bookmarks + bad database imports the bookmarks and warns"), /did not understand the database|history/.test(mBad || "") && rEdge.bookmarks.n === 4 && rEdge.history.n === 0 && rEdge.warnings.some(a => /history/.test(a)));
 
-    // ---- the REAL flow through the interface: command bar > import > review > uncheck history > Import
+    // ---- the REAL flow through the interface: Settings > import > review > uncheck history > Import
     bookmarks = [{ url: "https://already-have.com/", title: tr("MY title"), t: 1 }]; saveBookmarks();   // you already had this one (Chrome has another title for the same URL)
     const historyBefore = hist.size;
-    HANDLERS["import-data"](); await wait(600);
+    await js("document.querySelector('#config').click()");
+    await until(() => js("!document.querySelector('#review').hidden && !!document.querySelector('#cfg-import')"));
+    await js("document.querySelector('#cfg-import').click()");
+    await until(() => js("importSources.length > 0"));
     await js(`(() => { const q = document.querySelector('#palette-input'); q.value = 'Chrome'; q.dispatchEvent(new Event('input')); })()`); await wait(400);
     await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
     ok(tr("import (screen): the review shows from where, how many bookmarks and history, and that only a copy was read"), await until(async () => await js("!document.querySelector('#review').hidden"), 8000) && (await js("document.querySelector('#review-title').textContent")).includes(tr("Import from Chrome")) && (await js("document.querySelector('#review-body').textContent")).includes("Favorites") && (await js("document.querySelector('#review-body').textContent")).includes("5000") && (await js("document.querySelector('#review-body').textContent")).includes(tr("COPY")));

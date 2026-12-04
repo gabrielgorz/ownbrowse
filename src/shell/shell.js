@@ -267,6 +267,8 @@ async function openSettings() {   // the gear: preferences in groups; the approv
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Help") }),
       el("button", { className: "rev-button", id: "cfg-report-problem", textContent: tr("Report a problem"), onclick: () => nav.reportProblem() }),
       el("button", { className: "rev-button", id: "cfg-suggest-improvement", textContent: tr("Suggest an improvement"), onclick: () => nav.suggestImprovement() })),
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("Import") }),
+      el("button", { className: "rev-button", id: "cfg-import", textContent: tr("Import from another browser…"), onclick: () => { closeAgentOverlay(); openPalette("import"); } })),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Appearance") }),
       row(tr("Theme"), select("cfg-theme", "theme", [["dark", tr("Dark")], ["light", tr("Light")], ["system", tr("Like the computer")]])),
       row(tr("Language"), select("cfg-language", "language", [["auto", tr("Automatic")], ["en", "English"], ["pt-BR", "Português (Brasil)"]])),
@@ -764,4 +766,4 @@ async function openPasswords(query = "") {
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Import and export") }), el("div", {}, imp, exp), csvNote)], null, tr("Close"));
   if (query) $("#pw-search").focus();
 }
-nav.ready().then(r => { copilotPreview = r.copilotPreview === true; if (r.platform === "darwin") document.body.classList.add("mac"); if (r.customTitle) document.body.classList.add("custom-title"); applyConfig(r); if (r.ui?.sidebarWidth) setSidebarWidth(r.ui.sidebarWidth); if (r.ui?.sidebarCollapsed) setSidebar(true); });
+nav.ready().then(r => { copilotPreview = r.copilotPreview === true; if (r.platform === "darwin") document.body.classList.add("mac"); else if (r.platform === "win32") document.body.classList.add("windows"); if (r.customTitle) document.body.classList.add("custom-title"); applyConfig(r); if (r.ui?.sidebarWidth) setSidebarWidth(r.ui.sidebarWidth); if (r.ui?.sidebarCollapsed) setSidebar(true); });

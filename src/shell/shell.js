@@ -265,8 +265,9 @@ async function openSettings() {   // the gear: preferences in groups; the approv
   box.addEventListener("change", () => { note.textContent = box.checked ? tr("On: you see and approve each plugin, boost and terminal before it takes effect.") : tr("Off (default): plugins you install, and boosts and terminals the agent proposes, take effect without an approval screen."); warning.hidden = box.checked; });   // the notes follow the switch
   openOverlay(tr("Settings"), [
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Help") }),
-      el("button", { className: "rev-button", id: "cfg-report-problem", textContent: tr("Report a problem"), onclick: () => nav.reportProblem() }),
-      el("button", { className: "rev-button", id: "cfg-suggest-improvement", textContent: tr("Suggest an improvement"), onclick: () => nav.suggestImprovement() })),
+      el("div", { className: "set-help-actions" },
+        el("button", { className: "rev-button", id: "cfg-report-problem", textContent: tr("Report a problem"), onclick: () => nav.reportProblem() }),
+        el("button", { className: "rev-button", id: "cfg-suggest-improvement", textContent: tr("Suggest an improvement"), onclick: () => nav.suggestImprovement() }))),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Import") }),
       el("button", { className: "rev-button", id: "cfg-import", textContent: tr("Import from another browser…"), onclick: () => { closeAgentOverlay(); openPalette("import"); } })),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Appearance") }),

@@ -8,10 +8,12 @@
   --palette-surface: #17171d; --page-bg: #14141a;   /* what shows where the page is while it is hidden (command bar open) or loading */
   --sidebar-width: 260px; --page-margin: 8px; --bar-height: 42px;
 }
+select { color-scheme: dark; }
 /* light theme: the "theme" setting makes Electron turn this block on (for sites too). Change a variable HERE to adjust only the light theme. */
 @media (prefers-color-scheme: light) {
   :root { --background: #f3f3f8; --text: #1b1b22; --text-soft: rgba(27,27,34,.62); --border: rgba(0,0,0,.11); --glass: rgba(0,0,0,.05); --glass-strong: rgba(0,0,0,.10); --palette-surface: #ffffff; --page-bg: #ffffff; }
   #content { box-shadow: 0 8px 30px rgba(0,0,0,.18); }
+  select { color-scheme: light; }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; color: var(--text); font: 13px/1.4 var(--font); overflow: hidden; user-select: none; -webkit-user-select: none; }
@@ -119,6 +121,8 @@ body.dragging #favorites:empty { display: grid; min-height: 46px; border: 1.5px 
 #review-body textarea { width: 100%; margin-top: 8px; font: inherit; color: var(--text); background: var(--glass); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; resize: vertical; user-select: text; }
 .set-group { margin: 0 0 18px; }
 .set-group h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-soft); font-weight: 600; }
+.set-help-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
+.set-help-actions .rev-button { margin-top: 0; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .set-row:last-of-type { border-bottom: 0; }
 .set-label { display: grid; gap: 2px; min-width: 0; }

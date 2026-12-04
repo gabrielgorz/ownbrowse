@@ -2039,6 +2039,27 @@ async function selftest() {
     ok(tr("light theme: sites also see prefers-color-scheme: light"), await activeTab().view.webContents.executeJavaScript("matchMedia('(prefers-color-scheme: light)').matches"));
     fs.writeFileSync(settingsPath, settingsOrig);
     ok(tr("dark theme comes back on revert"), await until(async () => (await js("matchMedia('(prefers-color-scheme: dark)').matches")) && (await js("getComputedStyle(document.documentElement).getPropertyValue('--background').trim()")) === "#101015"));
+    // Settings selects must pass the current scheme to the native picker. This checks CSS, not popup pixels.
+    await js("openSettings()");
+    ok("Settings Help actions have space side by side and when wrapped", await js(`(() => {
+      const report = document.querySelector("#cfg-report-problem"), suggest = document.querySelector("#cfg-suggest-improvement");
+      const group = report.closest(".set-group"), rect = el => el.getBoundingClientRect();
+      group.style.width = "400px";
+      const spaced = rect(suggest).left > rect(report).right && rect(suggest).top === rect(report).top;
+      group.style.width = "205px";
+      const wrapped = rect(suggest).top > rect(report).bottom && rect(suggest).right <= rect(group).right;
+      group.style.removeProperty("width");
+      return spaced && wrapped;
+    })()`));
+    const settingsPickerMatchesTheme = () => js("getComputedStyle(document.querySelector('#cfg-theme')).colorScheme === (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')");
+    ok("Settings picker: computed color scheme follows dark mode", await settingsPickerMatchesTheme());
+    for (const theme of ["light", "system"]) {
+      fs.writeFileSync(settingsPath, settingsOrig.replace('"theme": "dark"', `"theme": "${theme}"`));
+      ok(`Settings picker: computed color scheme follows ${theme} mode`, await until(async () => nativeTheme.themeSource === theme && await settingsPickerMatchesTheme()));
+    }
+    await js("closeAgentOverlay()");
+    fs.writeFileSync(settingsPath, settingsOrig);
+    await until(async () => nativeTheme.themeSource === "dark" && await js("matchMedia('(prefers-color-scheme: dark)').matches"));
     // sites like Google pick their dark theme on the server from Sec-CH-Prefers-Color-Scheme: we send it on page navigations, with the chosen theme, and never on subresources
     const hints = []; const srvHint = require("node:http").createServer((q, r) => { hints.push([q.url, q.headers["sec-ch-prefers-color-scheme"] || ""]); r.writeHead(200, { "content-type": "text/html" }); r.end("<html><body><p>x</p><img src='/img.png'></body></html>"); }); await new Promise(r => srvHint.listen(0, "127.0.0.1", r));
     const goHint = async () => { const t = newTab(`http://127.0.0.1:${srvHint.address().port}/page`); await until(() => !t.loading, 8000); await wait(500); closeTab(t.id); };

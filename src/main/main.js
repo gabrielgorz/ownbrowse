@@ -1161,6 +1161,62 @@ async function paletteChecks(ok) {
     await clear();
   } finally { restoreCommon(); }
 
+  const ipc = win.webContents.ipc;
+  const calls = [];
+  let releaseOldBookmark, releaseOldSite;
+  const suggestionChannels = {
+    "notes-list": () => [{ title: "Fixture note", text: "fixture text" }],
+    "terminal-list": () => ({ items: [], refused: [] }),
+    "archive-list": () => [],
+    "boosts-list": () => ({ items: [], refused: [] }),
+    "plugin-commands": () => [{ title: "Fixture command" }],
+    "plugin-panels": () => [],
+    "permissions-site": () => new Promise(resolve => {
+      if (!releaseOldSite) releaseOldSite = resolve;
+      else resolve({ n: 1, host: "current.invalid" });
+    }),
+    bookmarks: q => q === "old" ? new Promise(resolve => { releaseOldBookmark = resolve; }) : [],
+    history: () => [],
+  };
+  for (const [channel, answer] of Object.entries(suggestionChannels)) ipc.handle(channel, (_e, q) => {
+    calls.push([channel, q]); return answer(q);
+  });
+  const count = channel => calls.filter(([key]) => key === channel).length;
+  const type = (text, composing = false) => js(`(() => {
+    const input = document.querySelector("#palette-input");
+    input.value = ${JSON.stringify(text)};
+    input.dispatchEvent(new InputEvent("input", { isComposing: ${composing} }));
+    return nav.history("barrier");
+  })()`);
+  try {
+    await js('openPalette("new"); nav.history("barrier")');
+    await type("fixture", true);
+    await type("old");
+    ok("Palette input searches while composing without reloading opening context", count("bookmarks") === 3
+      && count("notes-list") === 1 && count("plugin-commands") === 1 && count("plugin-panels") === 1 && count("permissions-site") === 1
+      && !["terminal-list", "archive-list", "boosts-list"].some(count));
+    await type("fixture");
+    ok("The address palette still finds notes and plugin commands",
+      await until(() => js('items.some(x => x.label === "Fixture note") && items.some(x => x.label === "Fixture command")')));
+    await js('closePalette(); openPalette("new"); nav.history("barrier")');
+    releaseOldBookmark([{ url: "https://old.invalid", title: "Stale bookmark" }]);
+    releaseOldSite({ n: 1, host: "stale.invalid" });
+    ok("Old query and permission replies cannot affect a new opening",
+      await js('nav.history("barrier").then(() => sitePerm.host === "current.invalid" && !favs.some(x => x.title === "Stale bookmark"))'));
+    const beforeSwitch = count("permissions-site"), other = newTab("about:blank");
+    try {
+      ok("Changing tabs refreshes site permissions without reloading palette context",
+        await until(() => count("permissions-site") === beforeSwitch + 1) && count("notes-list") === 2);
+    } finally { closeTab(other.id); }
+    await js('closePalette(); openPalette("terminals"); nav.history("barrier")');
+    await type("fixture");
+    ok("Terminal profiles load once in terminal mode without address queries",
+      count("terminal-list") === 1 && count("bookmarks") === 5);
+  } finally {
+    for (const channel of Object.keys(suggestionChannels)) ipc.removeHandler(channel);
+    await clear();
+  }
+
   createSpace("Palette fixture", true);
   const priv = activeTab();
   const restorePrivate = hold(priv);

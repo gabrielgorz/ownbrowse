@@ -429,13 +429,51 @@ function measureArea() {
 
 // ---------------------------------------------------------------- command bar
 let mode = "new", selected = 0, items = [], suggestions = [], favs = [], sitePerm = { host: "", n: 0 }, pluginCmds = [], pluginPanels = [], pluginList = [], importSources = [], termList = { items: [], refused: [] }, boostList = { items: [], refused: [] }, archiveList = [], notesListState = [], requireApprovalState = false;   // suggestions = history that matches what was typed
-let request = 0;
-function fetchSuggestions() { nav.securityRead().then(r => { requireApprovalState = r.requireApproval; }); nav.notesListState().then(r => { notesListState = r; if (!$("#palette").hidden) renderList(); }); nav.archiveList().then(r => { archiveList = r; if (!$("#palette").hidden) renderList(); }); nav.boostsGetList().then(r => { boostList = r; if (!$("#palette").hidden) renderList(); }); nav.terminalList().then(r => { termList = r; if (!$("#palette").hidden) renderList(); }); if (mode === "import") nav.importDiscover().then(r => { importSources = r; if (!$("#palette").hidden) renderList(); }); nav.pluginCommands().then(r => { pluginCmds = r; if (!$("#palette").hidden) renderList(); }); nav.listPluginPanels().then(r => { pluginPanels = r; if (!$("#palette").hidden) renderList(); }); if (mode === "plugins") nav.listPlugins().then(r => { pluginList = r; if (!$("#palette").hidden) renderList(); }); { const q = $("#palette-input").value.trim(), n = request + 1; nav.bookmarks(q).then(r => { if (n >= request && !$("#palette").hidden) { favs = r; renderList(); } }); } nav.sitePermissions().then(r => { sitePerm = r; if (!$("#palette").hidden) renderList(); }); const q = $("#palette-input").value.trim(), n = ++request; nav.history(q).then(r => { if (n === request && !$("#palette").hidden) { suggestions = r; renderList(); } }); }
+let paletteSession = 0, request = 0, siteRequest = 0;
+const searchesAddresses = () => mode === "new" || mode === "current";
+function fetchSuggestions() {
+  if (!searchesAddresses()) return;
+  const q = $("#palette-input").value.trim(), n = ++request;
+  const receive = apply => results => {
+    if (n !== request || $("#palette").hidden) return;
+    apply(results); renderList();
+  };
+  nav.bookmarks(q).then(receive(r => { favs = r; }));
+  nav.history(q).then(receive(r => { suggestions = r; }));
+}
+function refreshPaletteSite() {
+  if (!searchesAddresses() || $("#palette").hidden) return;
+  const n = ++siteRequest, session = paletteSession;
+  sitePerm = { host: "", n: 0 };
+  nav.sitePermissions().then(r => {
+    if (n !== siteRequest || session !== paletteSession) return;
+    sitePerm = r; renderList();
+  });
+}
+function fetchPaletteContext() {
+  const session = paletteSession;
+  const receive = (pending, apply) => pending.then(r => {
+    if (session !== paletteSession) return;
+    apply(r); renderList();
+  });
+  if (searchesAddresses()) {
+    receive(nav.pluginCommands(), r => { pluginCmds = r; });
+    receive(nav.listPluginPanels(), r => { pluginPanels = r; });
+    refreshPaletteSite();
+  }
+  if (mode === "notes" || searchesAddresses()) receive(nav.notesListState(), r => { notesListState = r; });
+  if (mode === "file") receive(nav.archiveList(), r => { archiveList = r; });
+  if (mode === "boosts") receive(nav.boostsGetList(), r => { boostList = r; });
+  if (mode === "terminals") receive(nav.terminalList(), r => { termList = r; });
+  if (mode === "import") receive(nav.importDiscover(), r => { importSources = r; });
+  if (mode === "plugins") receive(nav.listPlugins(), r => { pluginList = r; });
+}
 let paletteShotId;
 function setPaletteShot(shot) {
   document.documentElement.style.setProperty("--page-shot", /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(shot) ? `url(${shot})` : "none");   // the blurred picture of the page behind the command bar
 }
 function openPalette(m, prefix = "", shot = "", id) {
+  ++paletteSession; ++request;
   paletteShotId = id;
   setPaletteShot(shot);
   mode = m;
@@ -444,10 +482,15 @@ function openPalette(m, prefix = "", shot = "", id) {
   nav.palette(true);   // hides the page (the native view would cover this screen)
   $("#palette-input").placeholder = m === "split" ? tr("Pick the other page or type an address") : m === "plugin-install" ? tr("Paste the git https address or the path of the plugin folder") : m === "notes" ? tr("Type a note and press Enter to save (or pick one to open)") : m === "file" ? tr("Archived tabs: pick one to reopen") : m === "boosts" ? tr("Boosts: per-site styles") : m === "terminals" ? tr("Pick a terminal") : m === "agent" ? tr("Describe what you want to change in the browser") : m === "import" ? tr("Choose where to import from") : m === "import-file" ? tr("Full path of the Arc file (.md or .json)") : m === "plugins" ? tr("Filter plugins") : m === "new-space" ? tr("Name of the new space") : tr("Search, type an address or a command");
   $("#palette-input").value = prefix || (m === "current" && a && a.url !== "about:blank" ? a.url : "");
-  selected = 0; suggestions = []; renderList(); fetchSuggestions();
+  selected = 0;
+  suggestions = []; favs = []; sitePerm = { host: "", n: 0 };
+  notesListState = []; pluginCmds = []; pluginPanels = []; archiveList = [];
+  termList = { items: [], refused: [] }; boostList = { items: [], refused: [] }; importSources = []; pluginList = [];
+  renderList();
   $("#palette-input").focus(); $("#palette-input").select();
+  fetchSuggestions(); fetchPaletteContext();
 }
-function closePalette() { paletteShotId = undefined; $("#palette").hidden = true; nav.palette(false); document.documentElement.style.removeProperty("--page-shot"); }
+function closePalette() { ++paletteSession; paletteShotId = undefined; $("#palette").hidden = true; nav.palette(false); document.documentElement.style.removeProperty("--page-shot"); }
 function computeItems() {
   const q = $("#palette-input").value.trim(), ql = q.toLowerCase(), r = [];
   const currentTab = E.tabs.find(x => x.id === E.active);
@@ -631,7 +674,15 @@ document.documentElement.addEventListener("mouseleave", () => peek(false));
 $("#pill").onclick = $("#pill2").onclick = () => openPalette("current");
 $("#star").onclick = $("#star2").onclick = () => nav.bookmarkPage();
 new ResizeObserver(measureArea).observe($("#content"));
-nav.onTabsChanged(render);
+nav.onTabsChanged(e => {
+  const before = E;
+  render(e);
+  if (!$("#palette").hidden && searchesAddresses() && (before.active !== e.active || before.space !== e.space
+    || before.tabs.find(a => a.id === before.active)?.url !== e.tabs.find(a => a.id === e.active)?.url)) {
+    // Never offer a permission action for the site that just lost focus.
+    refreshPaletteSite(); renderList();
+  }
+});
 nav.onConfigChanged(applyConfig);
 nav.onDownloadsChanged(renderDownloads);
 nav.onOpenPalette((m, shot, id) => openPalette(m, "", shot, id));

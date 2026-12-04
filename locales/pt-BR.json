@@ -640,7 +640,7 @@
  "use the full path of a .md (Arc Data Export) or a .json (StorableSidebar)": "use o caminho completo de um .md (Arc Data Export) ou de um .json (StorableSidebar)",
  "invalid or too large file": "arquivo inválido ou grande demais",
  "not a valid JSON": "não é um JSON válido",
- "Arc: the format is undocumented and was not checked against a real file; every link found is imported (including unpinned tabs), as bookmarks, without the spaces": "Arc: o formato não é documentado e não foi verificado contra um arquivo real; são importados todos os links achados (inclusive abas não fixadas), como marcadores, sem os espaços",
+ "Arc links are imported as bookmarks only. This import does not restore spaces, tab order, pinning, preferences, history, passwords, and signed-in sessions.": "Os links do Arc são importados apenas como favoritos. Esta importação não restaura espaços, ordem e fixação das abas, preferências, histórico, senhas ou sessões autenticadas.",
  "unknown source type": "tipo de fonte desconhecido",
  "unknown source: list the sources again": "fonte desconhecida: liste as fontes de novo",
  "add commands to the command bar and run isolated code (no network, no files) when you use them": "adicionar comandos à barra de comandos e rodar código isolado (sem rede, sem arquivos) quando você os usar",
@@ -1080,5 +1080,17 @@
  "Show file": "Mostrar arquivo",
  "Open installer": "Abrir instalador",
  "The installer could not be downloaded, verified or opened. No update was applied.": "Não foi possível baixar, verificar ou abrir o instalador. Nenhuma atualização foi aplicada.",
- "Version {0} is available. Open the command bar and choose «Update app».": "A versão {0} está disponível. Abra a barra de comandos e escolha «Atualizar»."
+ "Version {0} is available. Open the command bar and choose «Update app».": "A versão {0} está disponível. Abra a barra de comandos e escolha «Atualizar».",
+  "Invalid structured Arc import": "Importação estruturada do Arc inválida",
+  "Ignored: passwords, cookies, tokens, history, and signed-in sessions.": "Ignorados: senhas, cookies, tokens, histórico e sessões autenticadas.",
+  "{0} invalid entries or unsupported preferences ignored.": "{0} itens inválidos ou preferências incompatíveis foram ignorados.",
+  "Enable tab restoration before importing open tabs.": "Ative a restauração de abas antes de importar abas abertas.",
+  "Not enough room to import these Arc spaces or tabs without dropping local data.": "Não há espaço para importar estes espaços ou abas do Arc sem descartar dados locais.",
+  "Leave factory mode before importing preferences.": "Saia do modo de fábrica antes de importar preferências.",
+  "Spaces and tabs (pinned tabs are grouped first)": "Espaços e abas (abas fixadas aparecem primeiro)",
+  "Preferences (replace these settings)": "Preferências (substituem estas configurações)",
+  "[Pinned] ": "[Fixada] ",
+  "{0} new spaces": "{0} novos espaços",
+  "{0} preferences imported": "{0} preferências importadas",
+  "Only a COPY was read: nothing was changed in the other browser. Existing spaces, tabs and bookmarks are kept. Any preference changes are listed above. Passwords are not imported. The data stays only on this computer.": "Só uma CÓPIA foi lida. Nada mudou no outro navegador. Seus espaços, abas e favoritos são mantidos. As mudanças de preferências estão listadas acima. Senhas não são importadas. Os dados ficam só neste computador."
 }

@@ -9,7 +9,7 @@
   "main": "src/boot.js",
   "scripts": {
     "start": "node scripts/dev-app-name.js && electron .",
-    "test": "node --test test/url.test.js test/copilot-provider.test.mjs",
+    "test": "node --test test/arc-import.test.js test/url.test.js test/copilot-provider.test.mjs",
     "selftest": "electron . --test",
     "measure": "electron . --measure",
     "check": "electron . --check",

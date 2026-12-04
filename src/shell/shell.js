@@ -93,12 +93,16 @@ function openImportReview(res) {
   $("#review-title").textContent = tr("Import from {0}", r.source.name);
   const option = (idc, label, n, sample) => el("div", { className: "rev-block" }, el("label", { className: "rev-option" }, el("input", { type: "checkbox", id: idc, checked: n > 0, disabled: n === 0 }), el("b", { textContent: ` ${label}: ${n}` })),
     ...sample.map(x => el("div", { className: "rev-item", textContent: x })));
-  fillBody(body, 
+  const arcSpaces = r.arc?.spaces || [], prefs = Object.entries(r.arc?.preferences || {});
+  fillBody(body,
+    arcSpaces.length ? option("imp-spaces", tr("Spaces and tabs (pinned tabs are grouped first)"), arcSpaces.length,
+      arcSpaces.flatMap(s => [s.name, ...s.tabs.map(t => `  ${t.pinned ? tr("[Pinned] ") : ""}${t.label}`)])) : null,
+    prefs.length ? option("imp-prefs", tr("Preferences (replace these settings)"), prefs.length, prefs.map(([key, value]) => `${key}: ${value}`)) : null,
     option("imp-bookmarks", tr("Favorites (become bookmarks, with the folder they came from)"), r.bookmarks.n, r.bookmarks.sample),
     option("imp-history", tr("History (the most recent pages)"), r.history.n, r.history.sample),
     r.warnings.length ? el("div", { className: "rev-block rev-alert" }, el("b", { textContent: tr("Warnings") }), ...r.warnings.map(x => el("div", { className: "rev-item", textContent: x }))) : null,
-    el("p", { className: "rev-note", textContent: tr("Only a COPY was read: nothing was changed in the other browser. Nothing will be deleted here: what you already have stays as it is and only what is new gets in. Passwords are not imported. The data stays only on this computer.") }));
-  $("#review-yes").textContent = tr("Import"); $("#review-yes").disabled = r.bookmarks.n + r.history.n === 0;
+    el("p", { className: "rev-note", textContent: tr("Only a COPY was read: nothing was changed in the other browser. Existing spaces, tabs and bookmarks are kept. Any preference changes are listed above. Passwords are not imported. The data stays only on this computer.") }));
+  $("#review-yes").textContent = tr("Import"); $("#review-yes").disabled = r.bookmarks.n + r.history.n + arcSpaces.length + prefs.length === 0;
   $("#review").hidden = false; nav.palette(true);
   $("#review-no").focus();
 }
@@ -356,14 +360,14 @@ function closeReview(accept) {
     return;
   }
   if (reviewType === "agent-result") { const id = agentChange; closeAgentOverlay(); if (!accept && id) nav.agentUndo(id).then(x => showNotice(tr("Agent"), x.ok ? tr("change undone") : x.error)); return; }
-  const id = reviewId, kind = reviewType, choice = { bookmarks: $("#imp-bookmarks")?.checked === true, history: $("#imp-history")?.checked === true };
+  const id = reviewId, kind = reviewType, choice = { spaces: $("#imp-spaces")?.checked === true, preferences: $("#imp-prefs")?.checked === true, bookmarks: $("#imp-bookmarks")?.checked === true, history: $("#imp-history")?.checked === true };
   reviewId = null; $("#review").hidden = true; nav.palette(false);
   if (kind === "import") {
     if (!accept) { nav.importDiscard(id); return; }
     nav.importApply(id, choice).then(x => {
       if (!x.ok) { showNotice(tr("Import"), x.error); return; }
       const m = x.result.bookmarks, h = x.result.history;
-      showNotice(tr("Import"), [m ? tr("{0} new bookmarks", m.added) : null, h ? tr("{0} new pages in the history", h.added) : null].filter(Boolean).join(", ") || tr("nothing was chosen"));
+      showNotice(tr("Import"), [x.result.spaces ? tr("{0} new spaces", x.result.spaces) : null, x.result.preferences ? tr("{0} preferences imported", x.result.preferences) : null, m ? tr("{0} new bookmarks", m.added) : null, h ? tr("{0} new pages in the history", h.added) : null].filter(Boolean).join(", ") || tr("nothing was chosen"));
     });
     return;
   }

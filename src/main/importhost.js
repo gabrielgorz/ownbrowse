@@ -70,7 +70,7 @@ module.exports = function createImporter({ TEST_MODE }) {
   const readJson = filePath => { const st = fs.statSync(filePath); if (st.size > MAX_JSON) throw new Error(tr("file too large")); return JSON.parse(fs.readFileSync(filePath, "utf8")); };
 
   function readSource(f) {
-    const warnings = []; let bookmarks = [], history = [];
+    const warnings = []; let bookmarks = [], history = [], arc = null;
     const attempt = (labelText, fn) => { try { fn(); } catch (e) { warnings.push(`${labelText}: ${e.message}`); } };
     if (f.kind === "chromium") {
       if (exists(path.join(f.dir, tr("Bookmarks")))) attempt("bookmarks", () => { bookmarks = I.chromiumBookmarks(readJson(path.join(f.dir, tr("Bookmarks")))); });
@@ -88,12 +88,23 @@ module.exports = function createImporter({ TEST_MODE }) {
         if (!path.isAbsolute(filePath) || ![".md", ".markdown", ".json"].includes(ext)) throw new Error(tr("use the full path of a .md (Arc Data Export) or a .json (StorableSidebar)"));
         const st = fs.statSync(filePath); if (!st.isFile() || st.size > MAX_ARC_FILE) throw new Error(tr("invalid or too large file"));
         const text = fs.readFileSync(filePath, "utf8");
-        if (ext === ".json") { let j; try { j = JSON.parse(text); } catch { throw new Error(tr("not a valid JSON")); } bookmarks = I.arcJson(j); } else bookmarks = I.arcMarkdown(text);
-        warnings.push(tr("Arc: the format is undocumented and was not checked against a real file; every link found is imported (including unpinned tabs), as bookmarks, without the spaces"));
+        if (ext === ".json") {
+          let j; try { j = JSON.parse(text); } catch { throw new Error(tr("not a valid JSON")); }
+          const parsed = I.arcStructured(j);
+          if (parsed) {
+            const { bookmarks: favorites, ignored, ...structured } = parsed;
+            arc = structured; bookmarks = favorites;
+            warnings.push(tr("Ignored: passwords, cookies, tokens, history, and signed-in sessions."));
+            if (ignored) warnings.push(tr("{0} invalid entries or unsupported preferences ignored.", ignored));
+            return;
+          }
+          bookmarks = I.arcJson(j);
+        } else bookmarks = I.arcMarkdown(text);
+        warnings.push(tr("Arc links are imported as bookmarks only. This import does not restore spaces, tab order, pinning, preferences, history, passwords, and signed-in sessions."));
       });
     } else throw new Error(tr("unknown source type"));
-    if (!bookmarks.length && !history.length && warnings.length) throw new Error(warnings.join("; "));
-    return { bookmarks, history, warnings };
+    if (!bookmarks.length && !history.length && !arc?.spaces.length && !Object.keys(arc?.preferences || {}).length && warnings.length) throw new Error(warnings.join("; "));
+    return { bookmarks, history, warnings, arc };
   }
 
   // Reads a DISCOVERED source (by id) or a file the person picked. Keeps the result; nothing is imported yet.
@@ -103,7 +114,13 @@ module.exports = function createImporter({ TEST_MODE }) {
     else { source = knownSources.get(String(id)); if (!source) throw new Error(tr("unknown source: list the sources again")); }
     const r = readSource(source), rev = nextId++;
     pendingMap.set(rev, { ...r, name: source.name });
-    return { id: rev, source: { name: source.name, kind: source.kind }, bookmarks: { n: r.bookmarks.length, sample: I.sample(r.bookmarks) }, history: { n: r.history.length, sample: I.sample(r.history) }, warnings: r.warnings };
+    const arc = r.arc && {
+      preferences: r.arc.preferences,
+      spaces: r.arc.spaces.map(s => ({ name: s.name, tabs: s.tabs.map(t => ({ label: I.sample([t])[0], pinned: t.pinned })) })),
+    };
+    return { id: rev, source: { name: source.name, kind: source.kind },
+      bookmarks: { n: r.bookmarks.length, sample: I.sample(r.bookmarks, arc ? r.bookmarks.length : undefined) },
+      history: { n: r.history.length, sample: I.sample(r.history) }, warnings: r.warnings, arc };
   }
   const consume = id => { const p = pendingMap.get(id); pendingMap.delete(id); return p || null; };
   const discard = id => pendingMap.delete(id);

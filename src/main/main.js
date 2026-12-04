@@ -1855,16 +1855,59 @@ async function selftest() {
       return { x, y, hit: tab.contains(document.elementFromPoint(x, y)) };
     })()`);
     const nativeHidden = !inWindow.size;
-    if (peekOpened && point.hit) {
-      const { x, y } = point;
-      for (const type of ["mouseMove", "mouseDown", "mouseUp"]) win.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
+    const peekNative = () => ({
+      active, peeking, palette, attached: win.contentView.children.includes(peekTarget.view),
+      tracked: inWindow.has(peekTarget.view), bounds: peekTarget.view.getBounds(),
+    });
+    let beforeSelection, afterSelection, renderer, rendererClosed;
+    const beforePeekSelect = (_e, id) => { if (id === peekTarget.id) beforeSelection ??= peekNative(); };
+    const afterPeekSelect = (_e, id) => { if (id === peekTarget.id) afterSelection ??= peekNative(); };
+    // IPC listeners run synchronously around activateTab, before any renderer dismissal can be handled.
+    ipcMain.prependListener("select-tab", beforePeekSelect);
+    ipcMain.on("select-tab", afterPeekSelect);
+    try {
+      await js(`window.peekTest = (() => {
+        const sidebar = document.querySelector("#sidebar");
+        const leaving = [], timers = [], schedule = window.setTimeout;
+        const leave = event => {
+          if (event.target === sidebar || event.target === document.documentElement)
+            leaving.push(event.target.id || event.target.tagName);
+        };
+        window.addEventListener("mouseleave", leave, true);
+        window.setTimeout = (fn, delay, ...args) => schedule(fn === endPeek || fn === finishPeek ? (...values) => {
+          timers.push(delay);
+          fn(...values);
+        } : fn, delay, ...args);
+        return {
+          read: () => ({ active: E.active, peeking: isPeeking(), wanted: peekWanted,
+            out: document.body.classList.contains("sidebar-peek-out"),
+            backdrop: !!document.documentElement.style.getPropertyValue("--peek-shot"), leaving, timers }),
+          stop: () => { window.removeEventListener("mouseleave", leave, true); window.setTimeout = schedule; },
+        };
+      })(); undefined`);
+      if (peekOpened && point.hit) {
+        const { x, y } = point;
+        for (const type of ["mouseMove", "mouseDown", "mouseUp"]) win.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
+      }
+      if (await until(() => afterSelection)) {
+        rendererClosed = await until(async () => {
+          renderer = await js("window.peekTest.read()");
+          return renderer.active === peekTarget.id && !renderer.peeking && !renderer.wanted && !renderer.out && !renderer.backdrop;
+        });
+      } else renderer = await js("window.peekTest.read()");
+    } finally {
+      ipcMain.removeListener("select-tab", beforePeekSelect);
+      ipcMain.removeListener("select-tab", afterPeekSelect);
+      await js("window.peekTest?.stop(); delete window.peekTest");
     }
-    const switched = await until(() => active === peekTarget.id && inWindow.has(peekTarget.view) &&
-      js("!document.body.classList.contains('sidebar-peek')"), 700);
-    ok("Sidebar peek: clicking a tab mounts its native view and closes peek without moving the pointer",
-      peekBoundsReady && peekOpened && point.hit && nativeHidden && switched &&
-      JSON.stringify(peekBounds) === JSON.stringify(peekTarget.view.getBounds()),
-      JSON.stringify({ peekOpened, point, nativeHidden, selected: active === peekTarget.id, peeking, switched }));
+    ok("Sidebar peek: the click attaches and positions the native view in the selection IPC",
+      peekBoundsReady && peekOpened && point.hit && nativeHidden && beforeSelection?.active === peekOriginal.id &&
+      beforeSelection.peeking && !beforeSelection.attached && !beforeSelection.tracked &&
+      afterSelection?.active === peekTarget.id && !afterSelection.peeking && afterSelection.attached && afterSelection.tracked &&
+      JSON.stringify(peekBounds) === JSON.stringify(afterSelection.bounds),
+      JSON.stringify({ peekBoundsReady, peekOpened, point, nativeHidden, beforeSelection, afterSelection, final: peekNative() }));
+    ok("Sidebar peek: the renderer clears peek without waiting for mouseleave timers",
+      rendererClosed && renderer.timers.length === 0, JSON.stringify(renderer));
     activateTab(peekOriginal.id);
     split(peekTarget.id);
     const peekWC = peekOriginal.view.webContents, captureBeforePeek = peekWC.capturePage;

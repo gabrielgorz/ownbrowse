@@ -16,6 +16,20 @@ test("problem report: the website links directly to the blank composer without t
   assert.match(html, /<a class="btn ghost" href="https:\/\/github\.com\/gabrielgorz\/ownbrowse\/issues\/new">Report a problem<\/a>/);
 });
 
+test("improvement: app and website open the same public draft with prompts and no device data", () => {
+  const { improvementUrl } = require("../src/main/problemreport.js");
+  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "../site/index.html"), "utf8");
+  const siteLink = html.match(/href="([^"]+)">Suggest an improvement<\/a>/);
+  assert.ok(siteLink, "site has a suggestion fallback");
+  for (const href of [improvementUrl(), siteLink[1]]) {
+    const url = new URL(href);
+    assert.equal(url.origin + url.pathname, "https://github.com/gabrielgorz/ownbrowse/issues/new");
+    assert.deepStrictEqual([...url.searchParams], [
+      ["body", "Request type: Improvement\n\nWhat are you trying to achieve?\n\nWhat is your current workaround?\n\nWhat outcome would you like?"],
+    ]);
+  }
+});
+
 test("resolve: domain, search, dangerous scheme", () => {
   assert.equal(resolve("github.com"), "https://github.com/");
   assert.equal(resolve("localhost:3000/x"), "http://localhost:3000/x");

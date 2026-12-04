@@ -1,7 +1,7 @@
 // Main process: window, spaces, tabs (one WebContentsView per tab), key menu and the watcher of the config files/.
 // Runs the same on macOS, Windows and Linux: it only uses `path` paths, "CommandOrControl" shortcuts and nothing system-specific.
 const i18n = require("./i18n.js"); const { tr } = i18n;
-const { problemReportUrl } = require("./problemreport.js");
+const { problemReportUrl, improvementUrl } = require("./problemreport.js");
 const UPDATES = require("./updates.js");
 const BR = require("./branding.js");
 const WELCOME = require("./welcome.js");
@@ -377,25 +377,45 @@ const HANDLERS = {
   "reload": () => activeWC()?.reload(), "back": () => activeWC()?.navigationHistory.goBack(), "forward": () => activeWC()?.navigationHistory.goForward(),
   "next-tab": () => go(1), "previous-tab": () => go(-1), "inspect-interface": () => win.webContents.toggleDevTools(),
 };
-async function reportProblem() {
+function reportProblem() {
   const osName = MAC ? "macOS" : process.platform === "win32" ? "Windows" : os.type();
-  const url = problemReportUrl(codeVersion(), osName, process.getSystemVersion(), os.machine());
+  return confirmIssueDraft(
+    problemReportUrl(codeVersion(), osName, process.getSystemVersion(), os.machine()),
+    tr("Report a problem"),
+    tr("Only the details below are prefilled. Review, edit and submit the report on GitHub."),
+    tr("GitHub could not be opened. Use the Report a problem link on the Ownbrowse website."),
+  );
+}
+
+function suggestImprovement() {
+  return confirmIssueDraft(
+    improvementUrl(tr),
+    tr("Suggest an improvement"),
+    tr("No device details are prefilled. Review, edit and submit the suggestion on GitHub."),
+    tr("GitHub could not be opened. Use the Suggest an improvement link on the Ownbrowse website."),
+  );
+}
+
+async function confirmIssueDraft(url, title, description, fallback) {
   const { response } = await dialog.showMessageBox(win, {
-    type: "info", title: tr("Report a problem"),
+    type: "info", title,
     message: tr("Open a public issue draft on GitHub?"),
-    detail: tr("Only the details below are prefilled. Review, edit and submit the report on GitHub.") + "\n\n" + new URL(url).searchParams.get("body"),
+    detail: description + "\n\n" + new URL(url).searchParams.get("body"),
     buttons: [tr("Cancel"), tr("Open GitHub")], defaultId: 0, cancelId: 0,
   });
   if (response !== 1) return;
   try { await shell.openExternal(url); }
-  catch { dialog.showErrorBox(tr("Report a problem"), tr("GitHub could not be opened. Use the Report a problem link on the Ownbrowse website.")); }
+  catch { dialog.showErrorBox(title, fallback); }
 }
 
-function reportProblemFromShell(e, ...args) {
+const issueDraftFromShell = openDraft => (e, ...args) => {
   if (!win || win.isDestroyed() || e.sender !== win.webContents || e.senderFrame !== win.webContents.mainFrame || args.length) return;
-  return reportProblem();
-}
+  return openDraft();
+};
+const reportProblemFromShell = issueDraftFromShell(reportProblem);
+const suggestImprovementFromShell = issueDraftFromShell(suggestImprovement);
 ipcMain.handle("report-problem", reportProblemFromShell);
+ipcMain.handle("suggest-improvement", suggestImprovementFromShell);
 
 function buildMenu() {
   // On Windows and Linux the browser shortcuts use Ctrl, and the terminal NEEDS Ctrl+R/L/D/W/F...: with a terminal focused the menu has no shortcuts (only the emergency exit applies).
@@ -404,7 +424,10 @@ function buildMenu() {
   const edit = MAC ? [{ role: "appMenu" }] : [];
   const emergency = { label: tr("Restore default settings"), accelerator: EMERGENCY_KEY, click: restoreConfig };   // pinned: keys.json does not touch it
   Menu.setApplicationMenu(Menu.buildFromTemplate([...edit, { label: "Ownbrowse", submenu: [...items, { type: "separator" }, emergency] }, { role: "editMenu" },
-    ...(MAC ? [{ id: "help", label: tr("Help"), submenu: [{ id: "report-problem", label: tr("Report a problem"), click: reportProblem }] }] : []),
+    ...(MAC ? [{ id: "help", label: tr("Help"), submenu: [
+      { id: "report-problem", label: tr("Report a problem"), click: reportProblem },
+      { id: "suggest-improvement", label: tr("Suggest an improvement"), click: suggestImprovement },
+    ] }] : []),
   ]));
 }
 
@@ -1343,36 +1366,43 @@ async function selftest() {
   const settingsPath = path.join(CONFIG, "settings.json"), settingsOrig = fs.readFileSync(settingsPath, "utf8"), css = path.join(CONFIG, "style.css"), cssOrig = fs.readFileSync(css, "utf8");
   // [selftest:report-problem] Intercept the native prompt and external handoff without visiting GitHub.
   async function reportProblemChecks() {
-    const item = Menu.getApplicationMenu().getMenuItemById("help")?.submenu.getMenuItemById("report-problem");
-    ok("report problem: macOS has native Help and Windows/Linux preserve the hidden menu", MAC ? !!item : !item && !win.isMenuBarVisible());
+    const help = Menu.getApplicationMenu().getMenuItemById("help")?.submenu;
     const show = dialog.showMessageBox, open = shell.openExternal;
-    let response = 0, preview, opened;
+    let response, preview, opened;
     dialog.showMessageBox = async (_win, options) => { preview = options; return { response }; };
     shell.openExternal = async url => { opened = new URL(url); };
     try {
       const sender = win.webContents, senderFrame = sender.mainFrame;
-      await reportProblemFromShell({ sender: {}, senderFrame });
-      await reportProblemFromShell({ sender, senderFrame: {} });
-      await reportProblemFromShell({ sender, senderFrame }, "unexpected");
-      ok("report problem: IPC rejects other senders, subframes and any arguments", !preview && !opened);
-      if (item) {
-        await item.click({}, win);
-        ok("report problem: native Help opens the confirmation and cancel never opens GitHub", preview?.cancelId === 0 && !opened);
-        preview = null;
-      }
-      await js("openSettings()");
-      await js('document.querySelector("#cfg-report-problem")?.click()');
-      ok("report problem: Settings opens the confirmation and cancel never opens GitHub",
-        await until(() => !!preview) && preview.cancelId === 0 && !opened);
-      response = 1;
-      await js('document.querySelector("#cfg-report-problem")?.click()');
-      await until(() => !!opened);
       const osName = MAC ? "macOS" : process.platform === "win32" ? "Windows" : os.type();
-      const body = `Ownbrowse version: ${codeVersion()}\nOS: ${osName} ${process.getSystemVersion()}\nArchitecture: ${os.machine()}`;
-      ok("report problem: confirmation opens only the previewed details in the public composer",
-        opened?.origin + opened?.pathname === "https://github.com/gabrielgorz/ownbrowse/issues/new" &&
-        JSON.stringify([...opened.searchParams]) === JSON.stringify([["body", body]]) &&
-        preview.detail.endsWith("\n\n" + body));
+      await js("openSettings()");
+      for (const [id, handler, body] of [
+        ["report-problem", reportProblemFromShell, `Ownbrowse version: ${codeVersion()}\nOS: ${osName} ${process.getSystemVersion()}\nArchitecture: ${os.machine()}`],
+        ["suggest-improvement", suggestImprovementFromShell, new URL(improvementUrl(tr)).searchParams.get("body")],
+      ]) {
+        response = 0; preview = null; opened = null;
+        const item = help?.getMenuItemById(id);
+        ok(`${id}: macOS has native Help and Windows/Linux preserve the hidden menu`, MAC ? !!item : !help && !win.isMenuBarVisible());
+        await handler({ sender: {}, senderFrame });
+        await handler({ sender, senderFrame: {} });
+        await handler({ sender, senderFrame }, "unexpected");
+        ok(`${id}: IPC rejects other senders, subframes and any arguments`, !preview && !opened);
+        if (item) {
+          await item.click({}, win);
+          ok(`${id}: native Help previews the draft and cancellation never opens GitHub`, preview?.cancelId === 0 && preview.detail.endsWith("\n\n" + body) && !opened);
+          preview = null;
+        }
+        const click = () => js(`document.querySelector("#cfg-${id}")?.click()`);
+        await click();
+        ok(`${id}: Settings opens the confirmation and cancel never opens GitHub`,
+          await until(() => !!preview) && preview.defaultId === 0 && preview.cancelId === 0 && !opened);
+        response = 1;
+        await click();
+        await until(() => !!opened);
+        ok(`${id}: confirmation opens only the previewed body in the public composer`,
+          opened?.origin + opened?.pathname === "https://github.com/gabrielgorz/ownbrowse/issues/new" &&
+          JSON.stringify([...opened.searchParams]) === JSON.stringify([["body", body]]) &&
+          preview.detail.endsWith("\n\n" + body));
+      }
     } finally {
       dialog.showMessageBox = show; shell.openExternal = open;
       await js("closeAgentOverlay()");

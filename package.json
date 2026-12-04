@@ -1,6 +1,6 @@
 {
   "name": "ownbrowse",
-  "version": "0.2.12",
+  "version": "0.2.13",
   "ownbrowse": {
     "updateRepo": "gabrielgorz/ownbrowse",
     "codeUpdate": false
@@ -52,7 +52,16 @@
       "output": "dist"
     },
     "mac": {
-      "protocols": [{ "name": "Web URL", "schemes": ["http", "https"], "role": "Viewer" }],
+      "protocols": [
+        {
+          "name": "Web URL",
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "role": "Viewer"
+        }
+      ],
       "target": [
         "dmg"
       ],

@@ -2,6 +2,20 @@ const test = require("node:test");
 const assert = require("node:assert");
 const { resolve, isAllowed, validateSettings, validateKeys, cleanState, futureState } = require("../src/main/url.js");
 
+test("problem report: only the exact app and system details are encoded", () => {
+  const { problemReportUrl } = require("../src/main/problemreport.js");
+  const url = new URL(problemReportUrl("0.2.9+build.42", "macOS", "15.7.3", "arm64", "private"));
+  assert.equal(url.origin + url.pathname, "https://github.com/gabrielgorz/ownbrowse/issues/new");
+  assert.deepStrictEqual([...url.searchParams], [
+    ["body", "Ownbrowse version: 0.2.9+build.42\nOS: macOS 15.7.3\nArchitecture: arm64"],
+  ]);
+});
+
+test("problem report: the website links directly to the blank composer without the app", () => {
+  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "../site/index.html"), "utf8");
+  assert.match(html, /<a class="btn ghost" href="https:\/\/github\.com\/gabrielgorz\/ownbrowse\/issues\/new">Report a problem<\/a>/);
+});
+
 test("resolve: domain, search, dangerous scheme", () => {
   assert.equal(resolve("github.com"), "https://github.com/");
   assert.equal(resolve("localhost:3000/x"), "http://localhost:3000/x");

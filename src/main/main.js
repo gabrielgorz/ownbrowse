@@ -1,6 +1,7 @@
 // Main process: window, spaces, tabs (one WebContentsView per tab), key menu and the watcher of the config files/.
 // Runs the same on macOS, Windows and Linux: it only uses `path` paths, "CommandOrControl" shortcuts and nothing system-specific.
 const i18n = require("./i18n.js"); const { tr } = i18n;
+const { problemReportUrl } = require("./problemreport.js");
 const UPDATES = require("./updates.js");
 const BR = require("./branding.js");
 const WELCOME = require("./welcome.js");
@@ -376,13 +377,35 @@ const HANDLERS = {
   "reload": () => activeWC()?.reload(), "back": () => activeWC()?.navigationHistory.goBack(), "forward": () => activeWC()?.navigationHistory.goForward(),
   "next-tab": () => go(1), "previous-tab": () => go(-1), "inspect-interface": () => win.webContents.toggleDevTools(),
 };
+async function reportProblem() {
+  const osName = MAC ? "macOS" : process.platform === "win32" ? "Windows" : os.type();
+  const url = problemReportUrl(codeVersion(), osName, process.getSystemVersion(), os.machine());
+  const { response } = await dialog.showMessageBox(win, {
+    type: "info", title: tr("Report a problem"),
+    message: tr("Open a public issue draft on GitHub?"),
+    detail: tr("Only the details below are prefilled. Review, edit and submit the report on GitHub.") + "\n\n" + new URL(url).searchParams.get("body"),
+    buttons: [tr("Cancel"), tr("Open GitHub")], defaultId: 0, cancelId: 0,
+  });
+  if (response !== 1) return;
+  try { await shell.openExternal(url); }
+  catch { dialog.showErrorBox(tr("Report a problem"), tr("GitHub could not be opened. Use the Report a problem link on the Ownbrowse website.")); }
+}
+
+function reportProblemFromShell(e, ...args) {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents || e.senderFrame !== win.webContents.mainFrame || args.length) return;
+  return reportProblem();
+}
+ipcMain.handle("report-problem", reportProblemFromShell);
+
 function buildMenu() {
   // On Windows and Linux the browser shortcuts use Ctrl, and the terminal NEEDS Ctrl+R/L/D/W/F...: with a terminal focused the menu has no shortcuts (only the emergency exit applies).
   const inTerminal = !MAC && activeTab()?.kind === "terminal";
   const items = Object.entries(cfg.keys || {}).map(([keyName, action]) => ({ label: action, ...(inTerminal ? {} : { accelerator: keyName }), click: HANDLERS[action] }));
   const edit = MAC ? [{ role: "appMenu" }] : [];
   const emergency = { label: tr("Restore default settings"), accelerator: EMERGENCY_KEY, click: restoreConfig };   // pinned: keys.json does not touch it
-  Menu.setApplicationMenu(Menu.buildFromTemplate([...edit, { label: "Ownbrowse", submenu: [...items, { type: "separator" }, emergency] }, { role: "editMenu" }]));
+  Menu.setApplicationMenu(Menu.buildFromTemplate([...edit, { label: "Ownbrowse", submenu: [...items, { type: "separator" }, emergency] }, { role: "editMenu" },
+    ...(MAC ? [{ id: "help", label: tr("Help"), submenu: [{ id: "report-problem", label: tr("Report a problem"), click: reportProblem }] }] : []),
+  ]));
 }
 
 // ---------------------------------------------------------------- tabs
@@ -1318,6 +1341,47 @@ async function selftest() {
   const checks = [];
   const ok = (name, cond, extra = "") => { checks.push(cond); console.log(`  ${cond ? "ok    " : tr("FAILED")}  ${name}${extra ? " (" + extra + ")" : ""}`); };
   const settingsPath = path.join(CONFIG, "settings.json"), settingsOrig = fs.readFileSync(settingsPath, "utf8"), css = path.join(CONFIG, "style.css"), cssOrig = fs.readFileSync(css, "utf8");
+  // [selftest:report-problem] Intercept the native prompt and external handoff without visiting GitHub.
+  async function reportProblemChecks() {
+    const item = Menu.getApplicationMenu().getMenuItemById("help")?.submenu.getMenuItemById("report-problem");
+    ok("report problem: macOS has native Help and Windows/Linux preserve the hidden menu", MAC ? !!item : !item && !win.isMenuBarVisible());
+    const show = dialog.showMessageBox, open = shell.openExternal;
+    let response = 0, preview, opened;
+    dialog.showMessageBox = async (_win, options) => { preview = options; return { response }; };
+    shell.openExternal = async url => { opened = new URL(url); };
+    try {
+      const sender = win.webContents, senderFrame = sender.mainFrame;
+      await reportProblemFromShell({ sender: {}, senderFrame });
+      await reportProblemFromShell({ sender, senderFrame: {} });
+      await reportProblemFromShell({ sender, senderFrame }, "unexpected");
+      ok("report problem: IPC rejects other senders, subframes and any arguments", !preview && !opened);
+      if (item) {
+        await item.click({}, win);
+        ok("report problem: native Help opens the confirmation and cancel never opens GitHub", preview?.cancelId === 0 && !opened);
+        preview = null;
+      }
+      await js("openSettings()");
+      await js('document.querySelector("#cfg-report-problem")?.click()');
+      ok("report problem: Settings opens the confirmation and cancel never opens GitHub",
+        await until(() => !!preview) && preview.cancelId === 0 && !opened);
+      response = 1;
+      await js('document.querySelector("#cfg-report-problem")?.click()');
+      await until(() => !!opened);
+      const osName = MAC ? "macOS" : process.platform === "win32" ? "Windows" : os.type();
+      const body = `Ownbrowse version: ${codeVersion()}\nOS: ${osName} ${process.getSystemVersion()}\nArchitecture: ${os.machine()}`;
+      ok("report problem: confirmation opens only the previewed details in the public composer",
+        opened?.origin + opened?.pathname === "https://github.com/gabrielgorz/ownbrowse/issues/new" &&
+        JSON.stringify([...opened.searchParams]) === JSON.stringify([["body", body]]) &&
+        preview.detail.endsWith("\n\n" + body));
+    } finally {
+      dialog.showMessageBox = show; shell.openExternal = open;
+      await js("closeAgentOverlay()");
+    }
+  }
+  if (process.argv.includes("--test-report-problem")) {
+    try { await reportProblemChecks(); return exitApp(checks.every(Boolean) ? 0 : 1, "Problem report selftest finished"); }
+    catch (e) { return exitApp(1, String(e)); }
+  }
   // [selftest:copilot] Fake provider, built-in shell and synthetic config only.
   async function copilotChecks() {
     const contents = () => fs.readFileSync(css, "utf8"), original = contents();
@@ -1467,6 +1531,7 @@ async function selftest() {
       await paletteChecks(ok);
       return exitApp(checks.every(Boolean) ? 0 : 1, "Palette selftest finished");
     }
+    await reportProblemChecks();
     await wait(4000);
     security.set(true);   // the review/approval tests below run as a person who turned the lock ON; automatic mode (the default) has its own block at the end
     ok(tr("opens with one tab and the icon arrives as data: (the interface fetches nothing)"), await until(async () => tabs.length === 1 && /^https?:/.test(tabs[0].favicon || "") && (tabs[0].faviconData || "").startsWith("data:image/") && (await js("document.querySelector('.tab img.favicon, .fav img.favicon')?.src.startsWith('data:image/') === true")), 25000), (tabs[0]?.favicon || "").slice(0, 40));

@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("nav", {
   installPlugin: origin => ipcRenderer.invoke("plugin-install", origin), decidePlugin: (id, accept) => ipcRenderer.invoke("plugin-decide", id, accept), listPlugins: () => ipcRenderer.invoke("plugin-list"),
   pluginAction: (id, name) => ipcRenderer.invoke("plugin-action", id, name), listPluginPanels: () => ipcRenderer.invoke("plugin-panels"), openPluginPanel: (plugin, panel) => ipcRenderer.invoke("plugin-open-panel", plugin, panel), pluginCommands: () => ipcRenderer.invoke("plugin-commands"), runCommand: (plugin, command) => ipcRenderer.invoke("plugin-run-command", plugin, command),
   importDiscover: () => ipcRenderer.invoke("import-discover"), importRead: target => ipcRenderer.invoke("import-read", target), importApply: (id, choice) => ipcRenderer.invoke("import-apply", id, choice), importDiscard: id => ipcRenderer.send("import-discard", id),
+  reportProblem: () => ipcRenderer.invoke("report-problem"),
   copilotTokenOpen: () => ipcRenderer.send("copilot-token-open"),
   copilotPreview: (action, ...args) => ipcRenderer.invoke("copilot-preview", action, ...args),
   agentState: () => ipcRenderer.invoke("agent-state"), agentPrepare: () => ipcRenderer.invoke("agent-prepare"), agentApprove: id => ipcRenderer.invoke("agent-approve", id),

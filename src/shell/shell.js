@@ -242,6 +242,8 @@ async function openSettings() {   // the gear: preferences in groups; the approv
   const warning = el("div", { className: "rev-block rev-alert", hidden: requireApprovalState }, el("b", { textContent: tr("If you leave it off") }), el("div", { className: "rev-note", textContent: tr("A plugin, boost or terminal written by the AI agent (or by someone else) starts taking effect without you reading it. Installing a plugin is still your action, and the agent never installs anything. This choice is kept outside the folder the agent edits: it cannot change it.") }));
   box.addEventListener("change", () => { note.textContent = box.checked ? tr("On: you see and approve each plugin, boost and terminal before it takes effect.") : tr("Off (default): plugins you install, and boosts and terminals the agent proposes, take effect without an approval screen."); warning.hidden = box.checked; });   // the notes follow the switch
   openOverlay(tr("Settings"), [
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("Help") }),
+      el("button", { className: "rev-button", id: "cfg-report-problem", textContent: tr("Report a problem"), onclick: () => nav.reportProblem() })),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Appearance") }),
       row(tr("Theme"), select("cfg-theme", "theme", [["dark", tr("Dark")], ["light", tr("Light")], ["system", tr("Like the computer")]])),
       row(tr("Language"), select("cfg-language", "language", [["auto", tr("Automatic")], ["en", "English"], ["pt-BR", "Português (Brasil)"]])),

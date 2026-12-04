@@ -28,12 +28,11 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 body.custom-title #app { margin-top: 36px; height: calc(100% - 36px); }
 body.custom-title::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 36px; -webkit-app-region: drag; }
 /* macOS: the three window buttons sit over the top of the sidebar */
-body.mac #sidebar-top { padding-left: 74px; justify-content: space-between; -webkit-app-region: drag; }   /* even spacing: the buttons share the room left by the window buttons */
+body.mac #sidebar-top { padding-left: 74px; -webkit-app-region: drag; }   /* even spacing: the buttons share the room left by the window buttons */
 body.mac.native-fullscreen #sidebar-top { padding-left: 0; }
 body.mac #sidebar-top button { -webkit-app-region: no-drag; }
 #sidebar-top { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 28px; }
-body.windows #sidebar-top { justify-content: flex-start; }
-body.mac #sidebar-top { padding-top: 4px; }
+body:is(.mac, .windows) #sidebar-top { justify-content: space-between; padding-top: 4px; }
 .icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--text-soft); }
 .icon.bookmarked, .icon.bookmarked:hover { color: #f5c542; }
 .icon:disabled { opacity: .35; cursor: default; }
@@ -185,7 +184,7 @@ body.sidebar-collapsed.sidebar-peek.sidebar-peek-out[data-tab-layout="arc"] #sid
 @keyframes sidebar-in { from { transform: translateX(-100%); opacity: .4; } to { transform: none; opacity: 1; } }
 @keyframes sidebar-out { to { transform: translateX(-100%); opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { body.sidebar-collapsed.sidebar-peek[data-tab-layout="arc"] #sidebar, body.sidebar-collapsed.sidebar-peek.sidebar-peek-out[data-tab-layout="arc"] #sidebar { animation: none; } }
-body.sidebar-peek #content::before { filter: none; inset: 0; }
+body.sidebar-peek:has(#palette[hidden]) #content::before { background-image: var(--peek-shot, none); filter: none; inset: 0; }
 body.sidebar-peek #sidebar-reveal { display: none; }
 #sidebar-edge { position: fixed; left: 0; top: 0; bottom: 0; width: 8px; z-index: 6; }   /* hot zone: the mouse at the left edge shows the sidebar while it is collapsed */
 body:not(.sidebar-collapsed) #sidebar-edge, body.sidebar-peek #sidebar-edge { display: none; }

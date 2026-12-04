@@ -474,6 +474,7 @@ function state() {
 let splitView = null;   // { ids: [left, right] } or null
 const inWindow = new Set();
 let peeking = false;   // the collapsed sidebar is shown over a picture of the page (the page itself is hidden meanwhile)
+let peekRequest = 0, peekSelection;
 const visibleIds = () => palette || peeking ? [] : (splitView && splitView.ids.includes(active) ? splitView.ids : (active === null ? [] : [active]));
 const viewOf = id => { const a = tabs.find(a => a.id === id); return a?.failure ? undefined : a?.view; };
 function position() {
@@ -485,6 +486,10 @@ function position() {
   } else if (ids.length === 1) viewOf(ids[0])?.setBounds({ x: X, y: Y, width: W, height: H });
 }
 function sync() {   // puts in the window exactly the pages that should be there; the others leave (the native view would cover the interface)
+  if (peekSelection && (peekSelection.tab !== activeTab() || peekSelection.space !== space)) {
+    peekSelection = undefined;
+    peeking = false;
+  }
   const wants = new Set(visibleIds().map(viewOf).filter(Boolean));
   for (const v of [...inWindow]) if (!wants.has(v)) { try { win.contentView.removeChildView(v); } catch { /* already removed */ } inWindow.delete(v); }
   for (const v of wants) if (!inWindow.has(v)) { win.contentView.addChildView(v); try { v.setBorderRadius(10); } catch { /* unsupported version: square corner */ } inWindow.add(v); }
@@ -1088,11 +1093,24 @@ ipcMain.on("bookmark-toggle", (e, ...args) => {
   if (!win || win.isDestroyed() || e.sender !== win.webContents || e.senderFrame !== win.webContents.mainFrame || args.length) return;
   toggleBookmark();
 });
-ipcMain.handle("peek", async (_e, on) => {
-  // The peek reply has no revocation protocol and shares the palette's backdrop.
-  const tab = activeTab();
-  const shot = on && tab?.space === space && !PRIVATE.isPrivateSpace(space) ? await pageSnapshot(tab.view?.webContents, 1280) : "";
-  peeking = !!on; sync(); return shot;
+ipcMain.handle("peek", async (e, on) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents ||
+    e.senderFrame !== win.webContents.mainFrame || typeof on !== "boolean") return null;
+  const request = ++peekRequest;
+  if (!on) {
+    peekSelection = undefined;
+    if (peeking) { peeking = false; sync(); }
+    return "";
+  }
+  const context = syncPaletteContext();
+  // Peek frames are not revocable by interface clones. Never capture private pixels.
+  const shot = context.tab?.space === context.space && !PRIVATE.isPrivateSpace(context.space)
+    ? await pageSnapshot(context.view?.webContents, 1280) : "";
+  if (request !== peekRequest || win?.webContents !== e.sender || e.sender.isDestroyed() ||
+    context !== syncPaletteContext()) return null;
+  // The bundled shell clears its backdrop on the tab update. Legacy clones still close via peek(false).
+  if (context.ui.use === "default") peekSelection = context;
+  peeking = true; sync(); return shot;
 });
 let windowButtonsHidden = false;   // test hook: what we last asked of the macOS window buttons
 const BUTTONS_AT = { x: 16, y: 19 };
@@ -1786,16 +1804,94 @@ async function selftest() {
           body.classList.remove("mac");
           body.classList.add("windows");
           body.classList.toggle("custom-title", custom);
+          const bounds = row.getBoundingClientRect(), buttons = [...row.children].sort((a, b) => a.offsetLeft - b.offsetLeft);
+          const rects = buttons.map(button => button.getBoundingClientRect());
           return {
-            leadingGap: row.firstElementChild.getBoundingClientRect().left - row.getBoundingClientRect().left,
+            leadingGap: rects[0].left - bounds.left,
+            trailingGap: bounds.right - rects.at(-1).right,
+            gaps: rects.slice(1).map((rect, i) => rect.left - rects[i].right),
+            inset: getComputedStyle(row).paddingLeft,
+            order: buttons.map(button => button.id).join(","),
             appTop: app.getBoundingClientRect().top,
           };
         });
       } finally { body.className = original; }
     })()`);
-    ok("Windows sidebar: navigation uses the leading edge with either title bar",
-      windowsLayout.every(x => x.leadingGap === 0) && windowsLayout[0].appTop === 0 && windowsLayout[1].appTop === 36,
+    ok("Windows sidebar: Mac button order and full-width distribution without the traffic-light inset",
+      windowsLayout.every((x, i) => x.leadingGap === 0 && x.trailingGap === 0 && x.inset === "0px" &&
+        x.order === "sidebar-toggle,back,forward,reload" && x.gaps.every(gap => Math.abs(gap - x.gaps[0]) < 1) &&
+        x.appTop === i * 36),
       JSON.stringify(windowsLayout));
+    // [selftest:sidebar-peek] Click at viewport coordinates and leave the pointer there.
+    const peekOriginal = activeTab(), peekTarget = newTab("about:blank");
+    activateTab(peekOriginal.id);
+    await js("setSidebar(true)");
+    const peekBoundsReady = await until(() => peekOriginal.view.getBounds().x < 30);
+    const peekBounds = peekOriginal.view.getBounds();
+    await js("document.querySelector('#sidebar-edge').dispatchEvent(new MouseEvent('mouseenter'))");
+    const peekOpened = await until(() => peeking && js("document.body.classList.contains('sidebar-peek') && getComputedStyle(document.querySelector('#sidebar')).transform === 'none'"));
+    const point = await js(`(() => {
+      const tab = document.querySelector('#tabs [data-id="${peekTarget.id}"]');
+      const box = tab.getBoundingClientRect(), x = Math.round(box.left + 36), y = Math.round(box.top + box.height / 2);
+      return { x, y, hit: tab.contains(document.elementFromPoint(x, y)) };
+    })()`);
+    const nativeHidden = !inWindow.size;
+    if (peekOpened && point.hit) {
+      const { x, y } = point;
+      for (const type of ["mouseMove", "mouseDown", "mouseUp"]) win.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
+    }
+    const switched = await until(() => active === peekTarget.id && inWindow.has(peekTarget.view) &&
+      js("!document.body.classList.contains('sidebar-peek')"), 700);
+    ok("Sidebar peek: clicking a tab mounts its native view and closes peek without moving the pointer",
+      peekBoundsReady && peekOpened && point.hit && nativeHidden && switched &&
+      JSON.stringify(peekBounds) === JSON.stringify(peekTarget.view.getBounds()),
+      JSON.stringify({ peekOpened, point, nativeHidden, selected: active === peekTarget.id, peeking, switched }));
+    activateTab(peekOriginal.id);
+    split(peekTarget.id);
+    const peekWC = peekOriginal.view.webContents, captureBeforePeek = peekWC.capturePage;
+    let finishPeekCapture;
+    peekWC.capturePage = () => new Promise(resolve => { finishPeekCapture = resolve; });
+    try {
+      const pendingPeek = js("showPeek()");
+      const captureStarted = await until(() => !!finishPeekCapture, 300);
+      if (captureStarted) {
+        activateTab(peekTarget.id);
+        activateTab(peekOriginal.id);
+        finishPeekCapture(nativeImage.createFromBitmap(Buffer.from([0, 0, 255, 255]), { width: 1, height: 1 }));
+      }
+      await pendingPeek;
+      ok("Sidebar peek: an in-flight frame cannot hide the split or appear after switching away and back",
+        captureStarted && !peeking && [peekOriginal, peekTarget].every(tab => inWindow.has(tab.view)) &&
+        await js("!isPeeking() && !document.documentElement.style.getPropertyValue('--peek-shot')"));
+    } finally { peekWC.capturePage = captureBeforePeek; exitSplit(); }
+
+    const peekSpace = space, peekPrivateWarned = privateWarned;
+    privateWarned = true;
+    createSpace("Peek fixture", true);
+    const peekPrivate = space, privatePeekWC = activeTab().view.webContents;
+    const privateCapture = privatePeekWC.capturePage;
+    let capturedPrivate = false;
+    privatePeekWC.capturePage = () => { capturedPrivate = true; return Promise.resolve(nativeImage.createEmpty()); };
+    try {
+      await until(() => js(`E.space === ${peekPrivate}`));
+      await js("showPeek()");
+      ok("Sidebar peek: private spaces open without capturing any pixels",
+        peeking && !capturedPrivate && await js("isPeeking() && document.documentElement.style.getPropertyValue('--peek-shot') === 'none'"));
+      activateSpace(peekSpace);
+      ok("Sidebar peek: changing spaces restores the native view and clears the backdrop",
+        !peeking && inWindow.has(activeTab().view) &&
+        await until(() => js("!isPeeking() && !document.documentElement.style.getPropertyValue('--peek-shot')")));
+    } finally {
+      privatePeekWC.capturePage = privateCapture;
+      await closePrivateSpace(peekPrivate);
+      privateWarned = peekPrivateWarned;
+    }
+    await js("setSidebar(false)");
+    activateTab(peekOriginal.id);
+    closeTab(peekTarget.id);
+    if (process.argv.includes("--test-sidebar-peek")) {
+      return exitApp(checks.every(Boolean) ? 0 : 1, "Sidebar peek selftest finished");
+    }
     await js("document.querySelector('#config').click()");
     const importEntry = await until(() => js("!document.querySelector('#review').hidden && !!document.querySelector('#cfg-import')"));
     if (importEntry) await js("document.querySelector('#cfg-import').click()");

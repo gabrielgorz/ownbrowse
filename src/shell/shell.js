@@ -437,7 +437,7 @@ function applyConfig({ settings, css, errors, language, catalog, logo, factory }
   if (typeof factory === "boolean" && factory !== currentFactory) { currentFactory = factory; render(E); }   // the footer shows when it is on
   if ((logo || "") !== currentLogo) { currentLogo = logo || ""; render(E); }   // the logo (a data: URL from the main process) changed
   if (language && language !== currentLanguage) { currentLanguage = language; setCatalog(catalog); render(E); if (!$("#palette").hidden) renderList(); }   // the language changed: static texts and everything drawn from state are redone
-  if (settings) { currentSettings = settings; document.body.dataset.tabLayout = settings.tab_layout; document.body.dataset.favoritesView = settings.favorites_view === "list" ? "list" : "icons"; }
+  if (settings) { currentSettings = settings; document.body.dataset.tabLayout = settings.tab_layout; if (settings.tab_layout !== "arc" && (peekWanted || isPeeking())) finishPeek(); document.body.dataset.favoritesView = settings.favorites_view === "list" ? "list" : "icons"; }
   if (settings) $("#quick-links").replaceChildren(...(Array.isArray(settings.quick_links) ? settings.quick_links : []).map(l => el("button", { className: "quick-link", title: l.title, onclick: () => nav.open(l.url, "new") }, initial({ title: l.title, url: l.url }), el("span", { className: "quick-title", textContent: l.title }))));   // buttons the person (or the agent) listed in settings.json
   $("#user-style").textContent = css || "";
   const x = $("#error"); x.hidden = !(errors && errors.length); x.textContent = (errors || []).join("\n");
@@ -670,7 +670,13 @@ for (const [id, ic, mode] of [["#notes", "note", "notes"], ["#notes2", "note", "
 // Collapsible sidebar (arc layout): the choice is a per-person convenience kept in ui.json (main process).
 const syncWindowButtons = () => nav.windowButtons(!document.body.classList.contains("sidebar-collapsed") || document.body.classList.contains("sidebar-peek"));   // the macOS window buttons go away with the sidebar
 nav.onNativeFullscreen(fullscreen => document.body.classList.toggle("native-fullscreen", fullscreen));
-function setSidebar(collapsed) { document.body.classList.toggle("sidebar-collapsed", collapsed); if (typeof endPeek === "function") endPeek(); $("#sidebar-reveal").hidden = !collapsed; nav.uiSet({ sidebarCollapsed: collapsed }); syncWindowButtons(); }
+function setSidebar(collapsed) {
+  document.body.classList.toggle("sidebar-collapsed", collapsed);
+  $("#sidebar-reveal").hidden = !collapsed;
+  nav.uiSet({ sidebarCollapsed: collapsed });
+  if (peekWanted || isPeeking()) { measureArea(); finishPeek(); }
+  else syncWindowButtons();
+}
 const toggleSidebar = () => { if (document.body.dataset.tabLayout === "arc") setSidebar(!document.body.classList.contains("sidebar-collapsed")); };
 for (const id of ["#sidebar-toggle", "#sidebar-reveal"]) { $(id).replaceChildren(icon("sidebar")); $(id).onclick = toggleSidebar; }
 nav.onToggleSidebar(toggleSidebar);
@@ -691,12 +697,47 @@ function setSidebarWidth(px) {
   r.addEventListener("pointerup", stop); r.addEventListener("pointercancel", stop);
   r.addEventListener("dblclick", () => { setSidebarWidth(null); nav.uiSet({ sidebarWidth: null }); }); }
 // Collapsed: the mouse at the left edge shows the sidebar for a moment (it goes away when the mouse leaves it).
-let peekTimer, peekWanted = false;
-let outTimer;
-const showPeek = async () => { clearTimeout(peekTimer); clearTimeout(outTimer); document.body.classList.remove("sidebar-peek-out"); peekWanted = true; if (document.body.classList.contains("sidebar-peek")) return; const shot = await nav.peek(true); if (!peekWanted) { nav.peek(false); return; }
-  document.documentElement.style.setProperty("--page-shot", /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(shot) ? `url(${shot})` : "none"); document.body.classList.add("sidebar-peek"); setTimeout(syncWindowButtons, 70); };   // the window buttons are native and cannot slide: they appear as the sidebar is arriving
-const endPeek = () => { peekWanted = false; if (!document.body.classList.contains("sidebar-peek")) { nav.peek(false); return; } document.body.classList.add("sidebar-peek-out"); nav.windowButtons(false); outTimer = setTimeout(() => { document.body.classList.remove("sidebar-peek", "sidebar-peek-out"); document.documentElement.style.removeProperty("--page-shot"); syncWindowButtons(); nav.peek(false); }, 170); };
-const peek = on => { clearTimeout(peekTimer); if (on) showPeek(); else peekTimer = setTimeout(endPeek, 350); };
+let peekTimer, outTimer, peekRequest = 0, peekWanted = false;
+const isPeeking = () => document.body.classList.contains("sidebar-peek");
+const showPeek = async () => {
+  clearTimeout(peekTimer);
+  clearTimeout(outTimer);
+  document.body.classList.remove("sidebar-peek-out");
+  if (peekWanted) return;
+  peekWanted = true;
+  if (isPeeking()) { syncWindowButtons(); return; }
+  const request = ++peekRequest;
+  const shot = await nav.peek(true);
+  if (request !== peekRequest) return;
+  if (shot === null) { peekWanted = false; return; }
+  document.documentElement.style.setProperty("--peek-shot", /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(shot) ? `url(${shot})` : "none");
+  document.body.classList.add("sidebar-peek");
+  setTimeout(() => { if (request === peekRequest) syncWindowButtons(); }, 70);   // native buttons cannot slide with the sidebar
+};
+const finishPeek = () => {
+  ++peekRequest;
+  peekWanted = false;
+  clearTimeout(peekTimer);
+  clearTimeout(outTimer);
+  document.body.classList.remove("sidebar-peek", "sidebar-peek-out");
+  document.documentElement.style.removeProperty("--peek-shot");
+  syncWindowButtons();
+  nav.peek(false);
+};
+const endPeek = () => {
+  if (!isPeeking()) { finishPeek(); return; }
+  if (!peekWanted) return;
+  ++peekRequest;
+  peekWanted = false;
+  document.body.classList.add("sidebar-peek-out");
+  nav.windowButtons(false);
+  outTimer = setTimeout(finishPeek, 170);
+};
+const peek = on => {
+  clearTimeout(peekTimer);
+  if (on && document.body.dataset.tabLayout === "arc") showPeek();
+  else if (peekWanted) peekTimer = setTimeout(endPeek, 350);
+};
 $("#sidebar-edge").addEventListener("mouseenter", () => peek(true));
 $("#sidebar").addEventListener("mouseenter", () => { if (document.body.classList.contains("sidebar-peek")) peek(true); });
 $("#sidebar").addEventListener("mouseleave", () => peek(false));
@@ -706,6 +747,7 @@ $("#star").onclick = $("#star2").onclick = () => nav.bookmarkPage();
 new ResizeObserver(measureArea).observe($("#content"));
 nav.onTabsChanged(e => {
   const before = E;
+  if ((peekWanted || isPeeking()) && (before.active !== e.active || before.space !== e.space)) finishPeek();
   render(e);
   if (!$("#palette").hidden && searchesAddresses() && (before.active !== e.active || before.space !== e.space
     || before.tabs.find(a => a.id === before.active)?.url !== e.tabs.find(a => a.id === e.active)?.url)) {

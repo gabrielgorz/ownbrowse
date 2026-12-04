@@ -105,6 +105,7 @@ let reviewId = null, reviewType = "plugin";
 const LEVEL_LABEL = { low: "low", medium: "medium", high: "HIGH", critical: "CRITICAL" };
 function restoreButtons() { $("#review-yes").hidden = false; $("#review-no").hidden = false; $("#review-no").textContent = tr("Cancel"); }
 function openImportReview(res) {
+  if (res.canceled) return;
   if (!res.ok) { showNotice(tr("Import"), res.error); return; }
   restoreButtons();
   const r = res.review, body = $("#review-body"); reviewId = r.id; reviewType = "import";
@@ -125,6 +126,7 @@ function openImportReview(res) {
   $("#review-no").focus();
 }
 function openReview(res) {
+  if (res.canceled) return;
   if (res.ok && res.installedInfo) { showNotice(tr("Plugin"), installedMessage(res.installedInfo)); return; }   // automatic mode: installed without the review screen
   if (!res.ok) { showNotice(tr("Plugin"), res.error); return; }
   restoreButtons();
@@ -381,6 +383,11 @@ function closeReview(accept) {
     return;
   }
   if (reviewType === "agent-result") { const id = agentChange; closeAgentOverlay(); if (!accept && id) nav.agentUndo(id).then(x => showNotice(tr("Agent"), x.ok ? tr("change undone") : x.error)); return; }
+  if (reviewType === "import-result") {
+    closeAgentOverlay();
+    if (accept) nav.action("bookmarks-page");
+    return;
+  }
   const id = reviewId, kind = reviewType, choice = { spaces: $("#imp-spaces")?.checked === true, preferences: $("#imp-prefs")?.checked === true, bookmarks: $("#imp-bookmarks")?.checked === true, history: $("#imp-history")?.checked === true };
   reviewId = null; $("#review").hidden = true; nav.palette(false);
   if (kind === "import") {
@@ -388,7 +395,11 @@ function closeReview(accept) {
     nav.importApply(id, choice).then(x => {
       if (!x.ok) { showNotice(tr("Import"), x.error); return; }
       const m = x.result.bookmarks, h = x.result.history;
-      showNotice(tr("Import"), [x.result.spaces ? tr("{0} new spaces", x.result.spaces) : null, x.result.preferences ? tr("{0} preferences imported", x.result.preferences) : null, m ? tr("{0} new bookmarks", m.added) : null, h ? tr("{0} new pages in the history", h.added) : null].filter(Boolean).join(", ") || tr("nothing was chosen"));
+      const summary = [x.result.spaces ? tr("{0} new spaces", x.result.spaces) : null, x.result.preferences ? tr("{0} preferences imported", x.result.preferences) : null, m ? tr("{0} new bookmarks", m.added) : null, h ? tr("{0} new pages in the history", h.added) : null].filter(Boolean).join(", ") || tr("nothing was chosen");
+      if (choice.bookmarks && m) {
+        reviewType = "import-result";
+        openOverlay(tr("Import"), [el("p", { className: "rev-note", textContent: summary })], tr("Open Bookmarks"), tr("Close"));
+      } else showNotice(tr("Import"), summary);
     });
     return;
   }
@@ -508,7 +519,7 @@ function openPalette(m, prefix = "", shot = "", id) {
   const a = E.tabs.find(x => x.id === E.active);
   $("#palette").hidden = false;
   nav.palette(true);   // hides the page (the native view would cover this screen)
-  $("#palette-input").placeholder = m === "split" ? tr("Pick the other page or type an address") : m === "plugin-install" ? tr("Paste the git https address or the path of the plugin folder") : m === "notes" ? tr("Type a note and press Enter to save (or pick one to open)") : m === "file" ? tr("Archived tabs: pick one to reopen") : m === "boosts" ? tr("Boosts: per-site styles") : m === "terminals" ? tr("Pick a terminal") : m === "agent" ? tr("Describe what you want to change in the browser") : m === "import" ? tr("Choose where to import from") : m === "import-file" ? tr("Full path of the Arc file (.md or .json)") : m === "plugins" ? tr("Filter plugins") : m === "new-space" ? tr("Name of the new space") : tr("Search, type an address or a command");
+  $("#palette-input").placeholder = m === "split" ? tr("Pick the other page or type an address") : m === "plugin-install" ? tr("Paste the Git HTTPS address") : m === "notes" ? tr("Type a note and press Enter to save (or pick one to open)") : m === "file" ? tr("Archived tabs: pick one to reopen") : m === "boosts" ? tr("Boosts: per-site styles") : m === "terminals" ? tr("Pick a terminal") : m === "agent" ? tr("Describe what you want to change in the browser") : m === "import" ? tr("Choose where to import from") : m === "plugins" ? tr("Filter plugins") : m === "new-space" ? tr("Name of the new space") : tr("Search, type an address or a command");
   $("#palette-input").value = prefix || (m === "current" && a && a.url !== "about:blank" ? a.url : "");
   selected = 0;
   suggestions = []; favs = []; sitePerm = { host: "", n: 0 };
@@ -564,16 +575,13 @@ function computeItems() {
   if (mode === "agent") { if (q) r.push({ label: tr("Ask the agent: «{0}»", q), hint: "Enter", agent: true, f: () => askAgent(q) }); return r; }
   if (mode === "import") {   // lists only what EXISTS (nothing has been read yet); reading a source only happens when you pick it, and even then nothing is imported before your OK
     for (const f of importSources.filter(x => !q || x.name.toLowerCase().includes(ql))) r.push({ label: tr("Read bookmarks and history from {0}", f.name), hint: tr("only reads a copy"), f: () => nav.importRead(f.id).then(openImportReview) });
-    if (!q || "arc".includes(ql)) r.push({ label: tr("Import from Arc, choosing the file…"), hint: tr("Arc Data Export.md or StorableSidebar.json"), f: () => openPalette("import-file") });
+    if (!q || "arc".includes(ql)) r.push({ label: tr("Import from Arc, choosing the file…"), hint: tr("Arc Data Export.md or StorableSidebar.json"), f: () => nav.chooseArcExport().then(openImportReview) });
     if (!importSources.length) r.push({ label: tr("No browser found in the usual places"), hint: "", info: true, f: () => {} });
     return r;
   }
-  if (mode === "import-file") {
-    if (q) r.push({ label: tr("Read «{0}»", q), hint: tr("Enter · nothing is imported yet"), f: () => nav.importRead({ file: q }).then(openImportReview) });
-    return r;
-  }
   if (mode === "plugin-install") {   // the review (permissions, commit, files) comes BEFORE any installation
-    if (q) r.push({ label: tr("Review the plugin «{0}»", q), hint: tr("Enter · nothing is installed yet"), f: () => nav.installPlugin(q).then(openReview) });
+    if (/^https:/i.test(q)) r.push({ label: tr("Review the plugin «{0}»", q), hint: tr("Enter · nothing is installed yet"), f: () => nav.installPlugin(q).then(openReview) });
+    r.push({ label: tr("Choose a plugin folder…"), f: () => nav.choosePluginFolder().then(openReview) });
     return r;
   }
   if (mode === "plugins") {

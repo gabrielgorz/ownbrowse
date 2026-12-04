@@ -152,11 +152,11 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
         diff = P.diffPlugin(before, { manifest: m, files });
         kind = hash === approved.hash ? "same" : "update";
       }
-      const id = nextReview++;
-      pendingMap.set(id, { staging, clean, content, files, manifest: m, hash, commit, origin: input.trim(), timer: setTimeout(() => discard(id), 10 * 60000) });
+      const id = nextReview++, sourceOrigin = origin.pathStr ?? input.trim();
+      pendingMap.set(id, { staging, clean, content, files, manifest: m, hash, commit, origin: sourceOrigin, timer: setTimeout(() => discard(id), 10 * 60000) });
       const js = [...content].filter(([r]) => r.endsWith(".js")).reduce((s, [, b]) => s + b.length, 0);
       const cssRisk = m.style ? tr("the style goes on top of the interface") : null;
-      return { id, kind, manifest: m, warnings: v.warnings, permissions: permissionsOf(m.permissions), level: P.highestLevel(m.permissions), commit, origin: input.trim(), files: { n: files.size, bytes, js },
+      return { id, kind, manifest: m, warnings: v.warnings, permissions: permissionsOf(m.permissions), level: P.highestLevel(m.permissions), commit, origin: sourceOrigin, files: { n: files.size, bytes, js },
         list: [...files.keys()].sort().slice(0, 40), diff, cssRisk };
     } catch (e) { clean(); throw e; }
   }
@@ -236,6 +236,10 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
   // AUTOMATIC approval (default; the person turns on "Require my approval" in the gear): install/update takes effect without the review screen. It is still an ACTION by the person:
   // the agent never installs anything, and `plugins/` only receives what the person ordered installed.
   const reviewOrInstall = async rev => automatic() ? { installedInfo: install(rev.id), automatic: true } : { review: rev };
+  async function reviewOrInstallFolder(folder) {
+    if (P.validOrigin(folder)?.kind !== "folder") throw new Error(tr("Invalid selection."));
+    return reviewOrInstall(await prepare(folder));
+  }
   ipcMain.handle("plugin-install", attempt(async (_e, origin) => reviewOrInstall(await prepare(String(origin ?? "")))));
   ipcMain.handle("plugin-decide", attempt(async (_e, id, accept) => { if (accept === true) return install(Number(id)); discard(Number(id)); return {}; }));
   ipcMain.handle("plugin-list", () => listAll());
@@ -258,5 +262,5 @@ module.exports = function createPlugins({ CONFIG, TEST_MODE, resolveUrl, actions
     for (const [id, i] of [...installed]) if (i.status === "modified") { try { install((await reviewChanged(id)).id); } catch { /* stays off: the reason shows in the list */ } }
   }
   const cleanAll = () => { for (const id of [...hosts.keys()]) toHost(id); for (const id of [...pendingMap.keys()]) discard(id); };
-  return { loadAll, reapprove, css, commands, panels, panelOk, openPanel, listAll, prepare, install, discard, action, execute, cleanAll, installed, get lock() { return lock; }, toHost, DIR, LOCK_FILE, REMOVED };
+  return { loadAll, reapprove, css, commands, panels, panelOk, openPanel, listAll, prepare, reviewOrInstallFolder, install, discard, action, execute, cleanAll, installed, get lock() { return lock; }, toHost, DIR, LOCK_FILE, REMOVED };
 };

@@ -291,6 +291,7 @@ test("plugins: the plugin's path never escapes the folder", () => {
 test("plugins: origin only a local folder or git https (no ssh, git://, file:, ext::, disguised argument)", () => {
   assert.deepEqual(P.validOrigin("https://github.com/a/b"), { kind: "git", url: "https://github.com/a/b" });
   assert.equal(P.validOrigin("/home/x/my-plugin").kind, "folder");
+  assert.equal(P.validOrigin(require("node:path").resolve("My plugin")).kind, "folder");
   for (const bad of ["http://github.com/a/b", "ssh://git@github.com/a/b", "git://github.com/a/b", "git@github.com:a/b.git", "file:///tmp/x", "ext::sh -c id", "--upload-pack=touch /tmp/pwn", "-c core.x=y", "https://u:p@github.com/a/b", "https://github.com/a b", "", "relative/folder", "javascript:1", "https://a.com/x\n--foo"]) assert.equal(P.validOrigin(bad), null, bad);
   assert.equal(P.validOrigin("file:///tmp/x", { allowFile: true }).kind, "git");   // only the test turns this on
 });

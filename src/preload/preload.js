@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("nav", {
   bookmarks: q => ipcRenderer.invoke("bookmarks", q), bookmarkPage: () => ipcRenderer.send("bookmark-toggle"), onBookmarkResult: fn => listen("bookmark-result", fn),
   installPlugin: origin => ipcRenderer.invoke("plugin-install", origin), decidePlugin: (id, accept) => ipcRenderer.invoke("plugin-decide", id, accept), listPlugins: () => ipcRenderer.invoke("plugin-list"),
   pluginAction: (id, name) => ipcRenderer.invoke("plugin-action", id, name), listPluginPanels: () => ipcRenderer.invoke("plugin-panels"), openPluginPanel: (plugin, panel) => ipcRenderer.invoke("plugin-open-panel", plugin, panel), pluginCommands: () => ipcRenderer.invoke("plugin-commands"), runCommand: (plugin, command) => ipcRenderer.invoke("plugin-run-command", plugin, command),
+  chooseArcExport: () => ipcRenderer.invoke("import-choose-arc"), choosePluginFolder: () => ipcRenderer.invoke("plugin-choose-folder"),
   importDiscover: () => ipcRenderer.invoke("import-discover"), importRead: target => ipcRenderer.invoke("import-read", target), importApply: (id, choice) => ipcRenderer.invoke("import-apply", id, choice), importDiscard: id => ipcRenderer.send("import-discard", id),
   reportProblem: () => ipcRenderer.invoke("report-problem"),
   suggestImprovement: () => ipcRenderer.invoke("suggest-improvement"),

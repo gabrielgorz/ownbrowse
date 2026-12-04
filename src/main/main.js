@@ -1046,6 +1046,25 @@ ipcMain.handle("bookmarks", (_e, q) => {   // the folder also enters the search 
 // Import from another browser: read (a COPY) and show first; only applies after the person's "yes".
 ipcMain.handle("import-discover", () => importer.sources());
 ipcMain.handle("import-read", async (_e, target) => { try { return { ok: true, review: importer.readIt(typeof target === "object" && target ? { id: target.id, file: target.file } : { id: target }) }; } catch (e) { return { ok: false, error: e.message }; } });
+// Keep the native selection in main and pass it only to the operation that requested it.
+const openSelectedPath = (options, use) => async (e, ...args) => {
+  if (args.length || !builtInShell(e)) return { ok: false, error: tr("File selection is unavailable.") };
+  try {
+    const result = await dialog.showOpenDialog(win, options());
+    if (result.canceled || !builtInShell(e)) return { ok: true, canceled: true };
+    const [selected] = result.filePaths;
+    if (result.filePaths.length !== 1 || typeof selected !== "string" || !path.isAbsolute(selected))
+      return { ok: false, error: tr("Invalid selection.") };
+    return { ok: true, ...await use(selected) };
+  } catch (error) { return { ok: false, error: error.message }; }
+};
+ipcMain.handle("import-choose-arc", openSelectedPath(() => ({
+  title: tr("Choose an Arc export"), properties: ["openFile"],
+  filters: [{ name: tr("Arc exports"), extensions: ["md", "markdown", "json"] }],
+}), file => ({ review: importer.readIt({ file }) })));
+ipcMain.handle("plugin-choose-folder", openSelectedPath(() => ({
+  title: tr("Choose a plugin folder"), properties: ["openDirectory"],
+}), folder => plugins.reviewOrInstallFolder(folder)));
 ipcMain.on("import-discard", (_e, id) => importer.discard(Number(id)));
 ipcMain.handle("import-apply", (_e, id, choice) => {
   const p = importer.consume(Number(id)); if (!p) return { ok: false, error: tr("the review expired: read it again") };
@@ -1126,7 +1145,7 @@ ipcMain.on("open", (_e, input, mode) => {
   else if (mode === "split" && active !== null) { const before = active, n = newTab(u); active = before; splitView = { ids: [before, n.id] }; sync(); state(); }   // opens next to the current one
   else newTab(u);
 });
-ipcMain.on("action", (e, name) => { if (isUpdateInterface(e) && ["reload", "back", "forward", "inspect-interface", "reopen-tab"].includes(name)) HANDLERS[name](); });
+ipcMain.on("action", (e, name) => { if (isUpdateInterface(e) && ["reload", "back", "forward", "inspect-interface", "reopen-tab", "bookmarks-page"].includes(name)) HANDLERS[name](); });
 
 // ---------------------------------------------------------------- sleep idle tabs
 function sleepIdleTabs() {
@@ -2390,8 +2409,17 @@ async function selftest() {
     // ---- the real review panel (the click is the person's): cancel does not install, install installs
     const copyTheme = mkTmp(); copyFolder(path.join(exe, "theme-graphite"), copyTheme);
     const man3 = JSON.parse(fs.readFileSync(path.join(copyTheme, "plugin.json"), "utf8")); man3.id = "panel-theme"; man3.name = tr("Panel Theme"); fs.writeFileSync(path.join(copyTheme, "plugin.json"), JSON.stringify(man3));
-    const openViaPalette = async origin => { HANDLERS["install-plugin"](); await wait(500); await js(`(() => { const q = document.querySelector('#palette-input'); q.value = ${JSON.stringify(origin)}; q.dispatchEvent(new Event('input')); q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`); };
-    await openViaPalette(copyTheme);   // the real path: command bar > "Install plugin…" > paste > Enter
+    const openViaPalette = async folder => {
+      const show = dialog.showOpenDialog;
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+      try {
+        HANDLERS["install-plugin"]();
+        await until(() => js('!$("#palette").hidden && mode === "plugin-install"'));
+        await js('run(0)');
+        await until(() => js('!$("#review").hidden'));
+      } finally { dialog.showOpenDialog = show; }
+    };
+    await openViaPalette(copyTheme);
     ok(tr("plugins: the review panel shows the name, the HIGH permission and warns that nothing was installed"), await until(async () => await js("!document.querySelector('#review').hidden"), 5000) && (await js("document.querySelector('#review-title').textContent")).includes(tr("Panel Theme")) && (await js("document.querySelector('#review-body').textContent")).includes(tr("HIGH")) && (await js("document.querySelector('#review-body').textContent")).includes(tr("Nothing was installed")));
     await js("document.querySelector('#review-no').click()"); await wait(500);
     ok(tr("plugins: Cancel in the panel installs nothing and closes the quarantine"), !plugins.lock.plugins["panel-theme"] && (await js("document.querySelector('#review').hidden")) && quarantines() === q0);
@@ -2517,6 +2545,11 @@ async function selftest() {
     await js("document.querySelector('#review-yes').click()");
     ok(tr("import (screen): only the bookmarks get in, the history does not (it was unchecked), and what you had does not change"), await until(() => bookmarks.length === 4, 6000) && hist.size === historyBefore && bookmarks[0].title === "MY title" && bookmarks[0].url === "https://already-have.com/" && bookmarks.some(m => m.url.includes("b.com") && BM.pathOf(bookFolders, m.folder) === "Bookmarks bar / Work")
       && JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")).items.length === 4);
+    ok("import result: offers Open Bookmarks when bookmarks were imported", await until(() => js('!$("#review").hidden && $("#review-yes").textContent === tr("Open Bookmarks")')));
+    const tabBeforeImportResult = active;
+    await js('$("#review-yes").click()');
+    ok("import result: opens the Bookmarks library", await until(() => activeTab()?.library === "bookmarks"));
+    if (activeTab()?.library === "bookmarks") { closeTab(active); activateTab(tabBeforeImportResult); }
     ok(tr("import: the folder shows up in the command bar search"), (await js(tr("nav.bookmarks('work')"))).some(m => m.url.includes("b.com") && m.folder.includes(tr("Work"))));
     // again, now WITH history, twice: the second adds nothing
     const importAll = async () => { const r = importer.readIt({ id: ids.chrome }); return await js(tr("nav.importApply({0}, { bookmarks: true, history: true })", r.id)); };
@@ -2528,6 +2561,40 @@ async function selftest() {
     // ---- Arc (tolerant) and the command line, which NEVER imports
     const mdFile = path.join(importRoot, "Arc Data Export.md"); fs.writeFileSync(mdFile, tr("# Work\n## Favorites\n- [Docs](https://docs.arc.com/a)\n- [Bad](javascript:1)\n## Pinned\n  - [Repo](https://git.arc.com/x)\n# Personal\n- https://loose.arc.com/p\n"));
     const jsFile = path.join(importRoot, "StorableSidebar.json"); fs.writeFileSync(jsFile, JSON.stringify({ sidebar: { containers: [{}, { items: ["i1", { data: { tab: { savedURL: "https://json.arc.com/1", savedTitle: tr("One") } } }, "i2", { data: { tab: { savedURL: "file:///x", savedTitle: "bad" } } }] }] } }));
+    // [selftest:native-path-pickers] Exercise the command bar and IPC with synthetic native results.
+    {
+      const show = dialog.showOpenDialog, calls = [];
+      const folder = path.join(importRoot, "Local plugin fixture");
+      fs.mkdirSync(folder);
+      fs.writeFileSync(path.join(folder, "plugin.json"), JSON.stringify({ api: 0, id: "picker-test", name: "Picker Test", version: "1.0.0", permissions: [], license: "MIT", author: "Test" }));
+      let selection = { canceled: true, filePaths: [mdFile] };
+      dialog.showOpenDialog = async (parent, options) => { calls.push({ parent, options }); return selection; };
+      try {
+        await js('openPalette("import"); run(items.findIndex(it => it.label.startsWith(tr("Import from Arc, choosing the file…"))))');
+        ok("Arc picker: cancellation opens no review", await until(() => calls.length === 1) && await js('$("#review").hidden'));
+        selection = { canceled: false, filePaths: [mdFile, jsFile] };
+        ok("Arc picker: rejects multiple selections", (await js("nav.chooseArcExport()")).ok === false);
+        selection = { canceled: false, filePaths: [folder] };
+        ok("Arc picker: rejects a directory", (await js("nav.chooseArcExport()")).ok === false);
+        selection = { canceled: false, filePaths: [mdFile] };
+        const arc = await js("nav.chooseArcExport()");
+        ok("Arc picker: opens a window-owned file chooser and returns the existing preview",
+          calls[0].parent === win && calls[0].options.properties.join() === "openFile" &&
+          calls[0].options.filters[0].extensions.join() === "md,markdown,json" && arc.review?.bookmarks.n === 3);
+        if (arc.review) importer.discard(arc.review.id);
+        selection = { canceled: true, filePaths: [folder] };
+        ok("Plugin picker: cancellation neither stages nor installs", (await js("nav.choosePluginFolder()")).canceled === true && !plugins.installed.has("picker-test"));
+        selection = { canceled: false, filePaths: [mdFile] };
+        ok("Plugin picker: rejects a file instead of a folder", (await js("nav.choosePluginFolder()")).ok === false);
+        selection = { canceled: false, filePaths: [folder] };
+        ok("Plugin palette: accepts Git HTTPS and does not offer typed local paths", await js(`openPalette("plugin-install", "https://example.test/plugin");
+          (() => { const https = items.length === 2; openPalette("plugin-install", ${JSON.stringify(folder)}); return https && items.length === 1; })()`));
+        await js('run(0)');
+        ok("Plugin picker: opens a window-owned folder chooser and preserves approval", await until(() => js('!$("#review").hidden && reviewType === "plugin"')) &&
+          calls.at(-1).parent === win && calls.at(-1).options.properties.join() === "openDirectory" && !plugins.installed.has("picker-test"));
+        await js('if (!$("#review").hidden) $("#review-no").click()');
+      } finally { dialog.showOpenDialog = show; }
+    }
     const rMd = importer.readIt({ file: mdFile }), rJs = importer.readIt({ file: jsFile }); const dMd = importer.consume(rMd.id); importer.discard(rJs.id);
     ok(tr("import Arc: finds the links in the .md and the .json without depending on the structure, and warns when only bookmarks can be restored"), rMd.bookmarks.n === 3 && dMd.bookmarks.map(m => m.folder).join() === "Favorites,Pinned,Personal" && rJs.bookmarks.n === 1 && rMd.warnings.some(a => /bookmarks only/.test(a)));
     const mFile = await rejects(async () => importer.readIt({ file: "/etc/hosts" })), mRelBad = await rejects(async () => importer.readIt({ file: "relative.md" })), mIdBad = await rejects(async () => importer.readIt({ id: "f999" }));

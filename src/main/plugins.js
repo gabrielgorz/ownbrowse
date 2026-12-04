@@ -88,9 +88,12 @@ function validateManifest(m) {
 
 // Where to install from: only a local folder or a git https address. No ssh, git://, ext:: nor an argument disguised as a URL.
 function validOrigin(input, { allowFile = false } = {}) {
-  const t = typeof input === "string" ? input.trim() : "";
+  if (typeof input !== "string") return null;
+  const local = path.isAbsolute(input) ? input : input.trim();
+  if (local.length <= 500 && !/[\u0000-\u001f]/.test(local) && path.isAbsolute(local))
+    return { kind: "folder", pathStr: path.resolve(local) };
+  const t = input.trim();
   if (!t || t.length > 500 || /[\s\u0000-\u001f]/.test(t) || t.startsWith("-")) return null;
-  if (path.isAbsolute(t)) return { kind: "folder", pathStr: path.resolve(t) };
   let u; try { u = new URL(t); } catch { return null; }
   if (u.protocol === "https:" && u.hostname && !u.username && !u.password) return { kind: "git", url: u.href };
   if (allowFile && u.protocol === "file:") return { kind: "git", url: u.href };   // test only

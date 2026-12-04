@@ -2304,11 +2304,17 @@ async function selftest() {
       closeTab(pwTab.id);
 
       // 6. manager commands, CSV round trip, clipboard
-      const pwCsv = path.join(os.tmpdir(), `ownbrowse-pw-${process.pid}.csv`), pwAdd = `name,url,username,password,note\r\nA,https://a.example,u1,"p,1""x",\r\nB,https://b.example,u2,pw2,note\r\nbad,javascript:1,u,p,\r\nlong,https://c.example,u,${"x".repeat(2000)},\r\n`;
+      const pwCsv = path.join(os.tmpdir(), `ownbrowse-pw-${process.pid}.csv`), pwAdd = `name,url,username,password,note,cookie,token\r\nA,https://a.example,u1,"p,1""x",,,\r\nB,https://b.example,u2,pw2,note,,\r\nExisting,${pwU1},alice,do-not-overwrite,,,\r\nBad,javascript:1,u,p,,,\r\n`;
+      const beforeImport = fs.readFileSync(pwFile, "utf8"), cancelled = passwords.importPreview(pwAdd);
+      ok("passwords: CSV import previews new, duplicate and invalid rows before writing", cancelled.fresh === 2 && cancelled.duplicates === 1 && cancelled.invalid === 1 && fs.readFileSync(pwFile, "utf8") === beforeImport);
+      const rejectApply = id => { try { passwords.importApply(id); return false; } catch { return true; } };
+      ok("passwords: cancelling invalidates the preview without writing", (await js(`nav.passwordsImportCancel(${JSON.stringify(cancelled.id)})`)).ok && rejectApply(cancelled.id) && fs.readFileSync(pwFile, "utf8") === beforeImport);
       const pwPrev = passwords.importPreview(pwAdd);
-      ok("passwords: CSV import previews counts (new, duplicates, invalid) before writing", pwPrev.fresh === 2 && pwPrev.duplicates === 0 && pwPrev.invalid === 2 && pwUsers("https://a.example").length === 0);
-      ok("passwords: applying the preview adds the entries; a second import skips them as duplicates", passwords.importApply(pwPrev.id).added === 2 && passwords.importPreview(pwAdd).duplicates === 2 && pwUsers("https://a.example")[0].username === "u1");
-      ok("passwords: a preview can be applied only once", (() => { try { passwords.importApply(pwPrev.id); return false; } catch { return true; } })());
+      ok("passwords: confirming adds only new rows without overwriting the saved password", passwords.importApply(pwPrev.id).added === 2 && (await passwords.reveal(pwId)).password === "n3w-PW-2" && pwUsers("https://a.example")[0].username === "u1");
+      ok("passwords: reimporting does not write or create copies", (() => {
+        const before = fs.readFileSync(pwFile, "utf8"), repeat = passwords.importPreview(pwAdd);
+        return repeat.duplicates === 3 && passwords.importApply(repeat.id).added === 0 && fs.readFileSync(pwFile, "utf8") === before && rejectApply(pwPrev.id);
+      })());
       ok("passwords: export writes a private CSV that round-trips", passwords.exportTo(pwCsv) === 3 && (process.platform === "win32" || (fs.statSync(pwCsv).mode & 0o777) === 0o600) && require("./passwords.js").parseLogins(fs.readFileSync(pwCsv, "utf8")).rows.some(r => r.origin === "https://a.example" && r.password === 'p,1"x') && fs.readFileSync(pwCsv, "utf8").includes(pwU1)); fs.rmSync(pwCsv, { force: true });
       const pwA = pwUsers("https://a.example")[0].id, { clipboard: pwClip } = require("electron");
       await passwords.copy(pwA); const pwCopied = await pwClip.readText(); await wait(900);
@@ -2329,6 +2335,29 @@ async function selftest() {
       fs.writeFileSync(pwFile, "{ not json"); passwords.reload();
       ok("passwords: a corrupt file is moved aside (not deleted) and the manager starts empty", passwords.list().entries.length === 0 && fs.readdirSync(path.dirname(pwFile)).some(n => n.startsWith("passwords.json.corrupt-") && fs.readFileSync(path.join(path.dirname(pwFile), n), "utf8") === "{ not json"));
       for (const f of fs.readdirSync(path.dirname(pwFile))) if (f.startsWith("passwords.json.corrupt-")) fs.rmSync(path.join(path.dirname(pwFile), f));
+      const loginServer = require("node:http").createServer(async (q, r) => {
+        if (q.method === "POST") {
+          let body = ""; for await (const chunk of q) body += chunk;
+          const fields = new URLSearchParams(body);
+          r.end(fields.get("user") === "arc-user" && fields.get("pass") === "arc-test-password" ? "Signed in" : "Denied");
+        } else {
+          r.setHeader("Content-Type", "text/html");
+          r.end('<form method="post"><input id="u" name="user"><input id="p" name="pass" type="password"><button id="b">Sign in</button></form>');
+        }
+      });
+      try {
+        await new Promise(r => loginServer.listen(0, "127.0.0.1", r));
+        const origin = `http://127.0.0.1:${loginServer.address().port}`;
+        const migration = passwords.importPreview(`name,url,username,password,cookie,token\nTest,${origin},arc-user,arc-test-password,session=fake,fake-token\n`);
+        ok("passwords: migration adds a saved login to the empty manager", passwords.importApply(migration.id).added === 1);
+        const t = await pwOpen(origin);
+        const wc = t.view.webContents;
+        ok("passwords: migration does not restore a session or automatically enter credentials", (await wc.session.cookies.get({ url: origin })).length === 0 && await pwValues(t) === "|");
+        const { username, password } = await passwords.reveal(pwUsers(origin)[0].id);
+        await pwType(t, username, password);
+        ok("passwords: manually submitting the imported credentials signs in", await until(async () => !wc.isLoading() && (await wc.executeJavaScript("document.body.textContent")) === "Signed in", 4000));
+        closeTab(t.id);
+      } finally { loginServer.close(); }
       for (const s of [pwS1, pwS2]) s.close();
     }
     // ================= NOTES (phase 6): one .md per note in userData, private; remove MOVES, never deletes

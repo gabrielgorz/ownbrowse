@@ -6,10 +6,10 @@ const MAX_ARCHIVE = 500;
 const web = u => typeof u === "string" && /^https?:\/\//i.test(u) && isAllowed(u);   // only real pages (about:blank has nothing to keep)
 const cleanTitle = t => String(t ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
 
-// Which tabs to archive: loose (not pinned), page tabs (not terminal), http(s), idle for `hours`, that are not the active one, nor in the split view, loading or playing sound.
+// Which tabs to archive: loose (not pinned), page tabs (not terminal), http(s), idle for `hours`, that are not the active one, nor in the split view, loading, failed or playing sound.
 function chooseToArchive(tabs, { now, hours, active, splitView = [], playing = () => false }) {
   if (!(hours > 0)) return [];
-  return tabs.filter(a => !a.pinned && a.kind !== "terminal" && a.id !== active && !splitView.includes(a.id) && !a.loading && web(a.url) && now - a.lastUsed >= hours * 3600000 && !playing(a));
+  return tabs.filter(a => !a.pinned && a.kind !== "terminal" && a.id !== active && !splitView.includes(a.id) && !a.loading && !a.failure && web(a.url) && now - a.lastUsed >= hours * 3600000 && !playing(a));
 }
 // What is read from disk is data: only entries with a valid http(s) address, a clean title, at most MAX_ARCHIVE (the newest).
 function cleanArchive(json) {

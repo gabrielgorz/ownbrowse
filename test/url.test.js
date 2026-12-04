@@ -527,10 +527,11 @@ test("boosts: the approval only holds for the EXACT CSS and sites (changing any 
 });
 
 const ARCHIVE_RULES = require("../src/main/archive.js");
-test("archive: only loose tabs, page tabs, http(s) and idle for a while (never the active, pinned, terminal, split, loading, with sound)", () => {
+test("archive: only loose tabs, page tabs, http(s) and idle for a while (never the active, pinned, terminal, split, loading, failed, with sound)", () => {
   const H = 3600000, now = 100 * H, base = { pinned: false, loading: false, url: "https://a.com/", lastUsed: now - 30 * H };
   const tabs = [{ ...base, id: 1 }, { ...base, id: 2, pinned: true }, { ...base, id: 3, kind: "terminal", url: "terminal:x" }, { ...base, id: 4 }, { ...base, id: 5 }, { ...base, id: 6, loading: true }, { ...base, id: 7, lastUsed: now - 2 * H },
-    { ...base, id: 8, url: "about:blank" }, { ...base, id: 9, url: "file:///etc/passwd" }, { ...base, id: 10 }, { ...base, id: 11, kind: "page" }];
+    { ...base, id: 8, url: "about:blank" }, { ...base, id: 9, url: "file:///etc/passwd" }, { ...base, id: 10 }, { ...base, id: 11, kind: "page" },
+    { ...base, id: 12, kind: "page", failure: { kind: "load", url: "https://a.com/retry" } }];
   const r = ARCHIVE_RULES.chooseToArchive(tabs, { now, hours: 24, active: 4, splitView: [5], playing: a => a.id === 10 }).map(a => a.id);
   assert.deepEqual(r, [1, 11]);
   assert.deepEqual(ARCHIVE_RULES.chooseToArchive(tabs, { now, hours: 0, active: 4 }), []); assert.deepEqual(ARCHIVE_RULES.chooseToArchive(tabs, { now, hours: -1, active: 4 }), []); assert.deepEqual(ARCHIVE_RULES.chooseToArchive(tabs, { now, hours: NaN, active: 4 }), []);

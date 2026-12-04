@@ -11,7 +11,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { resolve, isAllowed, validateSettings, validateKeys, cleanState, futureState, STATE_VERSION, checkConfig, ACTIONS: ACTION_LIST, ACTION_DESCRIPTIONS, SETTINGS_FIELDS, EMERGENCY_KEY } = require("./url.js");
+const { resolve, isAllowed, validateSettings, validateKeys, cleanState, STATE_VERSION, checkConfig, ACTIONS: ACTION_LIST, ACTION_DESCRIPTIONS, SETTINGS_FIELDS, EMERGENCY_KEY } = require("./url.js");
+const { readSessionState, writeSessionState } = require("./sessionstate.js");
 const { generateGuide, settingsSchema, keysSchema, pluginSchema } = require("./guide.js");
 const createPlugins = require("./pluginhost.js");
 const createAgent = require("./agenthost.js");
@@ -192,13 +193,16 @@ function watch() {
 
 // ---------------------------------------------------------------- state that persists: spaces and pinned tabs (userData/state.json)
 const STATE_FILE = () => path.join(app.getPath("userData"), "state.json");
+let stateWritable = false;
 function loadState() {
   let d = null;
+  stateWritable = false;
   try {
-    const rawValue = JSON.parse(fs.readFileSync(STATE_FILE(), "utf8"));
-    if (futureState(rawValue)) fs.copyFileSync(STATE_FILE(), tr("{0}.future-version-{1}", STATE_FILE(), Date.now()));   // from a newer version: keeps it aside instead of overwriting
-    d = cleanState(rawValue);
-  } catch { /* first time or bad file: starts from scratch */ }
+    const { state, backup } = readSessionState(STATE_FILE());
+    if (backup) console.warn(tr("Unreadable session state preserved at {0}", backup));
+    d = state;
+    stateWritable = true;
+  } catch (e) { console.error(tr("Could not load session state. Saving is disabled."), e.code || e.message); }
   spaces = d?.spaces || [{ id: 1, name: tr("Main"), color: COLORS[0], pinnedTabs: [], tabs: [] }];
   space = d?.activeSpace ?? spaces[0].id;
   return restoreSpaceTabs(spaces);
@@ -366,7 +370,8 @@ function statePayload() {
 }
 function writeState() {
   clearTimeout(saving); saving = null;
-  try { fs.mkdirSync(app.getPath("userData"), { recursive: true }); fs.writeFileSync(STATE_FILE(), JSON.stringify(statePayload(), null, 2)); } catch (e) { console.error(tr("could not save the state:"), e.message); }
+  if (!stateWritable) return;
+  try { writeSessionState(STATE_FILE(), statePayload()); } catch (e) { console.error(tr("could not save the state:"), e.message); }
 }
 function save() { clearTimeout(saving); saving = setTimeout(writeState, 400); }
 
@@ -2443,6 +2448,19 @@ async function selftest() {
     cfg.settings = pxCfg;
     fs.writeFileSync(STATE_FILE(), JSON.stringify({ version: 2, activeSpace: 90, spaces: [{ id: 90, name: "PX", color: "#112233", pinnedTabs: [], tabs: [{ url: "javascript:alert(1)" }, { url: "file:///etc/passwd" }, { url: "data:text/html,x" }, { url: urlP("good") }, { url: 5 }, null] }] }));
     const rl3 = relaunch(); ok("page ux: hostile state.json entries are dropped, the good one is kept", rl3.fresh.length === 1 && rl3.fresh[0].url === urlP("good")); dropFresh(rl3);
+    // [selftest:session-state]
+    const corruptSession = Buffer.from('{"spaces":['), sessionFile = STATE_FILE();
+    fs.writeFileSync(sessionFile, corruptSession);
+    const diskWrite = fs.writeFileSync;
+    fs.writeFileSync = (file, ...args) => {
+      if (String(file).startsWith(sessionFile + ".corrupt-")) throw new Error("injected backup failure");
+      return diskWrite(file, ...args);
+    };
+    try { dropFresh(relaunch()); writeState(); } finally { fs.writeFileSync = diskWrite; }
+    ok("session state: a failed backup blocks saving the empty fallback", fs.readFileSync(sessionFile).equals(corruptSession));
+    dropFresh(relaunch()); writeState();
+    const preservedSession = fs.readdirSync(path.dirname(sessionFile)).find(n => n.startsWith("state.json.corrupt-"));
+    ok("session state: a successful backup permits a new valid snapshot", !!cleanState(JSON.parse(fs.readFileSync(sessionFile, "utf8"))) && !!preservedSession && fs.readFileSync(path.join(path.dirname(sessionFile), preservedSession)).equals(corruptSession));
     // back to the real state: the later blocks run as before
     for (const a of tabs.filter(x => x.space === 90)) { a.pinned = false; closeTab(a.id); }
     tabs.length = 0; tabs.push(...pxBefore.filter(x => x.space !== 90)); spaces.length = 0; spaces.push(...pxSpaces); space = pxSpace; cfg.settings = pxCfg; pageux.popup = m => m.popup(); pageux.print = wc => wc.print();

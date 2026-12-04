@@ -1042,3 +1042,47 @@ test("installer assets match the release tag, platform and packaging architectur
     assert.equal(installerAddress(bad, page, name), false, bad);
   }
 });
+
+test("session state: interrupted writes leave the last snapshot loadable", t => {
+  const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
+  const { readSessionState, writeSessionState } = require("../src/main/sessionstate.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-state-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "state.json");
+  const snapshot = id => ({ version: 2, activeSpace: id, spaces: [{ id, name: "Fixture", color: "#112233", pinnedTabs: [{ url: "https://example.test/pin" }], tabs: [{ url: "https://example.test/open", active: true }] }] });
+  assert.equal(readSessionState(file).state, null);
+  writeSessionState(file, snapshot(1));
+  const original = fs.readFileSync(file);
+  for (const method of ["writeFileSync", "renameSync"]) {
+    const io = { ...fs, [method](...args) {
+      if (method === "writeFileSync") fs.writeFileSync(args[0], "{", args[2]);
+      throw new Error("injected " + method);
+    } };
+    assert.throws(() => writeSessionState(file, snapshot(2), io), /injected/);
+    assert.deepStrictEqual(fs.readFileSync(file), original);
+    assert.deepStrictEqual(fs.readdirSync(dir), ["state.json"]);
+    assert.deepStrictEqual(readSessionState(file).state, cleanState(snapshot(1)));
+  }
+  writeSessionState(file, snapshot(2));
+  assert.deepStrictEqual(readSessionState(file).state, cleanState(snapshot(2)));
+});
+
+test("session state: malformed and unsupported inputs survive a replacement and reload", t => {
+  const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
+  const { readSessionState, writeSessionState } = require("../src/main/sessionstate.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ownbrowse-state-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "state.json");
+  const replacement = { spaces: [{ id: 1, name: "Fixture", color: "#112233" }] };
+  for (const [raw, kind] of [[Buffer.from([0x7b, 0xff]), "corrupt"], [Buffer.from("{}"), "corrupt"], [Buffer.from('{"version":99}'), "future-version"]]) {
+    fs.writeFileSync(file, raw);
+    assert.throws(() => readSessionState(file, { ...fs, writeFileSync() { throw new Error("injected backup failure"); } }), /injected backup failure/);
+    assert.deepStrictEqual(fs.readFileSync(file), raw);
+    const { state, backup } = readSessionState(file);
+    assert.equal(state, null);
+    assert.ok(backup.startsWith(file + "." + kind + "-"));
+    writeSessionState(file, replacement);
+    assert.deepStrictEqual(fs.readFileSync(backup), raw);
+    assert.deepStrictEqual(readSessionState(file).state, cleanState(replacement));
+  }
+});

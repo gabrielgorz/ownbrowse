@@ -1075,6 +1075,12 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
   win.webContents.on("will-navigate", e => e.preventDefault());                 // the interface never navigates away
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   applyIcon();   // Windows/Linux: the window icon (macOS uses the Dock)
+  if (MAC) {
+    const sendNativeFullscreen = fullscreen => win.webContents.send("native-fullscreen", fullscreen);
+    win.webContents.on("dom-ready", () => sendNativeFullscreen(win.isFullScreen()));
+    win.on("enter-full-screen", () => sendNativeFullscreen(true));
+    win.on("leave-full-screen", () => sendNativeFullscreen(false));
+  }
   win.webContents.once("did-finish-load", () => {
     codeUpdate.markBootOk();   // the interface came up: an updated code that got this far is good
     pruneFavicons();
@@ -1411,6 +1417,52 @@ async function selftest() {
     for (const t of [tabC, tabO, tabP]) closeTab(t.id); srvC.close();
   }
   try {
+    if (MAC) {
+      // [selftest:sidebar-fullscreen] Exercise native macOS transitions in the same shell.
+      const hasInset = px => js(`(() => {
+        const row = document.querySelector("#sidebar-top");
+        return document.body.dataset.tabLayout === "arc" && row.offsetWidth > 0 &&
+          getComputedStyle(row).paddingLeft === "${px}px" &&
+          Math.abs(row.firstElementChild.getBoundingClientRect().left - row.getBoundingClientRect().left - ${px}) < 1;
+      })()`);
+      const windowed = await until(() => win.isVisible() && hasInset(74), 8000);
+      const timeOrigin = await js("performance.timeOrigin");
+      const nativeState = () => ({
+        visible: win.isVisible(), focused: win.isFocused(), minimized: win.isMinimized(),
+        fullscreen: win.isFullScreen(),
+      });
+      const transition = async fullscreen => {
+        const event = fullscreen ? "enter-full-screen" : "leave-full-screen";
+        let emitted = false;
+        const onComplete = () => { emitted = true; };
+        win.once(event, onComplete);
+        const before = nativeState();
+        win.setFullScreen(fullscreen);
+        const inset = await until(() => emitted && hasInset(fullscreen ? 0 : 74), 8000);
+        win.removeListener(event, onComplete);
+        return { emitted, inset, before, after: nativeState() };
+      };
+      for (let cycle = 1; cycle <= 2; cycle++) {
+        if (windowed) { app.focus({ steal: true }); win.focus(); }
+        const ready = windowed && await until(() => {
+          const { visible, focused, minimized, fullscreen } = nativeState();
+          return visible && focused && !minimized && !fullscreen;
+        }, 8000);
+        const beforeEnter = nativeState();
+        const entered = ready && await transition(true);
+        const left = entered?.emitted && await transition(false);
+        const sameDocument = await js("performance.timeOrigin") === timeOrigin;
+        ok(`macOS sidebar: native fullscreen cycle ${cycle} removes and restores the inset without reloading`,
+          entered?.inset && left?.inset && sameDocument,
+          JSON.stringify({ windowed, ready, beforeEnter, entered, left, sameDocument }));
+        // Never request another transition if AppKit hasn't completed the current one.
+        if (!left?.emitted) break;
+      }
+    }
+    if (process.argv.includes("--test-sidebar-fullscreen")) {
+      if (!MAC) return exitApp(1, "Sidebar fullscreen selftest requires macOS");
+      return exitApp(checks.every(Boolean) ? 0 : 1, "Sidebar fullscreen selftest finished");
+    }
     if (process.argv.includes("--test-palette")) {
       await paletteChecks(ok);
       return exitApp(checks.every(Boolean) ? 0 : 1, "Palette selftest finished");

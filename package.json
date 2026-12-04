@@ -1,9 +1,9 @@
 {
   "name": "ownbrowse",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "ownbrowse": {
     "updateRepo": "gabrielgorz/ownbrowse",
-    "codeUpdate": false
+    "codeUpdate": true
   },
   "description": "An Electron browser whose interface (layout, style, keys) is made of files that an AI agent edits",
   "main": "src/boot.js",
@@ -21,7 +21,8 @@
     "import": "electron . --import",
     "probe-pty": "electron . --probe-pty",
     "postinstall": "node scripts/dev-app-name.js",
-    "probe-copilot": "electron . --probe-copilot"
+    "probe-copilot": "electron . --probe-copilot",
+    "deploy": "node scripts/deploy-factory.js"
   },
   "license": "MIT",
   "private": true,

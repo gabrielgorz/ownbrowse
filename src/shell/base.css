@@ -27,6 +27,7 @@ body.custom-title #app { margin-top: 36px; height: calc(100% - 36px); }
 body.custom-title::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 36px; -webkit-app-region: drag; }
 /* macOS: the three window buttons sit over the top of the sidebar */
 body.mac #sidebar-top { padding-left: 74px; justify-content: space-between; -webkit-app-region: drag; }   /* even spacing: the buttons share the room left by the window buttons */
+body.mac.native-fullscreen #sidebar-top { padding-left: 0; }
 body.mac #sidebar-top button { -webkit-app-region: no-drag; }
 #sidebar-top { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 28px; }
 body.mac #sidebar-top { padding-top: 4px; }

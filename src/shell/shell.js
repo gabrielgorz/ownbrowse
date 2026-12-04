@@ -640,6 +640,7 @@ for (const [id, name] of [["#back", "back"], ["#forward", "forward"], ["#reload"
 for (const [id, ic, mode] of [["#notes", "note", "notes"], ["#notes2", "note", "notes"], ["#terminal", "terminal", "terminals"], ["#terminal2", "terminal", "terminals"], ["#edit", "spark", "agent"], ["#edit2", "spark", "agent"], ["#config", "gear", "config"], ["#config2", "gear", "config"]]) { $(id).replaceChildren(icon(ic)); $(id).onclick = () => mode === "config" ? openSettings() : openPalette(mode); }
 // Collapsible sidebar (arc layout): the choice is a per-person convenience kept in ui.json (main process).
 const syncWindowButtons = () => nav.windowButtons(!document.body.classList.contains("sidebar-collapsed") || document.body.classList.contains("sidebar-peek"));   // the macOS window buttons go away with the sidebar
+nav.onNativeFullscreen(fullscreen => document.body.classList.toggle("native-fullscreen", fullscreen));
 function setSidebar(collapsed) { document.body.classList.toggle("sidebar-collapsed", collapsed); if (typeof endPeek === "function") endPeek(); $("#sidebar-reveal").hidden = !collapsed; nav.uiSet({ sidebarCollapsed: collapsed }); syncWindowButtons(); }
 const toggleSidebar = () => { if (document.body.dataset.tabLayout === "arc") setSidebar(!document.body.classList.contains("sidebar-collapsed")); };
 for (const id of ["#sidebar-toggle", "#sidebar-reveal"]) { $(id).replaceChildren(icon("sidebar")); $(id).onclick = toggleSidebar; }

@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("nav", {
   ready: () => ipcRenderer.invoke("ready"), settingSet: (key, value) => ipcRenderer.invoke("setting-set", key, value), uiSet: patch => ipcRenderer.send("ui-set", patch),
   peek: on => ipcRenderer.invoke("peek", !!on),
   windowButtons: visible => ipcRenderer.send("window-buttons", !!visible),
+  onNativeFullscreen: fn => listen("native-fullscreen", fn),
   area: r => ipcRenderer.send("area", { x: r.x, y: r.y, width: r.width, height: r.height }),
   newTab: u => ipcRenderer.send("new-tab", u), closeTabAction: id => ipcRenderer.send("close-tab", id), selectTab: id => ipcRenderer.send("select-tab", id),
   pin: id => ipcRenderer.send("pin", id), selectSpace: id => ipcRenderer.send("space-select", id), deleteSpace: id => ipcRenderer.invoke("space-delete", id), newSpace: name => ipcRenderer.send("space-create", name), newPrivateSpace: () => ipcRenderer.send("space-create-private"), closePrivateSpace: id => ipcRenderer.send("space-close-private", id),

@@ -379,7 +379,7 @@ const HANDLERS = {
   "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "passwords": () => { focusInterface(); win?.webContents.send("passwords-open"); }, "bookmarks-page": () => openLibrary("bookmarks"), "history-page": () => openLibrary("history"), "downloads-page": () => openLibrary("downloads"), "settings": () => { focusInterface(); win?.webContents.send("settings-open"); }, "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
   "pin-tab": () => active && pinTab(active), "find-in-page": () => { focusInterface(); win.webContents.send("find-open"); }, "next-space": () => goSpace(1), "new-private-space": () => createSpace("", true),
   "zoom-in": () => pageux.zoomBy(1), "zoom-out": () => pageux.zoomBy(-1), "zoom-reset": () => pageux.zoomBy(0), "print-page": () => pageux.printPage(), "reopen-tab": () => pageux.reopen(),
-  "reload": () => activeWC()?.reload(), "back": () => activeWC()?.navigationHistory.goBack(), "forward": () => activeWC()?.navigationHistory.goForward(),
+  "reload": () => { const a = activeTab(); if (a?.failure) retryPage(a); else activeWC()?.reload(); }, "back": () => activeWC()?.navigationHistory.goBack(), "forward": () => activeWC()?.navigationHistory.goForward(),
   "next-tab": () => go(1), "previous-tab": () => go(-1), "inspect-interface": () => win.webContents.toggleDevTools(),
 };
 function reportProblem() {
@@ -444,14 +444,14 @@ function state() {
   syncPaletteContext();
   passwords?.refresh();
   win?.webContents.send("tabs", { active, space, splitView: splitView ? splitView.ids : null, spaces: spaces.map(({ id, name, color, private: priv }) => ({ id, name, color, private: !!priv })),
-    tabs: tabs.map(a => ({ id: a.id, title: a.title, url: a.url, loading: a.loading, sleeping: a.sleeping, favicon: a.faviconData || "", kind: a.kind || "page", pinned: !!a.pinned, space: a.space, isBookmarked: bookmarked.has(a.url) })) });
+    tabs: tabs.map(a => ({ id: a.id, title: a.title, url: a.url, loading: a.loading, failure: a.failure?.kind, sleeping: a.sleeping, favicon: a.faviconData || "", kind: a.kind || "page", pinned: !!a.pinned, space: a.space, isBookmarked: bookmarked.has(a.url) })) });
 }
 // Which pages are in the window right now: none with the command bar open, one, or two side by side (split view).
 let splitView = null;   // { ids: [left, right] } or null
 const inWindow = new Set();
 let peeking = false;   // the collapsed sidebar is shown over a picture of the page (the page itself is hidden meanwhile)
 const visibleIds = () => palette || peeking ? [] : (splitView && splitView.ids.includes(active) ? splitView.ids : (active === null ? [] : [active]));
-const viewOf = id => tabs.find(a => a.id === id)?.view;
+const viewOf = id => { const a = tabs.find(a => a.id === id); return a?.failure ? undefined : a?.view; };
 function position() {
   const ids = visibleIds(), GAP = 6, W = Math.round(area.width), X = Math.round(area.x), Y = Math.round(area.y), H = Math.round(area.height);
   if (ids.length === 2) {
@@ -466,7 +466,7 @@ function sync() {   // puts in the window exactly the pages that should be there
   for (const v of wants) if (!inWindow.has(v)) { win.contentView.addChildView(v); try { v.setBorderRadius(10); } catch { /* unsupported version: square corner */ } inWindow.add(v); }
   position();
   updateBanner?.sync(palette || peeking);
-  if (!palette) activeTab()?.view?.webContents.focus();
+  if (!palette) viewOf(active)?.webContents.focus();
 }
 function detach(v) { if (v && inWindow.has(v)) { try { win.contentView.removeChildView(v); } catch { /* already removed */ } inWindow.delete(v); } }
 function split(otherId) {
@@ -494,15 +494,47 @@ function createView(a) {
   wc.on("focus", () => { if (splitView?.ids.includes(a.id) && active !== a.id) { active = a.id; a.lastUsed = Date.now(); state(); } });   // clicking on the other side of the split makes it the active tab
   wc.on("found-in-page", (_e, r) => { if (a.id === active) win?.webContents.send("find-result", { enabled: r.activeMatchOrdinal, total: r.matches }); });
   wc.on("did-start-loading", () => { a.loading = true; state(); });
-  wc.on("did-stop-loading", () => { a.loading = false; state(); if (!PRIVATE.isPrivateSpace(a.space)) recordVisit(wc.getURL(), wc.getTitle()); });
+  let pendingUrl;
+  const trackNavigation = ({ url, isMainFrame, isSameDocument }) => {
+    if (!isMainFrame || isSameDocument || !isAllowed(url)) return;
+    pendingUrl = url;
+  };
+  wc.on("did-start-navigation", trackNavigation);
+  wc.on("did-redirect-navigation", trackNavigation);
+  const failed = (kind, url) => {
+    if (a.view !== view || !tabs.includes(a) || !isAllowed(url)) return;
+    a.failure = { kind, url };
+    a.loading = false;
+    if (visibleIds().includes(a.id)) sync();
+    state();
+  };
+  wc.on("did-fail-load", (_e, code, _description, url, isMainFrame) => {
+    if (isMainFrame && code !== -3) failed("load", url);   // ERR_ABORTED is a cancellation, not a failed page.
+  });
+  wc.on("render-process-gone", () => failed("crash", a.failure?.url || pendingUrl || a.url));
+  wc.on("did-stop-loading", () => { pendingUrl = undefined; a.loading = false; state(); if (!a.failure && !PRIVATE.isPrivateSpace(a.space)) recordVisit(wc.getURL(), wc.getTitle()); });
   wc.on("dom-ready", () => boosts?.apply(wc));   // Boosts: the CSS approved for this site (CSS only; goes away on navigation and comes back here)
-  wc.on("did-navigate", (_e, u) => { a.url = u; passwords?.navigated(wc); state(); save(); });
-  wc.on("did-navigate-in-page", (_e, u) => { a.url = u; state(); save(); });
+  wc.on("did-navigate", (_e, u) => { if (!isAllowed(u)) return; a.url = u; if (a.failure) { a.failure = undefined; sync(); } passwords?.navigated(wc); state(); save(); });
+  wc.on("did-navigate-in-page", (_e, u, isMainFrame) => { if (!isMainFrame || !isAllowed(u)) return; a.url = u; state(); save(); });
   pageux.attach(wc);
   wc.on("will-navigate", (e, u) => { if (!isAllowed(u)) e.preventDefault(); });
   wc.setWindowOpenHandler(({ url: u }) => { if (isAllowed(u)) setImmediate(() => newTab(u)); return { action: "deny" }; });
   return view;
 }
+function retryPage(a) {
+  const url = a?.failure?.url, wc = a?.view?.webContents;
+  if (!url || !isAllowed(url) || !wc || wc.isDestroyed()) return false;
+  a.failure = undefined;
+  a.loading = true;
+  sync(); state();
+  wc.loadURL(url);
+  return true;
+}
+function retryFromShell(e, id, ...extra) {
+  if (!isUpdateInterface(e) || extra.length || !Number.isSafeInteger(id) || !visibleIds().includes(id)) return false;
+  return retryPage(tabs.find(a => a.id === id && a.space === space));
+}
+ipcMain.on("retry-page", retryFromShell);
 function newTab(input) {
   const url = resolve(input, cfg.settings?.search) || cfg.settings?.home || "about:blank";
   const a = { id: nextId++, view: null, title: tr("New tab"), url, favicon: "", loading: true, lastUsed: Date.now(), sleeping: false, pinned: false, space };
@@ -616,7 +648,7 @@ ipcMain.on("welcome-action", (e, action) => {   // only the welcome tab, and onl
   HANDLERS[action]();
 });
 function closeInvalidPanels() { if (plugins) for (const a of [...tabs]) if (a.kind === "panel" && !plugins.panelOk(a.plugin, a.panel)) closeTab(a.id); }
-function sleepTab(a) { detach(a.view); if (a.view && !a.view.webContents.isDestroyed()) a.view.webContents.close(); a.view = null; a.sleeping = true; if (splitView?.ids.includes(a.id)) splitView = null; }
+function sleepTab(a) { detach(a.view); if (a.view && !a.view.webContents.isDestroyed()) a.view.webContents.close(); a.view = null; a.failure = undefined; a.sleeping = true; if (splitView?.ids.includes(a.id)) splitView = null; }
 function confirmTerminalClose() {
   return dialog.showMessageBox(win, {
     type: "warning", message: tr("Close this terminal and stop its running command?"),
@@ -1046,7 +1078,7 @@ ipcMain.on("open", (_e, input, mode) => {
   else if (mode === "split" && active !== null) { const before = active, n = newTab(u); active = before; splitView = { ids: [before, n.id] }; sync(); state(); }   // opens next to the current one
   else newTab(u);
 });
-ipcMain.on("action", (_e, name) => { if (["reload", "back", "forward", "inspect-interface", "reopen-tab"].includes(name)) HANDLERS[name](); });
+ipcMain.on("action", (e, name) => { if (isUpdateInterface(e) && ["reload", "back", "forward", "inspect-interface", "reopen-tab"].includes(name)) HANDLERS[name](); });
 
 // ---------------------------------------------------------------- sleep idle tabs
 function sleepIdleTabs() {
@@ -1054,7 +1086,7 @@ function sleepIdleTabs() {
   if (!min) return;
   let onChanged = false;
   for (const a of tabs) {
-    if ((a.kind || "page") !== "page" || a.id === active || splitView?.ids.includes(a.id) || a.sleeping || a.loading || Date.now() - a.lastUsed < min * 60000) continue;
+    if ((a.kind || "page") !== "page" || a.id === active || splitView?.ids.includes(a.id) || a.sleeping || a.loading || a.failure || Date.now() - a.lastUsed < min * 60000) continue;
     const wc = a.view.webContents;
     if (wc.isDestroyed() || wc.isCurrentlyAudible()) continue;   // does not put to sleep the one playing sound
     sleepTab(a); onChanged = true;
@@ -1402,6 +1434,73 @@ async function selftest() {
   const checks = [];
   const ok = (name, cond, extra = "") => { checks.push(cond); console.log(`  ${cond ? "ok    " : tr("FAILED")}  ${name}${extra ? " (" + extra + ")" : ""}`); };
   const settingsPath = path.join(CONFIG, "settings.json"), settingsOrig = fs.readFileSync(settingsPath, "utf8"), css = path.join(CONFIG, "style.css"), cssOrig = fs.readFileSync(css, "utf8");
+  // [selftest:tab-recovery]
+  async function tabRecoveryChecks() {
+    let reject = true;
+    const srv = require("node:http").createServer((req, res) => {
+      if (reject) return req.socket.destroy();
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<title>Recovered</title>");
+    });
+    await new Promise(r => srv.listen(0, "127.0.0.1", r));
+    const url = `http://127.0.0.1:${srv.address().port}/retry%2Fpath?q=a%2Bb#fragment`;
+    const warned = privateWarned;
+    privateWarned = true;
+    createSpace("", true);
+    const id = space;
+    try {
+      const a = newTab(url), wc = a.view.webContents, ses = wc.session;
+      pinTab(a.id);
+      const button = `document.querySelector("#content .page-recovery button")`;
+      const shown = () => js(`Boolean(${button})`);
+      const click = () => js(`${button}?.click()`);
+      ok("tab recovery: a failed main-frame load shows Retry without loading", await until(shown) && !a.loading && a.failure?.url === url);
+      const sender = win.webContents, senderFrame = sender.mainFrame;
+      ok("tab recovery: rejects a page sender, a shell subframe and invalid arguments",
+        !retryFromShell({ sender: wc, senderFrame: wc.mainFrame }, a.id) &&
+        !retryFromShell({ sender, senderFrame: {} }, a.id) &&
+        !retryFromShell({ sender, senderFrame }, String(a.id)) &&
+        !retryFromShell({ sender, senderFrame }, a.id, url) && !!a.failure);
+      const neighbor = newTab("about:blank");
+      ok("tab recovery: an inactive tab cannot be retried from the shell", !retryFromShell({ sender, senderFrame }, a.id));
+      split(a.id);
+      ok("tab recovery: a split hides only the failed view and offers Retry on its side",
+        await until(() => js('Boolean(document.querySelector("#content [data-recovery-pane=\'1\'] button"))')) &&
+        inWindow.has(neighbor.view) && !inWindow.has(a.view));
+      exitSplit();
+      closeTab(neighbor.id);
+      activateTab(a.id);
+      await until(shown);
+      await click();
+      ok("tab recovery: an unsuccessful manual retry returns to recovery",
+        await until(() => a.failure?.url === url && !a.loading));
+      reject = false;
+      await wait(300);
+      ok("tab recovery: does not automatically retry when the server recovers", !!a.failure);
+      await click();
+      ok("tab recovery: retries the exact URL in the same pinned private tab and session",
+        await until(() => !a.failure && !a.loading && wc.getTitle() === "Recovered") &&
+        wc.getURL() === url && a.pinned && a.space === id && wc.session === ses &&
+        ses === session.fromPartition(PRIVATE.privatePartition(id)) && !(await shown()));
+      wc.emit("did-fail-load", {}, -3, "ERR_ABORTED", url, true);
+      wc.emit("did-fail-load", {}, -2, "ERR_FAILED", url, false);
+      ok("tab recovery: ignores aborted loads and subframe failures", !a.failure);
+      wc.forcefullyCrashRenderer();
+      ok("tab recovery: renderer exit offers Retry", await until(shown) && a.failure?.kind === "crash");
+      await click();
+      ok("tab recovery: the same tab and session load again after renderer exit",
+        await until(() => !a.failure && !a.loading && !wc.isCrashed() && wc.getURL() === url) &&
+        a.pinned && a.space === id && wc.session === ses);
+    } finally {
+      await closePrivateSpace(id);
+      privateWarned = warned;
+      srv.close();
+    }
+  }
+  if (process.argv.includes("--test-tab-recovery")) {
+    try { await tabRecoveryChecks(); return exitApp(checks.every(Boolean) ? 0 : 1, "Tab recovery selftest finished"); }
+    catch (e) { return exitApp(1, String(e)); }
+  }
   // [selftest:report-problem] Intercept the native prompt and external handoff without visiting GitHub.
   async function reportProblemChecks() {
     const help = Menu.getApplicationMenu().getMenuItemById("help")?.submenu;
@@ -1600,6 +1699,7 @@ async function selftest() {
       return exitApp(checks.every(Boolean) ? 0 : 1, "Palette selftest finished");
     }
     await reportProblemChecks();
+    await tabRecoveryChecks();
     await wait(4000);
     security.set(true);   // the review/approval tests below run as a person who turned the lock ON; automatic mode (the default) has its own block at the end
     ok(tr("opens with one tab and the icon arrives as data: (the interface fetches nothing)"), await until(async () => tabs.length === 1 && /^https?:/.test(tabs[0].favicon || "") && (tabs[0].faviconData || "").startsWith("data:image/") && (await js("document.querySelector('.tab img.favicon, .fav img.favicon')?.src.startsWith('data:image/') === true")), 25000), (tabs[0]?.favicon || "").slice(0, 40));

@@ -1,4 +1,7 @@
 {
+  "The page stopped running.": "A página parou de funcionar.",
+  "This page could not load.": "Não foi possível carregar esta página.",
+  "Retry page": "Tentar carregar novamente",
  "GitHub Copilot (experimental)": "GitHub Copilot (experimental)",
  "GitHub token…": "Token do GitHub…",
  "GitHub token": "Token do GitHub",

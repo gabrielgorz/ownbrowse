@@ -99,6 +99,8 @@ function showNotice(who, text) {   // always with the plugin's name in front: a 
   clearTimeout(noticeTimer); noticeTimer = setTimeout(() => { a.hidden = true; }, Math.min(20000, 5000 + t.length * 70));   // a long notice stays longer
 }
 nav.onPluginMessage(m => showNotice(String(m.plugin).slice(0, 60), String(m.text)));
+nav.onBookmarkResult?.(result => showNotice(tr("Bookmarks"), result === "saved" ? tr("Saved in the Bookmarks library, not in pinned tabs.")
+  : result === "removed" ? tr("Removed from the Bookmarks library.") : tr("Could not change the bookmark. No changes were saved.")));
 let reviewId = null, reviewType = "plugin";
 const LEVEL_LABEL = { low: "low", medium: "medium", high: "HIGH", critical: "CRITICAL" };
 function restoreButtons() { $("#review-yes").hidden = false; $("#review-no").hidden = false; $("#review-no").textContent = tr("Cancel"); }
@@ -612,6 +614,7 @@ function computeItems() {
     { label: tr("Check for updates…"), f: () => checkUpdatesNow() },
     ...(E.spaces.filter(x => !x.private).length > 1 ? E.spaces.filter(x => !x.private).map(x => ({ label: tr("Delete space «{0}»…", x.name), f: () => openSpaceDelete(x) })) : []),
     { label: tr("How to use Ownbrowse…"), f: () => nav.action("welcome") },
+    { label: tr("Bookmarks"), f: () => nav.action("bookmarks-page") },
     { label: tr("Passwords…"), f: () => openPasswords() },
     { label: tr("Notes…"), f: () => openPalette("notes") },
     { label: tr("Archived tabs…"), f: () => openPalette("file") },

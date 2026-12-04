@@ -349,15 +349,30 @@ let bookmarks = [], bookFolders = [], bookmarked = new Set();
 const BOOKMARKS_FILE = () => path.join(app.getPath("userData"), "bookmarks.json");
 function loadBookmarks() { try { ({ items: bookmarks, folders: bookFolders } = cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")))); } catch { bookmarks = []; bookFolders = []; } bookmarked = new Set(bookmarks.map(m => m.url)); }
 function toggleBookmark() {   // always the page of the active tab: the interface does not choose which
-  const a = activeTab(); if (!a || (a.kind || "page") !== "page") return;   // welcome, terminals and panels are not web pages
-  const adding = !bookmarked.has(a.url) && /^https?:\/\//.test(a.url), f = adding ? BM.ensurePath(bookFolders, BM.UNSORTED) : { folders: bookFolders, id: "" };   // a new star goes into "Unsorted"
+  const a = activeTab();
+  if (!a || (a.kind || "page") !== "page" || !/^https?:\/\//.test(a.url)) return;
+  const f = bookmarked.has(a.url) ? { folders: bookFolders, id: "" } : BM.ensurePath(bookFolders, BM.UNSORTED);
   const r = toggle(bookmarks, { url: a.url, title: a.title, folder: f.id }, Date.now());
-  bookmarks = r.list; bookFolders = f.folders; saveBookmarks();
-  state();
+  const changed = r.list !== bookmarks && writeBookmarks(r.list, f.folders);
+  if (changed) {
+    bookmarks = r.list; bookFolders = f.folders; bookmarked = new Set(bookmarks.map(m => m.url));
+    state(); libraryChanged();
+  }
+  win?.webContents.send("bookmark-result", !changed ? "failed" : r.isBookmarked ? "saved" : "removed");
 }
 function saveBookmarks() {
   bookmarked = new Set(bookmarks.map(m => m.url));
-  try { fs.writeFileSync(BOOKMARKS_FILE() + ".tmp", JSON.stringify({ version: BOOKMARKS_VERSION, folders: bookFolders, items: bookmarks }, null, 2)); fs.renameSync(BOOKMARKS_FILE() + ".tmp", BOOKMARKS_FILE()); } catch (e) { console.error(tr("could not save bookmarks:"), e.message); }   // writes and swaps: never leaves a half-written file
+  writeBookmarks(bookmarks, bookFolders);
+}
+function writeBookmarks(items, folders) {
+  try {
+    fs.writeFileSync(BOOKMARKS_FILE() + ".tmp", JSON.stringify({ version: BOOKMARKS_VERSION, folders, items }, null, 2));
+    fs.renameSync(BOOKMARKS_FILE() + ".tmp", BOOKMARKS_FILE());
+  } catch (e) {
+    console.error(tr("could not save bookmarks:"), e.message);
+    return false;
+  }
+  return true;
 }
 function saveHistory() {   // rewrites the whole log (after an import), the same way: temporary file and rename
   try { fs.writeFileSync(HISTORY_FILE() + ".tmp", [...hist.values()].map(e => JSON.stringify(e)).join("\n") + (hist.size ? "\n" : "")); fs.renameSync(HISTORY_FILE() + ".tmp", HISTORY_FILE()); } catch (e) { console.error(tr("could not save history:"), e.message); }
@@ -1065,7 +1080,10 @@ ipcMain.handle("import-apply", (_e, id, choice) => {
   }
   return { ok: true, result };
 });
-ipcMain.on("bookmark-toggle", () => toggleBookmark());
+ipcMain.on("bookmark-toggle", (e, ...args) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents || e.senderFrame !== win.webContents.mainFrame || args.length) return;
+  toggleBookmark();
+});
 ipcMain.handle("peek", async (_e, on) => {
   // The peek reply has no revocation protocol and shares the palette's backdrop.
   const tab = activeTab();
@@ -1900,15 +1918,57 @@ async function selftest() {
     for (const t of [t1, t2, t3]) closeTab(t.id);
     await wait(300);
 
-    // ---- bookmarks: star, persistence and search
-    const tm = newTab("example.com"); await wait(800);
-    await js("document.querySelector('#star').click()"); await wait(400);
-    const bookmarksFile = () => JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"));
-    ok(tr("bookmarks: the star bookmarks the page and writes to the file"), bookmarked.has(tm.url) && bookmarksFile().items.some(m => m.url === tm.url) && (await js("document.querySelector('#star').classList.contains('bookmarked')")));
-    ok(tr("bookmarks: show up in the command bar search"), (await js("nav.bookmarks('example')")).some(m => m.url === tm.url));
-    HANDLERS["bookmark-page"](); await wait(400);
-    ok(tr("bookmarks: bookmarking again unbookmarks (also by the key)"), !bookmarked.has(tm.url) && bookmarksFile().items.length === 0 && !(await js("document.querySelector('#star').classList.contains('bookmarked')")));
-    closeTab(tm.id); await wait(300);
+    // ---- bookmarks: pointer hit testing, exact URL, visible state and disk
+    {
+      const srv = require("node:http").createServer((_req, res) => res.end("Bookmark fixture"));
+      await new Promise(r => srv.listen(0, "127.0.0.1", r));
+      const url = `http://127.0.0.1:${srv.address().port}/bookmark?q=exact%20value#fragment`;
+      const tab = newTab(url), tmp = BOOKMARKS_FILE() + ".tmp";
+      const readDisk = () => fs.readFileSync(BOOKMARKS_FILE(), "utf8");
+      const notice = text => js(`(() => { const n = document.querySelector('#notice'); return !n.hidden && n.textContent.includes(${JSON.stringify(tr(text))}); })()`);
+      const pointer = win.webContents.debugger;
+      pointer.attach();
+      try {
+        for (const [layout, selector] of [["arc", "#star"], ["top", "#star2"]]) {
+          fs.writeFileSync(settingsPath, settingsOrig.replace('"arc"', JSON.stringify(layout)));
+          await until(() => js(`document.body.dataset.tabLayout === '${layout}'`));
+          const clickStar = async () => {
+            const point = await js(`(() => { const b = document.querySelector('${selector}'), r = b.getBoundingClientRect(), x = Math.floor(r.x + r.width / 2), y = Math.floor(r.y + r.height / 2); return document.elementFromPoint(x, y)?.closest('button') === b ? { x, y } : null; })()`);
+            if (!point) throw new Error(`Bookmark star is not hit-testable in ${layout}`);
+            await pointer.sendCommand("Input.dispatchMouseEvent", { ...point, type: "mouseMoved" });
+            for (const type of ["mousePressed", "mouseReleased"]) await pointer.sendCommand("Input.dispatchMouseEvent", { ...point, type, button: "left", clickCount: 1 });
+          };
+          const star = expr => js(`(() => { const b = document.querySelector('${selector}'); return ${expr}; })()`);
+          await clickStar();
+          ok(`bookmarks (${layout}): pointer saves the exact URL in Unsorted, not Favorites, with a gold star on hover`, await until(async () =>
+            bookmarked.has(url) && JSON.parse(readDisk()).items.some(m => m.url === url && BM.pathOf(bookFolders, m.folder) === BM.UNSORTED)
+            && !tab.pinned && await star("b.matches(':hover.bookmarked') && getComputedStyle(b).color === 'rgb(245, 197, 66)'")
+            && await notice("Saved in the Bookmarks library, not in pinned tabs.")));
+          if (layout === "top") ok("bookmarks (top): the confirmation is above the native page view", await until(async () => {
+            const bottom = await js("document.querySelector('#notice').getBoundingClientRect().bottom");
+            return bottom > 0 && win.contentView.children.includes(tab.view) && bottom <= tab.view.getBounds().y;
+          }));
+          ok(`bookmarks (${layout}): the exact URL is discoverable by search`, (await js("nav.bookmarks('exact')")).some(m => m.url === url));
+          const saved = readDisk();
+          fs.mkdirSync(tmp);
+          try {
+            await clickStar();
+            ok(`bookmarks (${layout}): write failure reports the error without removing the saved bookmark`, await until(() => notice("Could not change the bookmark. No changes were saved."))
+              && bookmarked.has(url) && readDisk() === saved && await star("b.classList.contains('bookmarked')"));
+          } finally { fs.rmdirSync(tmp); }
+          await clickStar();
+          ok(`bookmarks (${layout}): a second click removes the exact URL from disk and clears the star`, await until(async () =>
+            !bookmarked.has(url) && !JSON.parse(readDisk()).items.some(m => m.url === url)
+            && await star("!b.classList.contains('bookmarked')") && await notice("Removed from the Bookmarks library.")));
+        }
+      } finally {
+        pointer.detach();
+        fs.writeFileSync(settingsPath, settingsOrig);
+        closeTab(tab.id);
+        srv.close();
+        await until(() => js("document.body.dataset.tabLayout === 'arc'"));
+      }
+    }
 
     // ---- site permissions: request in the sidebar, deny, allow and remember, revoke
     const srv3 = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end("<p>oi</p>"); });

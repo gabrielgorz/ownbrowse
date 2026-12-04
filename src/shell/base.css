@@ -32,7 +32,7 @@ body.mac #sidebar-top button { -webkit-app-region: no-drag; }
 #sidebar-top { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 28px; }
 body.mac #sidebar-top { padding-top: 4px; }
 .icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--text-soft); }
-.icon.bookmarked { color: #f5c542; }
+.icon.bookmarked, .icon.bookmarked:hover { color: #f5c542; }
 .icon:disabled { opacity: .35; cursor: default; }
 .icon.bookmarked svg { fill: currentColor; }
 #pill-row { display: flex; align-items: center; gap: 4px; }
@@ -129,6 +129,8 @@ body.dragging #favorites:empty { display: grid; min-height: 46px; border: 1.5px 
 #review-yes:disabled { opacity: .4; cursor: default; }
 #notice { box-sizing: border-box; position: fixed; left: 10px; top: 40px; width: calc(var(--sidebar-width) - 20px); overflow-wrap: anywhere; pointer-events: none;   /* top corner of the sidebar (pages cover the rest of the window); does not intercept clicks */ padding: 8px 12px; border-radius: 10px; background: var(--palette-surface); color: var(--text); box-shadow: 0 8px 30px rgba(0,0,0,.4), inset 0 0 0 1px var(--border); z-index: 30; font-size: 12px; }
 #notice[hidden] { display: none; }
+body[data-tab-layout="top"] #notice { left: auto; right: 10px; top: 6px; }
+body.custom-title[data-tab-layout="top"] #notice { top: 42px; }
 #permission, #password-bar { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--radius); background: var(--glass-strong); box-shadow: inset 0 0 0 1.5px var(--accent); }
 #permission[hidden], #password-bar[hidden] { display: none; }
 #permission-text, #password-text { font-weight: 600; }

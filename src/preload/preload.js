@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld("nav", {
   split: id => ipcRenderer.send("split", id), exitSplitView: () => ipcRenderer.send("exit-split"),
   answerPermission: (id, allow, remember) => ipcRenderer.send("permission-answer", id, allow, remember), sitePermissions: () => ipcRenderer.invoke("permissions-site"), revokePermissions: () => ipcRenderer.send("permission-revoke"),
   reorderTab: (id, targetId, pin) => ipcRenderer.send("reorder-tab", id, targetId, pin),
-  bookmarks: q => ipcRenderer.invoke("bookmarks", q), bookmarkPage: () => ipcRenderer.send("bookmark-toggle"),
+  bookmarks: q => ipcRenderer.invoke("bookmarks", q), bookmarkPage: () => ipcRenderer.send("bookmark-toggle"), onBookmarkResult: fn => listen("bookmark-result", fn),
   installPlugin: origin => ipcRenderer.invoke("plugin-install", origin), decidePlugin: (id, accept) => ipcRenderer.invoke("plugin-decide", id, accept), listPlugins: () => ipcRenderer.invoke("plugin-list"),
   pluginAction: (id, name) => ipcRenderer.invoke("plugin-action", id, name), listPluginPanels: () => ipcRenderer.invoke("plugin-panels"), openPluginPanel: (plugin, panel) => ipcRenderer.invoke("plugin-open-panel", plugin, panel), pluginCommands: () => ipcRenderer.invoke("plugin-commands"), runCommand: (plugin, command) => ipcRenderer.invoke("plugin-run-command", plugin, command),
   importDiscover: () => ipcRenderer.invoke("import-discover"), importRead: target => ipcRenderer.invoke("import-read", target), importApply: (id, choice) => ipcRenderer.invoke("import-apply", id, choice), importDiscard: id => ipcRenderer.send("import-discard", id),

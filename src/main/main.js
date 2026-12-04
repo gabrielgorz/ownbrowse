@@ -450,7 +450,8 @@ const activeTab = () => tabs.find(a => a.id === active);
 function state() {
   syncPaletteContext();
   passwords?.refresh();
-  win?.webContents.send("tabs", { active, space, splitView: splitView ? splitView.ids : null, spaces: spaces.map(({ id, name, color, private: priv }) => ({ id, name, color, private: !!priv })),
+  const wc = activeWC(), history = wc && !wc.isDestroyed() ? wc.navigationHistory : undefined;
+  win?.webContents.send("tabs", { active, space, canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward(), splitView: splitView ? splitView.ids : null, spaces: spaces.map(({ id, name, color, private: priv }) => ({ id, name, color, private: !!priv })),
     tabs: tabs.map(a => ({ id: a.id, title: a.title, url: a.url, loading: a.loading, failure: a.failure?.kind, sleeping: a.sleeping, favicon: a.faviconData || "", kind: a.kind || "page", pinned: !!a.pinned, space: a.space, isBookmarked: bookmarked.has(a.url) })) });
 }
 // Which pages are in the window right now: none with the command bar open, one, or two side by side (split view).
@@ -1473,6 +1474,72 @@ async function selftest() {
   const checks = [];
   const ok = (name, cond, extra = "") => { checks.push(cond); console.log(`  ${cond ? "ok    " : tr("FAILED")}  ${name}${extra ? " (" + extra + ")" : ""}`); };
   const settingsPath = path.join(CONFIG, "settings.json"), settingsOrig = fs.readFileSync(settingsPath, "utf8"), css = path.join(CONFIG, "style.css"), cssOrig = fs.readFileSync(css, "utf8");
+  // [selftest:navigation-history]
+  async function navigationHistoryChecks() {
+    const srv = require("node:http").createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<title>Navigation history fixture</title>");
+    });
+    await new Promise(r => srv.listen(0, "127.0.0.1", r));
+    const url = `http://127.0.0.1:${srv.address().port}/first`, next = new URL("/second", url).href;
+    const originalSpace = space, warned = privateWarned;
+    privateWarned = true;
+    createSpace("", true);
+    const id = space;
+    const arrows = (back, forward) => js(`["back", "forward", "back2", "forward2"].every((id, i) => {
+      const button = document.getElementById(id), disabled = i % 2 ? ${forward} : ${back};
+      return button.disabled === disabled && (!disabled || Number(getComputedStyle(button).opacity) < 1);
+    })`);
+    const click = id => js(`document.getElementById(${JSON.stringify(id)}).click()`);
+    try {
+      const a = newTab(url), wc = a.view.webContents;
+      await until(() => !a.loading);
+      ok("navigation: both arrow sets are visibly disabled without history", await until(() => arrows(true, true)));
+      ok("navigation: disabled arrows do not dispatch clicks", await js(`["back", "forward", "back2", "forward2"].every(id => {
+        const button = document.getElementById(id);
+        let clicked = false;
+        const listener = () => { clicked = true; };
+        button.addEventListener("click", listener);
+        button.click();
+        button.removeEventListener("click", listener);
+        return !clicked;
+      })`));
+      await wc.loadURL(next);
+      ok("navigation: a document commit enables Back", await until(() => arrows(false, true)));
+      await click("back");
+      ok("navigation: Back enables Forward at the first entry", await until(async () => wc.getURL() === url && await arrows(true, false)));
+      await click("forward2");
+      ok("navigation: Forward restores the second entry", await until(async () => wc.getURL() === next && await arrows(false, true)));
+      // Chromium can skip same-document entries created without user activation.
+      await wc.executeJavaScript('history.pushState(null, "", "#section")', true);
+      const neighbor = newTab(url);
+      const other = neighbor.view.webContents;
+      await until(() => !neighbor.loading);
+      ok("navigation: selecting a fresh tab clears both arrow sets", await until(() => arrows(true, true)));
+      split(a.id);
+      wc.focus();
+      ok("navigation: split focus selects the pane with history", await until(async () => active === a.id && await arrows(false, true)));
+      await click("back2");
+      ok("navigation: split Back traverses same-document history in the focused pane only",
+        await until(async () => wc.getURL() === next && await arrows(false, false)) && other.getURL() === url);
+      other.focus();
+      ok("navigation: split focus on a pane without history disables both sets", await until(async () => active === neighbor.id && await arrows(true, true)));
+      activateSpace(originalSpace);
+      activateSpace(id);
+      activateTab(a.id);
+      ok("navigation: switching spaces and tabs restores history availability", await until(() => arrows(false, false)));
+      HANDLERS.forward();
+      ok("navigation: the existing shortcut action traverses same-document history", await until(async () => wc.getURL() === next + "#section" && await arrows(false, true)));
+    } finally {
+      await closePrivateSpace(id);
+      privateWarned = warned;
+      srv.close();
+    }
+  }
+  if (process.argv.includes("--test-navigation-history")) {
+    try { await navigationHistoryChecks(); return exitApp(checks.every(Boolean) ? 0 : 1, "Navigation history selftest finished"); }
+    catch (e) { return exitApp(1, String(e)); }
+  }
   // [selftest:tab-recovery]
   async function tabRecoveryChecks() {
     let reject = true;
@@ -1739,6 +1806,7 @@ async function selftest() {
     }
     await reportProblemChecks();
     await tabRecoveryChecks();
+    await navigationHistoryChecks();
     await wait(4000);
     security.set(true);   // the review/approval tests below run as a person who turned the lock ON; automatic mode (the default) has its own block at the end
     ok(tr("opens with one tab and the icon arrives as data: (the interface fetches nothing)"), await until(async () => tabs.length === 1 && /^https?:/.test(tabs[0].favicon || "") && (tabs[0].faviconData || "").startsWith("data:image/") && (await js("document.querySelector('.tab img.favicon, .fav img.favicon')?.src.startsWith('data:image/') === true")), 25000), (tabs[0]?.favicon || "").slice(0, 40));

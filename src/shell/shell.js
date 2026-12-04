@@ -38,6 +38,8 @@ for (const [selected, pinned] of [["#favorites", true], ["#tabs", false]]) {   /
 }
 function render(e) {
   E = e;
+  for (const id of ["#back", "#back2"]) $(id).disabled = !e.canGoBack;
+  for (const id of ["#forward", "#forward2"]) $(id).disabled = !e.canGoForward;
   if (dragging !== null) { deferred = e; return; }
   if (searchTabOf !== null && searchTabOf !== e.active && !$("#find-bar").hidden) closeSearch();
   searchTabOf = e.active;

@@ -30,18 +30,21 @@ module.exports = function createPasswords({ DATA_DIR, TEST_MODE, enabled, shell,
     } catch { aside(); return { entries: [], never: [] }; }
   }
   let db = load(), cache = new Map();
-  function save() {
+  function save(next = db) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = `${FILE}.tmp`; fs.writeFileSync(tmp, JSON.stringify({ version: 1, ...db }), { mode: 0o600 }); fs.chmodSync(tmp, 0o600); fs.renameSync(tmp, FILE);
-    cache = new Map(); refresh();
+    const tmp = `${FILE}.tmp`; fs.writeFileSync(tmp, JSON.stringify({ version: 1, ...next }), { mode: 0o600 }); fs.chmodSync(tmp, 0o600); fs.renameSync(tmp, FILE);
+    db = next; cache = new Map(); refresh();
   }
   const open = e => { try { return P.cleanSecret(JSON.parse(crypt.dec(e.sealed))); } catch { return null; } };   // a bad entry is skipped; the error is never printed (it could quote the text)
   const seal = s => crypt.enc(JSON.stringify(s));
   const find = id => db.entries.find(e => e.id === id);
+  function entry(origin, secret) {
+    const now = Date.now(); return { id: crypto.randomUUID(), origin, createdAt: now, updatedAt: now, sealed: seal(secret) };
+  }
   function add(origin, secret) {
     if (!crypt.ok()) throw new Error(NO_KEYCHAIN());
     if (db.entries.length >= P.MAX_ENTRIES) throw new Error(tr("too many saved logins"));
-    const now = Date.now(); db.entries.push({ id: crypto.randomUUID(), origin, createdAt: now, updatedAt: now, sealed: seal(secret) });
+    db.entries.push(entry(origin, secret));
   }
   const logins = origin => P.forOrigin(db.entries, origin).map(e => ({ e, s: open(e) })).filter(x => x.s);
   const fillable = origin => { if (!cache.has(origin)) cache.set(origin, logins(origin).map(({ e, s }) => ({ id: e.id, username: s.username }))); return cache.get(origin); };
@@ -134,18 +137,24 @@ module.exports = function createPasswords({ DATA_DIR, TEST_MODE, enabled, shell,
     const all = db.entries.map(e => { const s = open(e); return s && { origin: e.origin, ...s }; }).filter(Boolean);
     fs.writeFileSync(file, P.formatCsv(all), { mode: 0o600 }); return all.length;
   }
+  const savedKeys = () => db.entries.map(e => ({ origin: e.origin, username: open(e)?.username }));
   let importing = null;
   function importPreview(text) {
-    const { rows, invalid } = P.parseLogins(text), fresh = [], seen = [...db.entries.map(e => ({ origin: e.origin, username: open(e)?.username }))];
+    importing = null;
+    const { rows, invalid } = P.parseLogins(text), fresh = [], seen = savedKeys();
     for (const r of rows) if (!P.isDuplicate(seen, r)) { fresh.push(r); seen.push(r); }
     importing = { id: crypto.randomUUID(), rows: fresh };
     return { id: importing.id, fresh: fresh.length, duplicates: rows.length - fresh.length, invalid };
   }
+  function importCancel(id) { if (importing?.id === id) importing = null; }
   function importApply(id) {
     if (!importing || importing.id !== id) throw new Error(tr("nothing to import"));
     if (!crypt.ok()) throw new Error(NO_KEYCHAIN());
-    const room = P.MAX_ENTRIES - db.entries.length, rows = importing.rows.slice(0, room); importing = null;
-    for (const r of rows) add(r.origin, { username: r.username, password: r.password, note: r.note }); save(); return { added: rows.length };
+    const seen = savedKeys(), rows = importing.rows.filter(r => !P.isDuplicate(seen, r));
+    if (db.entries.length + rows.length > P.MAX_ENTRIES) throw new Error(tr("too many saved logins"));
+    importing = null;
+    if (rows.length) save({ ...db, entries: db.entries.concat(rows.map(({ origin, ...secret }) => entry(origin, secret))) });
+    return { added: rows.length };
   }
   const pick = async (e, opts, kind) => { const r = await dialog[kind](BrowserWindow.fromWebContents(e.sender), opts); return r.canceled ? null : kind === "showSaveDialog" ? r.filePath : r.filePaths[0]; };
   const CSV = [{ name: "CSV", extensions: ["csv"] }];
@@ -159,10 +168,12 @@ module.exports = function createPasswords({ DATA_DIR, TEST_MODE, enabled, shell,
   ipcMain.handle("passwords-never-remove", attempt((_e, origin) => { unNever(origin); return {}; }));
   ipcMain.handle("passwords-export", attempt(async e => { await confirmOwner(tr("export the saved passwords")); const f = await pick(e, { defaultPath: "ownbrowse-passwords.csv", filters: CSV }, "showSaveDialog"); return f ? { count: exportTo(f) } : { count: 0 }; }));
   ipcMain.handle("passwords-import-pick", attempt(async e => {
+    importing = null;
     const f = await pick(e, { properties: ["openFile"], filters: CSV }, "showOpenDialog"); if (!f) return { preview: null };
     if (fs.statSync(f).size > P.MAX_CSV) throw new Error(tr("that file is too large"));
     return { preview: importPreview(fs.readFileSync(f, "utf8")) };
   }));
+  ipcMain.handle("passwords-import-cancel", attempt((_e, id) => importCancel(str(id))));
   ipcMain.handle("passwords-import-apply", attempt((_e, id) => importApply(str(id))));
   return { reload: () => { db = load(); cache = new Map(); refresh(); }, refresh, navigated, list, exportTo, importPreview, importApply, answer, reveal, copy, update, remove, FILE, noKeychain: v => { if (TEST_MODE) noKeychain = !!v; }, hasForm: id => forms.has(id) };
 };

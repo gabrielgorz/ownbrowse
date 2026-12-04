@@ -1,6 +1,20 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { resolve, isAllowed, validateSettings, validateKeys, cleanState, futureState } = require("../src/main/url.js");
+const { externalWebUrl, resolve, isAllowed, validateSettings, validateKeys, cleanState, futureState } = require("../src/main/url.js");
+
+test("OS links accept only explicit, bounded HTTP(S) URLs", () => {
+  assert.equal(externalWebUrl("HTTPS://Example.test/a%20b?q=1#part"), "https://example.test/a%20b?q=1#part");
+  assert.equal(externalWebUrl("http://127.0.0.1:1234/"), "http://127.0.0.1:1234/");
+  for (const input of [
+    null, 23, "", "example.test", "//example.test", "--check", "about:blank", "file:///tmp/test",
+    "javascript:alert(1)", "data:text/plain,hi", "ftp://example.test", "https://", "https:///example.test",
+    " https://example.test", "https://example.test ", "https://exam\nple.test", "https://example.test/\u007f",
+    "https://user:pass@example.test/", "https://@example.test/", "https://example.test\\path",
+    "https://example.test/" + "a".repeat(8192), "https://example.test/" + "ü".repeat(1500),
+  ]) assert.equal(externalWebUrl(input), null, String(input).slice(0, 80));
+  const base = "https://example.test/";
+  assert.equal(externalWebUrl(base.padEnd(8192, "a")), base.padEnd(8192, "a"));
+});
 
 test("problem report: only the exact app and system details are encoded", () => {
   const { problemReportUrl } = require("../src/main/problemreport.js");

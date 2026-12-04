@@ -1,5 +1,4 @@
 // Main process: window, spaces, tabs (one WebContentsView per tab), key menu and the watcher of the config files/.
-// Runs the same on macOS, Windows and Linux: it only uses `path` paths, "CommandOrControl" shortcuts and nothing system-specific.
 const i18n = require("./i18n.js"); const { tr } = i18n;
 const { problemReportUrl, improvementUrl } = require("./problemreport.js");
 const UPDATES = require("./updates.js");
@@ -11,7 +10,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { resolve, isAllowed, validateSettings, validateKeys, cleanState, futureState, STATE_VERSION, checkConfig, ACTIONS: ACTION_LIST, ACTION_DESCRIPTIONS, SETTINGS_FIELDS, EMERGENCY_KEY } = require("./url.js");
+const { resolve, isAllowed, externalWebUrl, validateSettings, validateKeys, cleanState, futureState, STATE_VERSION, checkConfig, ACTIONS: ACTION_LIST, ACTION_DESCRIPTIONS, SETTINGS_FIELDS, EMERGENCY_KEY } = require("./url.js");
 const { generateGuide, settingsSchema, keysSchema, pluginSchema } = require("./guide.js");
 const createPlugins = require("./pluginhost.js");
 const createAgent = require("./agenthost.js");
@@ -503,9 +502,9 @@ function createView(a) {
   wc.setWindowOpenHandler(({ url: u }) => { if (isAllowed(u)) setImmediate(() => newTab(u)); return { action: "deny" }; });
   return view;
 }
-function newTab(input) {
+function newTab(input, tabSpace = space) {
   const url = resolve(input, cfg.settings?.search) || cfg.settings?.home || "about:blank";
-  const a = { id: nextId++, view: null, title: tr("New tab"), url, favicon: "", loading: true, lastUsed: Date.now(), sleeping: false, pinned: false, space };
+  const a = { id: nextId++, view: null, title: tr("New tab"), url, favicon: "", loading: true, lastUsed: Date.now(), sleeping: false, pinned: false, space: tabSpace };
   createView(a);
   tabs.push(a);
   activateTab(a.id);
@@ -1128,7 +1127,34 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
     console.log(errors.length ? tr("Config with errors ({0}):\n", CONFIG) + errors.map(e => "  - " + e).join("\n") : `Config ok (${CONFIG})`);
     app.exit(errors.length ? 1 : 0);
   });
-} else app.whenReady().then(() => {
+} else {
+  if (MAC && app.isPackaged && !TEST_MODE && !MEASURE) {
+    app.on("open-url", (event, input) => {
+      event.preventDefault();
+      const url = externalWebUrl(input);
+      if (!url) return;
+      if (windowReady) openExternalTab(url);
+      // Bound the number of tabs that native events can queue while startup is in progress.
+      else if (pendingExternalUrls.length < 32) pendingExternalUrls.push(url);
+    });
+  }
+  app.whenReady().then(startBrowser);
+}
+
+const pendingExternalUrls = [];
+let windowReady = false;
+function openExternalTab(url) {
+  if (!win || win.isDestroyed() || quitting) return;
+  const target = PRIVATE.isPrivateSpace(space) ? PRIVATE.persistable(spaces)[0]?.id : space;
+  if (target == null) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  app.focus({ steal: true });
+  win.focus();
+  newTab(url, target);
+}
+
+function startBrowser() {
   // The interface (default or clone) has no network: only local files and data:. Tabs use other sessions and do not go through here.
   session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !interfaceRequest(d.url, d.resourceType) }));
   seed(); factory = readUi().factory;   // the toggle in the gear survives restarts
@@ -1173,10 +1199,15 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
     loadBookmarks();
     loadPermissions();
     const inSpace = tabs.filter(a => a.space === space);
-    restored ? activateTab(restored.id) : inSpace.length ? activateTab(inSpace[0].id) : newTab();
+    const hasStartupLinks = pendingExternalUrls.length > 0;
+    if (!hasStartupLinks) {
+      restored ? activateTab(restored.id) : inSpace.length ? activateTab(inSpace[0].id) : newTab();
+    }
     const seen = path.join(app.getPath("userData"), "welcome-seen");   // the very first launch opens the welcome page once
-    if (!TEST_MODE && !fs.existsSync(seen)) { try { fs.mkdirSync(path.dirname(seen), { recursive: true }); fs.writeFileSync(seen, "1"); openWelcome(true); save(); } catch { /* it is only a welcome */ } }
+    if (!TEST_MODE && !fs.existsSync(seen)) { try { fs.mkdirSync(path.dirname(seen), { recursive: true }); fs.writeFileSync(seen, "1"); openWelcome(true, !hasStartupLinks); save(); } catch { /* it is only a welcome */ } }
     else if (!TEST_MODE && welcomePinned) openWelcome(true, false);   // it stays in the favorites until the person unpins or closes it
+    windowReady = true;
+    for (const url of pendingExternalUrls.splice(0)) openExternalTab(url);
     watch();
     setInterval(sleepIdleTabs, 5000); setInterval(archiveIdleTabs, 60000);
     setTimeout(autoUpdateCheck, 20000); setInterval(autoUpdateCheck, 6 * 3600 * 1000);
@@ -1191,7 +1222,7 @@ if (process.argv.includes("--probe-pty")) {   // `ownbrowse --probe-pty`: proves
     if (!quitting) app.quit();
   });
   win.on("closed", () => { win = null; windowClosed = true; });   // otherwise the file watcher and other timers touch a destroyed object ("Object has been destroyed")
-});
+}
 app.on("window-all-closed", () => app.quit());
 let quitting = false;
 app.on("before-quit", e => {

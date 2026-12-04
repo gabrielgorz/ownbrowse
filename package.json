@@ -3,7 +3,7 @@
   "version": "0.2.12",
   "ownbrowse": {
     "updateRepo": "gabrielgorz/ownbrowse",
-    "codeUpdate": true
+    "codeUpdate": false
   },
   "description": "An Electron browser whose interface (layout, style, keys) is made of files that an AI agent edits",
   "main": "src/boot.js",
@@ -52,6 +52,7 @@
       "output": "dist"
     },
     "mac": {
+      "protocols": [{ "name": "Web URL", "schemes": ["http", "https"], "role": "Viewer" }],
       "target": [
         "dmg"
       ],

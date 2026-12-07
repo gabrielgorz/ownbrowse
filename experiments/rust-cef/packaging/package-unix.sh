@@ -35,7 +35,7 @@ Maintainer: Ownbrowse contributors
 Depends: libc6 (>= 2.35), libgcc-s1, libstdc++6, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libcairo2, libcups2, libdbus-1-3, libdrm2, libgbm1, libglib2.0-0, libgtk-3-0, libnspr4, libnss3, libpango-1.0-0, libudev1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2
 Description: Ownbrowse Rust CEF experiment, separate from the stable browser
 CONTROL
-    dpkg-deb --root-owner-group --build "$deb" "$artifact.deb"
+    dpkg-deb -Zzstd -z3 --root-owner-group --build "$deb" "$artifact.deb"
     dpkg-deb -x "$artifact.deb" "$work/deb-check"
     diff -qr "$stage" "$work/deb-check/opt/$name"
     if [[ -n ${APPIMAGETOOL:-} ]]; then

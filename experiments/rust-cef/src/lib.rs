@@ -123,6 +123,8 @@ fn run(args: &MainArgs, sandbox_info: *mut u8) -> i32 {
     let settings = Settings {
         command_line_args_disabled: 1,
         root_cache_path: path.into(),
+        #[cfg(target_os = "linux")]
+        log_file: format!("{path}/cef.log").as_str().into(),
         no_sandbox: 0,
         ..Default::default()
     };

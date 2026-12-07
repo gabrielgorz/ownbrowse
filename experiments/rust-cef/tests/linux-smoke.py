@@ -152,6 +152,10 @@ if (typeof ownbrowse === 'undefined' && typeof cefQuery === 'undefined') {
                     finally:
                         log.seek(max(0, log.seek(0, os.SEEK_END) - 4096))
                         print(log.read().decode(errors="replace"), file=sys.stderr, end="")
+                        for cef_log in root.glob("ownbrowse-cef-*/cef.log"):
+                            with cef_log.open("rb") as output:
+                                output.seek(max(0, output.seek(0, os.SEEK_END) - 4096))
+                                print(output.read().decode(errors="replace"), file=sys.stderr, end="")
         finally:
             server.shutdown()
             worker.join()

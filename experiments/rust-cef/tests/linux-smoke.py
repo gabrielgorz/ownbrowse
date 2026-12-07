@@ -38,22 +38,34 @@ def isolated(renderer, browser):
             and len(renderer.get("NSpid", "").split()) > len(browser["NSpid"].split()))
 
 
-def session_processes(session):
+def owned_pids(root, processes):
+    # Chromium's Linux zygote can create a new session. Include its process tree.
+    owned = {root} | {pid for pid, (_, sid) in processes.items() if sid == root}
+    while True:
+        children = {pid for pid, (parent, _) in processes.items() if parent in owned}
+        if children <= owned:
+            return owned.intersection(processes)
+        owned.update(children)
+
+
+def browser_processes(root):
+    processes = {}
     for proc in Path("/proc").iterdir():
         if not proc.name.isdecimal():
             continue
         try:
-            state, _, _, sid, *_ = (proc / "stat").read_text().rsplit(")", 1)[1].split()
-            if int(sid) == session and state not in {"Z", "X"}:
-                yield proc
+            state, parent, _, sid, *_ = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+            if state not in {"Z", "X"}:
+                processes[int(proc.name)] = (int(parent), int(sid))
         except (FileNotFoundError, ProcessLookupError, PermissionError):
             continue
+    return [Path("/proc") / str(pid) for pid in sorted(owned_pids(root, processes))]
 
 
 def probe(pid):
     browser = status(pid)
     evidence = []
-    for proc in session_processes(pid):
+    for proc in browser_processes(pid):
         try:
             args = (proc / "cmdline").read_bytes().split(b"\0")
             if b"--type=renderer" not in args:
@@ -78,21 +90,32 @@ def probe(pid):
 
 
 def stop(proc):
-    # The dedicated session also catches helpers that make a new process group.
+    # Capture zygote descendants before shutdown can reparent them.
+    known = {int(child.name) for child in browser_processes(proc.pid)}
     for sig in (signal.SIGTERM, signal.SIGKILL):
-        for child in session_processes(proc.pid):
+        known.update(int(child.name) for child in browser_processes(proc.pid))
+        for pid in sorted(known, key=lambda child: child == proc.pid):
             try:
-                os.kill(int(child.name), sig)
+                os.kill(pid, sig)
             except ProcessLookupError:
                 pass
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline:
             proc.poll()
-            if not any(session_processes(proc.pid)):
+            known = {pid for pid in known if process_live(pid)}
+            if not known and not browser_processes(proc.pid):
                 proc.wait(timeout=2)
                 return
             time.sleep(0.05)
     raise RuntimeError("live smoke processes remain in the browser session")
+
+
+def process_live(pid):
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        return state not in {"Z", "X"}
+    except (FileNotFoundError, ProcessLookupError):
+        return False
 
 
 def smoke(root):

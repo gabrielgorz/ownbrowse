@@ -69,9 +69,11 @@ def probe(pid):
         try:
             # Zygote children can rewrite argv into a single padded process title.
             args = (proc / "cmdline").read_bytes().replace(b"\0", b" ").split()
-            if b"--type=renderer" not in args:
-                continue
             renderer = status(proc.name)
+            # Some forked renderers retain zygote argv; Chromium names their
+            # main thread CrRendererMain in content/renderer/renderer_main.cc.
+            if b"--type=renderer" not in args and renderer.get("Name") != "CrRendererMain":
+                continue
             # Chromium can make the renderer non-dumpable, hiding ns symlinks.
             # NSpid still exposes nesting relative to the same procfs mount.
             try:
@@ -96,7 +98,7 @@ def process_summary(pid):
             p = status(proc.name)
             args = (proc / "cmdline").read_bytes().replace(b"\0", b" ").split()
             kinds = [arg.decode(errors="replace") for arg in args if arg.startswith(b"--type=")]
-            print(f"candidate PID={proc.name} PPid={p.get('PPid')} NSpid={p.get('NSpid')} "
+            print(f"candidate PID={proc.name} Name={p.get('Name')} PPid={p.get('PPid')} NSpid={p.get('NSpid')} "
                   f"Seccomp={p.get('Seccomp')} NoNewPrivs={p.get('NoNewPrivs')} types={kinds}", flush=True)
         except OSError as error:
             print(f"candidate PID={proc.name} could not be inspected ({error.strerror})", flush=True)

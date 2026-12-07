@@ -114,46 +114,151 @@ function placeBookmarkPanel() {
     if (focus) focus.focus();
   }
 }
-let bookmarkRequest = 0, bookmarkSidebarAvailable = false;
-async function refreshBookmarkPanel(focus = false) {
+let bookmarkRequest = 0, bookmarkSidebarAvailable = false, bookmarkDrag = null, bookmarkDirty = false, bookmarkSideOpen = true;
+const bookmarkStatus = $("#bookmark-status");
+const bookmarkRoot = $("#bookmark-root-drop"), bookmarkDragType = "application/x-ownbrowse-bookmark";
+const bookmarkKey = entry => entry.id || entry.url;
+function clearBookmarkDrag() {
+  bookmarkDrag = null;
+  bookmarkRoot.hidden = true;
+  bookmarkPanel.querySelectorAll("[data-bookmark-drop]").forEach(e => delete e.dataset.bookmarkDrop);
+  if (bookmarkDirty) { bookmarkDirty = false; void refreshBookmarkPanel(); }
+}
+async function moveSidebarBookmark(key, parent, before) {
+  const focusAction = document.activeElement.matches(".bookmark-editor *");
+  bookmarkStatus.textContent = "";
+  const saved = await nav.bookmarkSidebarMove(key, parent, before).catch(() => false);
+  if (saved) await refreshBookmarkPanel(false, { key, parent, focusAction });
+  else bookmarkStatus.textContent = tr("Could not move this favorite. No changes were saved.");
+}
+function bookmarkDropTarget(node, destination) {
+  const target = ev => bookmarkDrag && ev.dataTransfer.types.includes(bookmarkDragType) && destination(ev);
+  node.ondragover = ev => {
+    const drop = target(ev);
+    if (!drop) { delete node.dataset.bookmarkDrop; return; }
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "move";
+    node.dataset.bookmarkDrop = drop.edge;
+  };
+  node.ondragleave = () => delete node.dataset.bookmarkDrop;
+  node.ondrop = ev => {
+    const drop = target(ev);
+    if (!drop) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const key = bookmarkDrag;
+    clearBookmarkDrag();
+    void moveSidebarBookmark(key, drop.parent, drop.before);
+  };
+}
+bookmarkDropTarget(bookmarkRoot, () => ({ parent: "", before: null, edge: "into" }));
+bookmarkPanel.addEventListener("dragover", ev => { if (!bookmarkDrag) ev.dataTransfer.dropEffect = "none"; ev.preventDefault(); });
+bookmarkPanel.addEventListener("drop", ev => ev.preventDefault());
+
+async function refreshBookmarkPanel(focus = false, moved = null) {
   if (bookmarkPanel.hidden) return;
+  if (bookmarkDrag) { bookmarkDirty = true; return; }
   const request = ++bookmarkRequest, data = await nav.bookmarkSidebar(focus);
   if (!data || request !== bookmarkRequest || bookmarkPanel.hidden) return;
-  const focused = document.activeElement.dataset.bookmarkKey;
+  if (bookmarkDrag) { bookmarkDirty = true; return; }
+  const focused = document.activeElement.closest("[data-bookmark-row]")?.dataset.bookmarkRow;
+  const restoreAction = document.activeElement.matches(".bookmark-move, .bookmark-editor *");
   const open = new Set([...bookmarkList.querySelectorAll("details[open]")].map(d => d.firstElementChild.dataset.bookmarkKey));
-  const groups = new Map([["", el("ul")]]), rows = new Map();
-  for (const { id } of data.folders) groups.set(id, el("ul"));
-  for (const { id, parent, name } of data.folders) {
-    const summary = el("summary", { "data-bookmark-key": id, textContent: name });
-    rows.set(id, summary);
-    (groups.get(parent) || groups.get("")).append(el("li", {}, el("details", { open: open.has(id) }, summary, groups.get(id))));
+  const byId = new Map(data.folders.map(f => [f.id, f]));
+  for (let f = byId.get(moved?.parent); f; f = byId.get(f.parent)) open.add(f.id);
+  const groups = new Map([["", { list: el("ul"), entries: [] }], ...data.folders.map(f => [f.id, { list: el("ul"), entries: [] }])]), rows = new Map();
+  for (const entry of [...data.folders, ...data.items]) (groups.get(entry.parent ?? entry.folder ?? "") || groups.get("")).entries.push(entry);
+  const below = (id, parent) => {
+    for (let f = byId.get(parent); f; f = byId.get(f.parent)) if (f.id === id) return true;
+    return false;
+  };
+  for (const [parent, { list, entries }] of groups) {
+    entries.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
+    entries.forEach((entry, index) => {
+      const { id, name, url, title } = entry, key = bookmarkKey(entry), label = name || title || url;
+      const primary = id ? el("summary", { textContent: label })
+        : el("button", { title: url, textContent: label, onclick: () => nav.newTab(url) });
+      primary.dataset.bookmarkKey = key;
+      primary.draggable = true;
+      primary.ondragstart = ev => {
+        bookmarkDrag = key;
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData(bookmarkDragType, "1");
+        bookmarkRoot.hidden = false;
+      };
+      primary.ondragend = clearBookmarkDrag;
+      bookmarkDropTarget(primary, ev => {
+        if (bookmarkDrag === key) return null;
+        const rect = primary.getBoundingClientRect(), fraction = (ev.clientY - rect.top) / rect.height;
+        if (id && fraction >= .25 && fraction <= .75) return below(bookmarkDrag, id) ? null : { parent: id, before: null, edge: "into" };
+        if (below(bookmarkDrag, parent)) return null;
+        if (fraction < .5) return { parent, before: key, edge: "before" };
+        const next = entries.slice(index + 1, index + 3).find(x => bookmarkKey(x) !== bookmarkDrag);
+        return { parent, before: next ? bookmarkKey(next) : null, edge: "after" };
+      });
+      const moveLabel = tr("Move {0}…", label);
+      const action = el("button", { className: "bookmark-move", "aria-label": moveLabel, "aria-expanded": "false", textContent: "⋯" });
+      const row = el("li", { "data-bookmark-row": key }, id ? el("details", { open: open.has(id) }, primary, groups.get(id).list) : primary, action);
+      action.onclick = () => {
+        const existing = bookmarkList.querySelector(".bookmark-editor");
+        const own = existing?.parentElement === row;
+        existing?.parentElement.querySelector(":scope > .bookmark-move").setAttribute("aria-expanded", "false");
+        existing?.remove();
+        if (own) return;
+        const select = el("select", { "data-bookmark-destination": "", "aria-label": tr("Move to…") },
+          el("option", { value: "", textContent: tr("Favorites root") }),
+          ...data.folders.filter(f => !below(id, f.id)).map(f => {
+            const names = [];
+            for (let p = f; p; p = byId.get(p.parent)) names.unshift(p.name);
+            return el("option", { value: f.id, textContent: names.join(" / ") });
+          }));
+        select.value = parent;
+        const confirm = el("button", { "data-bookmark-confirm": "", textContent: tr("Move"), disabled: true,
+          onclick: () => moveSidebarBookmark(key, select.value, null) });
+        select.onchange = () => { confirm.disabled = select.value === parent; };
+        const up = el("button", { textContent: tr("Move up"), disabled: !index,
+          onclick: () => moveSidebarBookmark(key, parent, bookmarkKey(entries[index - 1])) });
+        const down = el("button", { textContent: tr("Move down"), disabled: index === entries.length - 1,
+          onclick: () => moveSidebarBookmark(key, parent, entries[index + 2] ? bookmarkKey(entries[index + 2]) : null) });
+        const editor = el("div", { className: "bookmark-editor" }, select, confirm, up, down);
+        editor.onkeydown = ev => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); action.click(); action.focus(); } };
+        row.append(editor);
+        action.setAttribute("aria-expanded", "true");
+        select.focus();
+      };
+      rows.set(key, { primary, action });
+      list.append(row);
+    });
   }
-  for (const { url, title, folder } of data.items) {
-    const button = el("button", { "data-bookmark-key": url, title: url, textContent: title || url, onclick: () => nav.newTab(url) });
-    rows.set(url, button);
-    (groups.get(folder) || groups.get("")).append(el("li", {}, button));
-  }
-  bookmarkList.replaceChildren(groups.get("").childElementCount ? groups.get("") : el("p", { className: "bookmark-empty", textContent: tr("No bookmarks yet") }));
-  if (focused) {
-    const row = rows.get(focused);
-    (row?.checkVisibility() ? row : $("#bookmark-manage")).focus();
+  const root = groups.get("").list;
+  bookmarkList.replaceChildren(root.childElementCount ? root : el("p", { className: "bookmark-empty", textContent: tr("No bookmarks yet") }));
+  if (focused || (moved?.focusAction && document.activeElement === document.body)) {
+    const row = rows.get(moved?.key || focused), control = restoreAction || moved?.focusAction ? row?.action : row?.primary;
+    (control?.checkVisibility() ? control : $("#bookmark-manage")).focus();
   }
 }
-function setBookmarkPanel(open) {
-  if (open && !bookmarkSidebarAvailable) { nav.action("bookmarks-page"); return; }
+function setBookmarkPanel(open, focus = true) {
+  if (open && !bookmarkSidebarAvailable) { if (focus) nav.action("bookmarks-page"); return; }
   if (open && (isPeeking() || peekWanted)) finishPeek();
+  if (focus && bookmarkTrigger().id === "bookmarks-side") bookmarkSideOpen = open;
   bookmarkPanel.hidden = !open;
   for (const button of bookmarkButtons) button.setAttribute("aria-expanded", String(open));
   measureArea();
-  if (open) { $("#bookmark-manage").focus(); refreshBookmarkPanel(true); }
-  else { ++bookmarkRequest; bookmarkList.replaceChildren(); bookmarkTrigger().focus(); }
+  if (open) { if (focus) $("#bookmark-manage").focus(); void refreshBookmarkPanel(focus); }
+  else {
+    clearBookmarkDrag();
+    ++bookmarkRequest;
+    bookmarkStatus.textContent = "";
+    bookmarkList.replaceChildren();
+    if (focus) bookmarkTrigger().focus();
+  }
 }
 for (const button of bookmarkButtons) button.onclick = () => setBookmarkPanel(bookmarkPanel.hidden);
 $("#bookmark-close").replaceChildren(icon("close"));
 $("#bookmark-close").onclick = () => setBookmarkPanel(false);
 $("#bookmark-manage").onclick = () => nav.action("bookmarks-page");
 bookmarkPanel.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); setBookmarkPanel(false); } });
-nav.onBookmarkSidebarChanged(refreshBookmarkPanel);
+nav.onBookmarkSidebarChanged(() => refreshBookmarkPanel());
 
 let reviewId = null, reviewType = "plugin";
 const LEVEL_LABEL = { low: "low", medium: "medium", high: "HIGH", critical: "CRITICAL" };
@@ -476,15 +581,19 @@ function renderDownloads(list) {
 }
 let currentLanguage = "en", currentLogo = "";
 function applyConfig({ settings, css, errors, language, catalog, logo, factory }) {
+  const previousLayout = document.body.dataset.tabLayout;
   if (typeof factory === "boolean" && factory !== currentFactory) { currentFactory = factory; render(E); }   // the footer shows when it is on
   if ((logo || "") !== currentLogo) { currentLogo = logo || ""; render(E); }   // the logo (a data: URL from the main process) changed
   if (language && language !== currentLanguage) { currentLanguage = language; setCatalog(catalog); render(E); if (!$("#palette").hidden) renderList(); }   // the language changed: static texts and everything drawn from state are redone
   if (settings) { currentSettings = settings; document.body.dataset.tabLayout = settings.tab_layout; if (settings.tab_layout !== "arc" && (peekWanted || isPeeking())) finishPeek(); document.body.dataset.favoritesView = settings.favorites_view === "list" ? "list" : "icons"; }
   if (settings) $("#quick-links").replaceChildren(...(Array.isArray(settings.quick_links) ? settings.quick_links : []).map(l => el("button", { className: "quick-link", title: l.title, onclick: () => nav.open(l.url, "new") }, initial({ title: l.title, url: l.url }), el("span", { className: "quick-title", textContent: l.title }))));   // buttons the person (or the agent) listed in settings.json
+  $("#bookmark-root-label").textContent = tr("Favorites root");
   $("#pinned-label").textContent = tr("Pinned tabs");
   const bookmarkEmpty = $(".bookmark-empty");
   if (bookmarkEmpty) bookmarkEmpty.textContent = tr("No bookmarks yet");
   placeBookmarkPanel();
+  if (previousLayout && previousLayout !== document.body.dataset.tabLayout)
+    setBookmarkPanel(document.body.dataset.tabLayout === "arc" && !document.body.classList.contains("sidebar-collapsed") && bookmarkSideOpen, false);
   $("#user-style").textContent = css || "";
   const x = $("#error"); x.hidden = !(errors && errors.length); x.textContent = (errors || []).join("\n");
   measureArea();   // changing the layout changes where the tab's page must be drawn
@@ -715,9 +824,12 @@ for (const [id, ic, mode] of [["#notes", "note", "notes"], ["#notes2", "note", "
 const syncWindowButtons = () => nav.windowButtons(!document.body.classList.contains("sidebar-collapsed") || document.body.classList.contains("sidebar-peek"));   // the macOS window buttons go away with the sidebar
 nav.onNativeFullscreen(fullscreen => document.body.classList.toggle("native-fullscreen", fullscreen));
 function setSidebar(collapsed) {
+  const arc = document.body.dataset.tabLayout === "arc";
+  const wasCollapsed = document.body.classList.contains("sidebar-collapsed");
   document.body.classList.toggle("sidebar-collapsed", collapsed);
   $("#sidebar-reveal").hidden = !collapsed;
   placeBookmarkPanel();
+  if (arc && collapsed !== wasCollapsed) setBookmarkPanel(!collapsed && bookmarkSideOpen, false);
   nav.uiSet({ sidebarCollapsed: collapsed });
   if (peekWanted || isPeeking()) { measureArea(); finishPeek(); }
   else syncWindowButtons();
@@ -780,7 +892,7 @@ const endPeek = () => {
 };
 const peek = on => {
   clearTimeout(peekTimer);
-  if (on && document.body.dataset.tabLayout === "arc") showPeek();
+  if (on && document.body.dataset.tabLayout === "arc" && (bookmarkPanel.hidden || !document.body.classList.contains("sidebar-collapsed"))) showPeek();
   else if (peekWanted) peekTimer = setTimeout(endPeek, 350);
 };
 $("#sidebar-edge").addEventListener("mouseenter", () => peek(true));
@@ -859,4 +971,6 @@ nav.ready().then(r => {
   if (!bookmarkSidebarAvailable) for (const button of bookmarkButtons) {
     button.removeAttribute("aria-controls"); button.removeAttribute("aria-expanded");
   }
-  if (r.platform === "darwin") document.body.classList.add("mac"); else if (r.platform === "win32") document.body.classList.add("windows"); if (r.customTitle) document.body.classList.add("custom-title"); applyConfig(r); if (r.ui?.sidebarWidth) setSidebarWidth(r.ui.sidebarWidth); if (r.ui?.sidebarCollapsed) setSidebar(true); });
+  if (r.platform === "darwin") document.body.classList.add("mac"); else if (r.platform === "win32") document.body.classList.add("windows"); if (r.customTitle) document.body.classList.add("custom-title"); applyConfig(r); if (r.ui?.sidebarWidth) setSidebarWidth(r.ui.sidebarWidth); if (r.ui?.sidebarCollapsed) setSidebar(true);
+  else if (r.settings?.tab_layout === "arc") setBookmarkPanel(true, false);
+});

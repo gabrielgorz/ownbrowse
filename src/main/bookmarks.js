@@ -2,12 +2,13 @@
 // File v2: { version: 2, folders: [{ id, name, parent }], items: [{ url, title, t, folder? }] }; "folder" is a folder id, no folder = the root. v1 had "folder" as a path text ("A / B").
 const { isAllowed } = require("./url.js");
 const VERSION = 2, MAX = 5000, MAX_FOLDERS = 500, MAX_DEPTH = 8, UNSORTED = "Unsorted", SEP = " / ";
+const orderField = ({ order }) => Number.isSafeInteger(order) && order >= 0 ? { order } : {};
 const text = (s, n) => String(typeof s === "string" ? s : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
 
 // Keeps the folders whose chain of parents reaches the root in at most MAX_DEPTH steps (drops cycles, orphans, repeated ids, junk).
 function cleanFolders(raw) {
   const byId = new Map();
-  for (const f of Array.isArray(raw) ? raw : []) if (f && typeof f.id === "string" && /^f\d+$/.test(f.id) && !byId.has(f.id) && typeof f.parent === "string" && text(f.name, 100)) byId.set(f.id, { id: f.id, name: text(f.name, 100), parent: f.parent });
+  for (const f of Array.isArray(raw) ? raw : []) if (f && typeof f.id === "string" && /^f\d+$/.test(f.id) && !byId.has(f.id) && typeof f.parent === "string" && text(f.name, 100)) byId.set(f.id, { id: f.id, name: text(f.name, 100), parent: f.parent, ...orderField(f) });
   const reaches = f => { for (let i = 0; i < MAX_DEPTH; i++) { if (f.parent === "") return true; f = byId.get(f.parent); if (!f) return false; } return false; };
   return [...byId.values()].filter(reaches).slice(0, MAX_FOLDERS);
 }
@@ -36,7 +37,7 @@ function cleanBookmarks(d) {
   for (const e of d.items) {
     if (!e || typeof e.url !== "string" || !/^https?:\/\//.test(e.url) || !isAllowed(e.url) || seen.has(e.url) || !Number.isFinite(e.t)) continue;
     seen.add(e.url);
-    const m = { url: e.url, title: String(e.title || "").slice(0, 200), t: e.t };
+    const m = { url: e.url, title: String(e.title || "").slice(0, 200), t: e.t, ...(d.version === VERSION ? orderField(e) : {}) };
     if (typeof e.folder === "string" && e.folder.trim() && (d.version !== VERSION || ids.has(e.folder))) m.folder = e.folder;
     items.push(m);
     if (items.length >= MAX) break;
@@ -64,17 +65,37 @@ function renameFolder(folders, id, name) {
 }
 function moveFolder(folders, id, parent) {
   if (!folders.some(f => f.id === id) || !exists(folders, parent)) return null;
-  const list = folders.map(f => f.id === id ? { ...f, parent } : f);
+  const list = folders.map(f => { const { order, ...entry } = f; return f.id === id && f.parent !== parent ? { ...entry, parent } : f; });
   return cleanFolders(list).length === list.length ? list : null;   // a cycle (into itself or its own child) or an absurd depth drops folders: refused
 }
-const put = (m, folder) => { const { folder: _, ...rest } = m; return folder ? { ...rest, folder } : rest; };   // "no folder" = the field is absent
+const put = (m, folder) => { const { folder: _, order, ...rest } = m; return folder ? { ...rest, folder } : rest; };   // "no folder" = the field is absent
 // The folders inside it go to its parent, and so do its bookmarks: deleting a folder never deletes a bookmark.
 function deleteFolder(folders, items, id) {
   const gone = folders.find(f => f.id === id); if (!gone) return null;
-  return { folders: folders.filter(f => f.id !== id).map(f => f.parent === id ? { ...f, parent: gone.parent } : f), items: items.map(m => m.folder === id ? put(m, gone.parent) : m) };
+  return { folders: folders.filter(f => f.id !== id).map(f => { const { order, ...entry } = f; return f.parent === id ? { ...entry, parent: gone.parent } : f; }), items: items.map(m => m.folder === id ? put(m, gone.parent) : m) };
 }
 function moveBookmark(folders, items, url, folder) {
-  return items.some(m => m.url === url) && exists(folders, folder) ? items.map(m => m.url === url ? put(m, folder) : m) : null;
+  return items.some(m => m.url === url) && exists(folders, folder) ? items.map(m => m.url === url && (m.folder ?? "") !== folder ? put(m, folder) : m) : null;
+}
+const keyOf = entry => entry.id || entry.url;
+const byOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity);
+function siblings(folders, items, parent) {
+  return [...folders.filter(f => f.parent === parent), ...items.filter(m => (m.folder ?? "") === parent)].sort(byOrder);
+}
+// Place a canonical entry before a sibling (or at the end), without changing other groups.
+function moveEntry(folders, items, key, parent, before) {
+  if (key === before) return null;
+  if (folders.some(f => f.id === key)) folders = moveFolder(folders, key, parent);
+  else items = moveBookmark(folders, items, key, parent);
+  if (!folders || !items) return null;
+  const group = siblings(folders, items, parent), entry = group.find(x => keyOf(x) === key);
+  const rest = group.filter(x => x !== entry);
+  const index = before === null ? rest.length : rest.findIndex(x => keyOf(x) === before);
+  if (index < 0) return null;
+  rest.splice(index, 0, entry);
+  const ranks = new Map(rest.map((x, i) => [keyOf(x), i]));
+  const rank = x => ranks.has(keyOf(x)) ? { ...x, order: ranks.get(keyOf(x)) } : x;
+  return { folders: folders.map(rank), items: items.map(rank) };
 }
 // Folder edits and loads replace the array, so its identity is the path cache key.
 const pathsByList = new WeakMap();
@@ -94,4 +115,4 @@ function pathOf(folders, id) {
   }
   return paths.get(id) ?? "";
 }
-module.exports = { cleanBookmarks, toggle, ensurePath, fromPaths, createFolder, renameFolder, moveFolder, deleteFolder, moveBookmark, pathOf, VERSION, MAX, UNSORTED };
+module.exports = { cleanBookmarks, toggle, ensurePath, fromPaths, createFolder, renameFolder, moveFolder, deleteFolder, moveBookmark, moveEntry, siblings, pathOf, VERSION, MAX, UNSORTED };

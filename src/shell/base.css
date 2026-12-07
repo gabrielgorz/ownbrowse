@@ -179,7 +179,17 @@ body.sidebar-collapsed[data-tab-layout="arc"] #page-row > #bookmark-panel { marg
 #bookmark-list ul { list-style: none; padding-inline-start: 8px; margin: 0; }
 #bookmark-list > ul { padding: 0; }
 #bookmark-list :is(summary, button) { padding: 4px 6px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
-#bookmark-list button { width: 100%; }
+#bookmark-list li { position: relative; min-width: 0; }
+#bookmark-list [data-bookmark-key] { box-sizing: border-box; width: 100%; padding-inline-end: 29px; }
+#bookmark-list .bookmark-move { position: absolute; inset-inline-end: 2px; top: 0; }
+.bookmark-editor { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--glass); border-radius: 6px; }
+.bookmark-editor select { flex: 1 0 100%; min-width: 0; }
+#bookmark-status:not(:empty) { color: var(--text); padding: 4px; }
+#bookmark-root-drop { padding: 5px 8px; border: 1px dashed var(--border); border-radius: 6px; }
+[data-bookmark-drop="into"] { outline: 2px solid var(--space-color); outline-offset: -2px; }
+[data-bookmark-drop="before"] { box-shadow: inset 0 2px var(--space-color); }
+[data-bookmark-drop="after"] { box-shadow: inset 0 -2px var(--space-color); }
+
 /* page: a rounded card next to the sidebar. The main process draws it ON TOP of this rectangle. */
 #bar { display: none; }
 #content { flex: 1; min-height: 0; margin: var(--page-margin) var(--page-margin) var(--page-margin) 0; border-radius: var(--radius); background: var(--page-bg); box-shadow: 0 8px 30px rgba(0,0,0,.35); position: relative; overflow: hidden; }

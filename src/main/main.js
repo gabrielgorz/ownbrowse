@@ -980,6 +980,14 @@ ipcMain.handle("bookmark-sidebar", (e, focus, ...extra) => {
   if (focus) focusInterface();
   return { folders: bookFolders, items: bookmarks };
 });
+ipcMain.handle("bookmark-sidebar-move", (e, key, parent, before, ...extra) => {
+  if (!builtInShell(e) || extra.length || typeof key !== "string" || asText(parent, 20) === null ||
+      (before !== null && typeof before !== "string")) return false;
+  const moved = BM.moveEntry(bookFolders, bookmarks, key, parent, before);
+  if (!moved || !saveBookmarks(moved.items, moved.folders)) return false;
+  libraryChanged();
+  return true;
+});
 // Import from another browser: read (a COPY) and show first; only applies after the person's "yes".
 ipcMain.handle("import-discover", () => importer.sources());
 ipcMain.handle("import-read", async (_e, target) => { try { return { ok: true, review: importer.readIt(typeof target === "object" && target ? { id: target.id, file: target.file } : { id: target }) }; } catch (e) { return { ok: false, error: e.message }; } });
@@ -1780,6 +1788,8 @@ async function selftest() {
         x.appTop === i * 36),
       JSON.stringify(windowsLayout));
     // [selftest:sidebar-peek] Click at viewport coordinates and leave the pointer there.
+    ok("bookmark sidebar: the expanded side starts with the labeled favorites section open",
+      await until(() => js('$("#sidebar > #bookmark-panel")?.checkVisibility() && $("#bookmarks-side").textContent === tr("Bookmarks") && $("#bookmarks-side").getAttribute("aria-expanded") === "true"')));
     const peekOriginal = activeTab(), peekTarget = newTab("about:blank");
     activateTab(peekOriginal.id);
     await js("setSidebar(true)");
@@ -2264,11 +2274,16 @@ async function selftest() {
     ok(tr("user interface: still works (the command bar opens and closes)"), (await js("!document.querySelector('#palette').hidden")) && (await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true")) && await until(() => inWindow.size >= 1));
     // [selftest:bookmark-sidebar-clone]
     {
-      const beforeCloneBookmarks = active;
+      const beforeCloneBookmarks = active, savedCloneBookmarks = bookmarks, savedCloneFolders = bookFolders;
+      const cloneFixture = "https://clone-bookmark.test/";
+      saveBookmarks([{ url: cloneFixture, title: "Clone fixture", t: 1 }], [{ id: "f1", name: "Destination", parent: "" }]);
       await js('$("#bookmarks-side").click()');
       ok("bookmark sidebar: a new clone routes the visible button to the library without access to the tree",
         await until(() => activeTab()?.library === "bookmarks")
-        && await js('(async () => $("#bookmark-panel").hidden && !$("#bookmarks-side").hasAttribute("aria-expanded") && (await nav.bookmarkSidebar(false)) === null)()'));
+        && await js(`(async () => $("#bookmark-panel").hidden && !$("#bookmarks-side").hasAttribute("aria-expanded") &&
+          (await nav.bookmarkSidebar(false)) === null && !await nav.bookmarkSidebarMove("${cloneFixture}", "f1", null))()`)
+        && !bookmarks.find(m => m.url === cloneFixture).folder);
+      saveBookmarks(savedCloneBookmarks, savedCloneFolders);
       if (activeTab()?.library === "bookmarks") { closeTab(active); activateTab(beforeCloneBookmarks); }
       await js('reviewType = "import-result"; openOverlay("Import", [], "Open Bookmarks", "Close"); $("#review-yes").click()');
       ok("bookmark sidebar: a new clone routes the import shortcut to the library", await until(() => activeTab()?.library === "bookmarks"));
@@ -2564,6 +2579,52 @@ async function selftest() {
         ok("bookmark sidebar: an open sidebar reflects library edits", await until(() => js('$("#bookmark-list").textContent.includes("Renamed Work")')));
         await view.executeJavaScript(`library.call("folder-rename", ${JSON.stringify({ id: shelf.id, name: "Work" })})`);
         closeTab(active); activateTab(tabBeforeImportResult);
+      }
+      // [selftest:bookmark-sidebar-order]
+      {
+        const url = bookmarks.find(m => m.url.includes("b.test")).url;
+        const work = bookFolders.find(f => f.name === "Work");
+        const before = fs.readFileSync(BOOKMARKS_FILE(), "utf8"), tabIds = tabs.map(t => t.id);
+        ok("bookmark order: unknown sources, invalid siblings and cycles do not write", await js(`(async () =>
+          !await nav.bookmarkSidebarMove("https://external.test/", "", null) &&
+          !await nav.bookmarkSidebarMove(${JSON.stringify(url)}, "", "${work.id}") &&
+          !await nav.bookmarkSidebarMove("${work.parent}", "${work.id}", null))()`)
+          && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === before);
+        await js(`document.querySelectorAll("#bookmark-list details").forEach(d => d.open = true);
+          $(${JSON.stringify(nestedBookmark)}).closest("li").querySelector(".bookmark-move").click()`);
+        ok("bookmark order: move controls take focus", await js('document.activeElement === $("[data-bookmark-destination]")'));
+        await js('$("[data-bookmark-destination]").value = ""; $("[data-bookmark-destination]").dispatchEvent(new Event("change")); $("[data-bookmark-confirm]").click()');
+        ok("bookmark order: the non-drag move persists a root link without opening tabs",
+          await until(() => !bookmarks.find(m => m.url === url).folder)
+          && !cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"))).items.find(m => m.url === url).folder
+          && JSON.stringify(tabIds) === JSON.stringify(tabs.map(t => t.id)));
+        const dropBookmark = (source, target, fraction, external = false) => js(`(async () => {
+          const row = key => [...document.querySelectorAll("[data-bookmark-key]")].find(e => e.dataset.bookmarkKey === key);
+          const from = row(${JSON.stringify(source)}), to = row(${JSON.stringify(target)}), dt = new DataTransfer();
+          const emit = (e, type, y) => e.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientY: y }));
+          if (${external}) dt.setData("text/uri-list", "${url}");
+          else emit(from, "dragstart", 0);
+          const r = to.getBoundingClientRect(), y = r.top + r.height * ${fraction};
+          emit(to, "dragover", y);
+          const edge = to.dataset.bookmarkDrop ?? null;
+          emit(to, "drop", y);
+          if (!${external}) emit(from, "dragend", 0);
+          return edge;
+        })()`);
+        ok("bookmark order: an external drop has no destination or write",
+          (await dropBookmark(url, work.parent, .5, true)) === null);
+        ok("bookmark order: dropping a link into a folder shows its destination and moves it",
+          await until(() => js(`!![...document.querySelectorAll("#bookmark-list > ul > li > button")].find(e => e.title === "${url}")`))
+          && (await dropBookmark(url, work.parent, .5)) === "into"
+          && await until(() => bookmarks.find(m => m.url === url).folder === work.parent));
+        await until(() => js(`!![...document.querySelectorAll("#bookmark-list details button")].find(e => e.title === "${url}")`));
+        const rootLink = "https://already-have.com/";
+        ok("bookmark order: dragging a folder after a link persists mixed order and keeps its subtree",
+          (await dropBookmark(work.parent, rootLink, .8)) === "after"
+          && await until(() => BM.siblings(bookFolders, bookmarks, "").findIndex(e => e.id === work.parent)
+            > BM.siblings(bookFolders, bookmarks, "").findIndex(e => e.url === rootLink))
+          && bookFolders.find(f => f.id === work.id).parent === work.parent);
+        saveBookmarks(cleanBookmarks(JSON.parse(before)).items, cleanBookmarks(JSON.parse(before)).folders);
       }
       await js('$("#bookmarks-side").click(); applyConfig({ settings: { ...currentSettings, tab_layout: "top" } }); $("#bookmarks-top").click()');
       ok("bookmark sidebar: the labeled top-layout button opens a visible side panel", await until(() => js('$("#bookmarks-top").checkVisibility() && $("#page-row > #bookmark-panel")?.checkVisibility() && $("#bookmarks-top").getAttribute("aria-expanded") === "true"')));

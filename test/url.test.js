@@ -1189,3 +1189,25 @@ test("Copilot is opt-in and its headless command exposes only local file tools",
   const env = A.copilotEnv({ copilot_allow_all: "true", GH_TOKEN: "fixture", HOME: "/fixture", COPILOT_HOME: "/cli-login" });
   assert.deepEqual(env, { HOME: "/fixture", COPILOT_HOME: "/cli-login", COPILOT_ALLOW_ALL: "false", COPILOT_ALLOW_PROCESS_SPAWN: "0", COPILOT_PLUGIN_DIR_ONLY: "true", COPILOT_AUTO_UPDATE: "false" });
 });
+
+test("bookmark sidebar moves mixed siblings and preserves v2 order on disk", () => {
+  const folders = [{ id: "f1", name: "Parent", parent: "" }, { id: "f2", name: "Child", parent: "f1" }];
+  const a = "https://a.test/", b = "https://b.test/";
+  const items = [{ url: a, title: "A", t: 1 }, { url: b, title: "B", t: 2, folder: "f2" }];
+  const move = (key, parent, before = null) => BM.moveEntry(folders, items, key, parent, before);
+  const placed = move(b, "", "f1");
+  const reordered = BM.moveEntry(placed.folders, placed.items, "f1", "", null);
+  const reopened = cleanBookmarks(JSON.parse(JSON.stringify({ version: 2, ...reordered })));
+  assert.deepEqual(BM.siblings(reopened.folders, reopened.items, "").map(x => x.id || x.url), [b, a, "f1"]);
+  assert.equal(reopened.folders.find(f => f.id === "f2").parent, "f1");
+  assert.deepEqual(cleanBookmarks({ version: 2, folders, items }), { folders, items });
+  assert.equal(move("f1", "f2"), null);
+  assert.equal(move("f1", "f1"), null);
+  assert.equal(move(b, "f3"), null);
+  assert.equal(move(a, "", "f2"), null);
+  assert.equal(move(a, "", a), null);
+  assert.deepEqual(BM.moveBookmark(reopened.folders, reopened.items, b, ""), reopened.items);
+  assert.equal(move("https://external.test/", ""), null);
+  assert.deepEqual(BM.moveEntry(reopened.folders, reopened.items, b, "f2", null).items.find(m => m.url === b),
+    { url: b, title: "B", t: 2, folder: "f2", order: 0 });
+});

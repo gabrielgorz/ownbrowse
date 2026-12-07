@@ -343,10 +343,12 @@ impl Terminal {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let input = self.input.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
-        input.try_send(text.into()).map_err(|error| match error {
-            TrySendError::Full(_) => io::ErrorKind::WouldBlock.into(),
-            TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe.into(),
-        })
+        input
+            .try_send(text.replace('\n', "\r"))
+            .map_err(|error| match error {
+                TrySendError::Full(_) => io::ErrorKind::WouldBlock.into(),
+                TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe.into(),
+            })
     }
 
     pub fn poll(&self) -> TerminalSnapshot {
@@ -461,13 +463,13 @@ mod tests {
         let mut terminal = Terminal::spawn(&cmd, " /d /q", &cwd, &env)?;
         assert!(terminal.running());
         assert!(terminal.write(&"x".repeat(MAX_INPUT + 1)).is_err());
-        terminal.write("set OB_PROOF=proof\recho PTY_%OB_PROOF%\rexit\r")?;
+        terminal.write("set OB_PROOF=proof\necho PTY_%OB_PROOF%\n")?;
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut text = String::new();
         loop {
             let packet = terminal.poll();
             text.push_str(&packet.text);
-            if !packet.running {
+            if text.contains("PTY_proof") || !packet.running {
                 break;
             }
             assert!(Instant::now() < deadline, "shell did not exit: {text:?}");

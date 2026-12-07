@@ -254,7 +254,7 @@ impl Drop for AgentBridge {
 }
 
 // The fixed bootstrap cannot load the sidecar until Node is in the kill-on-close job.
-const BOOTSTRAP: &str = "const b=Buffer.alloc(1);if(require('node:fs').readSync(0,b,0,1,null)===1&&b[0]===1)require(process.argv[1]);";
+const BOOTSTRAP: &str = "const input=process.stdin;function start(){const b=input.read(1);if(!b)return;input.off('readable',start);if(b[0]!==1)process.exit(1);require(process.argv[1]);}input.on('readable',start);";
 
 fn open(node: &Path, bundle: &Path, root: &Path, provider: Provider) -> io::Result<(Child, Job)> {
     let node = node.canonicalize()?;
@@ -310,7 +310,11 @@ fn open(node: &Path, bundle: &Path, root: &Path, provider: Provider) -> io::Resu
         .current_dir(bundle)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(if cfg!(test) {
+            Stdio::inherit()
+        } else {
+            Stdio::null()
+        })
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .spawn()?;
     if let Err(error) = job

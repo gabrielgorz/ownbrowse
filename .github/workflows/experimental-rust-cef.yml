@@ -51,6 +51,13 @@ jobs:
         if: runner.os == 'Windows'
         with:
           arch: x64
+      - name: Select the MSVC linker explicitly
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $linker = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64/link.exe'
+          if (!(Test-Path $linker -PathType Leaf)) { throw 'MSVC x64 linker not found' }
+          "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" >> $env:GITHUB_ENV
       - name: Set isolated paths
         run: |
           {

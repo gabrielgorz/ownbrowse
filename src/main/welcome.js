@@ -17,7 +17,7 @@ const keyOf = (keys, action) => Object.entries(keys || {}).find(([, a]) => a ===
 function welcomeHtml({ tr, keys, mac, version, configDir, dataDir, logo = "", language = "en", settings = {}, factory = false }) {
   const k = a => showKey(keyOf(keys, a), mac);
   const kbd = a => (k(a) ? `<kbd>${esc(k(a))}</kbd>` : "");
-  const btn = (action, label) => `<button type="button" data-action="${esc(action)}">${esc(label)}</button>`;
+  const btn = (action, label, secondary = false) => `<button type="button"${secondary ? ' class="secondary"' : ""} data-action="${esc(action)}">${esc(label)}</button>`;
   const row = (action, label) => `<li><span>${esc(label)}</span>${kbd(action)}</li>`;
   const now = { theme: "dark", language: "auto", favorites_view: "icons", tab_layout: "arc", ...settings };
   const group = (key, title, options) => `<div class="opts"><b>${esc(title)}</b><div class="optrow">${options.map(([value, label]) => `<button type="button" class="opt" data-setting="${esc(key)}" data-value="${esc(value)}" aria-pressed="${now[key] === value}">${esc(label)}</button>`).join("")}</div></div>`;
@@ -65,6 +65,7 @@ p { margin: 0 0 12px; color: var(--muted); }
 kbd { font: 12px ui-monospace, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 7px; padding: 2px 8px; white-space: nowrap; }
 button { font: inherit; font-weight: 600; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 999px; padding: 9px 18px; cursor: pointer; margin: 6px 8px 0 0; transition: transform .15s, filter .15s; }
 button:hover { filter: brightness(1.1); transform: translateY(-1px); } button:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
 code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; overflow-wrap: anywhere; }
 .mock { margin-top: 22px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 55%, var(--bg)), color-mix(in srgb, var(--accent2) 30%, var(--bg))); box-shadow: 0 20px 50px color-mix(in srgb, var(--accent) 25%, transparent); transform: perspective(900px) rotateY(calc(var(--p, 0) * -14deg + 7deg)) rotateX(3deg); transition: transform .2s; }
 .mock-bar { display: flex; gap: 6px; padding: 10px 12px; } .mock-bar i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.55); }
@@ -90,7 +91,7 @@ button.opt[aria-pressed="true"] { background: var(--accent); color: var(--on-acc
 </style></head><body><div id="progress"></div><div class="blob a"></div><div class="blob b"></div><nav id="dots" aria-label="${esc(tr("Welcome"))}"></nav><main>
 <header class="hero">${logo ? `<img alt="" src="${esc(logo)}">` : ""}<h1>${esc(tr("Welcome to Ownbrowse"))}</h1>
 <p class="lead">${esc(tr("A browser whose interface is made of files that belong to you. Nothing here is locked: you, or your AI, can change anything, and an update never undoes it."))}</p>
-<div>${btn("palette-new-tab", tr("Open the command bar"))}</div><div class="cue">${esc(tr("Scroll to explore"))}</div></header>
+<div>${btn("palette-new-tab", tr("Open the command bar"))}${btn("import-data", tr("Import from another browser…"), true)}</div><div class="cue">${esc(tr("Scroll to explore"))}</div></header>
 
 ${card(tr("Get around"), `<ul>
 ${row("palette-new-tab", tr("Open the command bar: search, type an address, find a tab"))}
@@ -101,16 +102,15 @@ ${row("find-in-page", tr("Find in the page"))}
 ${row("bookmark-page", tr("Bookmark this page (the star)"))}
 ${row("close-tab", tr("Close the tab"))}
 </ul><p style="margin-top:12px">${esc(tr("Type \"space Name\" in the command bar to create a space: each space has its own tabs, color and logins."))}</p>${btn("palette-new-tab", tr("Open the command bar"))}`)}
+${card(tr("Choose your settings"), settingsBody)}
 ${card(tr("Make it yours"), `<p>${esc(tr("Open the command bar, type what you want different and choose \"Ask the agent\". Your AI agent changes your files, shows what changed and lets you undo it."))}</p>
 ${btn("ask-agent", tr("Ask the agent"))}${btn("settings", tr("Settings"))}
 <ul style="margin-top:12px"><li><span><code>style.css</code> ${esc(tr("colors, spacing, animations"))}</span></li><li><span><code>settings.json</code> ${esc(tr("layout, search, language, theme"))}</span></li><li><span><code>keys.json</code> ${esc(tr("your shortcuts"))}</span></li><li><span><code>logo.svg</code> <code>icon.png</code> ${esc(tr("your own logo and app icon"))}</span></li></ul>`, `<div class="mock" aria-hidden="true"><div class="mock-bar"><i></i><i></i><i></i></div><div class="mock-win"><div class="mock-side"><b></b><b></b><b></b><b></b></div><div class="mock-page"><b></b><b></b><b></b></div></div></div>`)}
-${card(tr("Choose your settings"), settingsBody)}
 ${card(tr("More tools"), `<ul>
 <li><span>${esc(tr("Notes: private, only on this computer"))}</span>${btn("notes", tr("Notes"))}</li>
 <li><span>${esc(tr("A real terminal in a tab, with your AI CLI"))}</span>${btn("new-terminal", tr("Terminal"))}</li>
 <li><span>${esc(tr("Boosts: a style (CSS) for one site"))}</span>${btn("boosts", tr("Boosts"))}</li>
 <li><span>${esc(tr("Plugins: themes, commands and panels"))}</span>${btn("manage-plugins", tr("Plugins"))}</li>
-<li><span>${esc(tr("Bring bookmarks and history from another browser"))}</span>${btn("import-data", tr("Import"))}</li>
 <li><span>${esc(tr("Tabs that sat idle are archived, never deleted"))}</span>${btn("archived-tabs", tr("Archive"))}</li>
 </ul>`)}
 ${card(tr("Safe by design"), `<ul>

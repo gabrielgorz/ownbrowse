@@ -348,22 +348,22 @@ const loadIcon = (a, ses) => { if (a.favicon) faviconData(a.favicon, ses).then(d
 // ---------------------------------------------------------------- bookmarks (userData/bookmarks.json; global, not per space)
 let bookmarks = [], bookFolders = [], bookmarked = new Set();
 const BOOKMARKS_FILE = () => path.join(app.getPath("userData"), "bookmarks.json");
-function loadBookmarks() { try { ({ items: bookmarks, folders: bookFolders } = cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")))); } catch { bookmarks = []; bookFolders = []; } bookmarked = new Set(bookmarks.map(m => m.url)); }
+function loadBookmarks() { try { ({ items: bookmarks, folders: bookFolders } = cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")))); } catch { bookmarks = []; bookFolders = []; } bookmarked = new Set(bookmarks.map(m => m.url)); bookmarkSidebarChanged(); }
+const bookmarkSidebarChanged = () => win?.webContents.send("bookmark-sidebar-changed");
 function toggleBookmark() {   // always the page of the active tab: the interface does not choose which
   const a = activeTab();
   if (!a || (a.kind || "page") !== "page" || !/^https?:\/\//.test(a.url)) return;
   const f = bookmarked.has(a.url) ? { folders: bookFolders, id: "" } : BM.ensurePath(bookFolders, BM.UNSORTED);
   const r = toggle(bookmarks, { url: a.url, title: a.title, folder: f.id }, Date.now());
-  const changed = r.list !== bookmarks && writeBookmarks(r.list, f.folders);
-  if (changed) {
-    bookmarks = r.list; bookFolders = f.folders; bookmarked = new Set(bookmarks.map(m => m.url));
-    state(); libraryChanged();
-  }
+  const changed = r.list !== bookmarks && saveBookmarks(r.list, f.folders);
+  if (changed) libraryChanged();
   win?.webContents.send("bookmark-result", !changed ? "failed" : r.isBookmarked ? "saved" : "removed");
 }
-function saveBookmarks() {
-  bookmarked = new Set(bookmarks.map(m => m.url));
-  writeBookmarks(bookmarks, bookFolders);
+function saveBookmarks(items, folders) {
+  if (!writeBookmarks(items, folders)) return false;
+  bookmarks = items; bookFolders = folders; bookmarked = new Set(items.map(m => m.url));
+  state(); bookmarkSidebarChanged();
+  return true;
 }
 function writeBookmarks(items, folders) {
   try {
@@ -634,7 +634,7 @@ function openFromLibrary(url, mode) {   // "current" = the page tab used last in
   const t = mode === "current" && tabs.filter(a => (a.kind || "page") === "page" && a.space === space && a.view).sort((x, y) => y.lastUsed - x.lastUsed)[0];
   if (t) { t.view.webContents.loadURL(url); activateTab(t.id); } else newTab(url);
 }
-const bookmarksChanged = () => { saveBookmarks(); state(); return { ok: true }; };
+const bookmarksChanged = (items, folders) => ({ ok: saveBookmarks(items, folders) });
 const LIBRARY_RUN = {
   bookmarks(verb, arg) {
     const q = asText(arg.q ?? "", 200), url = asText(arg.url, 3000), id = asText(arg.id, 20), withPath = m => ({ ...m, path: BM.pathOf(bookFolders, m.folder) });
@@ -643,12 +643,12 @@ const LIBRARY_RUN = {
       const hits = new Set(searchHistory(bookmarks.map(m => ({ url: m.url, title: `${m.title} ${BM.pathOf(bookFolders, m.folder)}`, t: m.t })), q, MAX_LIBRARY).map(h => h.url));
       return { ok: true, data: { folders: bookFolders.map(f => ({ ...f, path: BM.pathOf(bookFolders, f.id) })), items: bookmarks.filter(m => !q || hits.has(m.url)).map(withPath) } };
     }
-    if (verb === "folder-create") { const r = BM.createFolder(bookFolders, arg.name, arg.parent ?? ""); if (!r) return { ok: false }; bookFolders = r.folders; return bookmarksChanged(); }
-    if (verb === "folder-rename") { const r = BM.renameFolder(bookFolders, id, arg.name); if (!r) return { ok: false }; bookFolders = r; return bookmarksChanged(); }
-    if (verb === "folder-move") { const r = BM.moveFolder(bookFolders, id, arg.parent); if (!r) return { ok: false }; bookFolders = r; return bookmarksChanged(); }
-    if (verb === "folder-delete") { const r = BM.deleteFolder(bookFolders, bookmarks, id); if (!r) return { ok: false }; ({ folders: bookFolders, items: bookmarks } = r); return bookmarksChanged(); }
-    if (verb === "move") { const r = BM.moveBookmark(bookFolders, bookmarks, url, arg.folder); if (!r) return { ok: false }; bookmarks = r; return bookmarksChanged(); }
-    if (verb === "delete") { if (!bookmarked.has(url)) return { ok: false }; bookmarks = bookmarks.filter(m => m.url !== url); return bookmarksChanged(); }
+    if (verb === "folder-create") { const r = BM.createFolder(bookFolders, arg.name, arg.parent ?? ""); if (!r) return { ok: false }; return bookmarksChanged(bookmarks, r.folders); }
+    if (verb === "folder-rename") { const r = BM.renameFolder(bookFolders, id, arg.name); if (!r) return { ok: false }; return bookmarksChanged(bookmarks, r); }
+    if (verb === "folder-move") { const r = BM.moveFolder(bookFolders, id, arg.parent); if (!r) return { ok: false }; return bookmarksChanged(bookmarks, r); }
+    if (verb === "folder-delete") { const r = BM.deleteFolder(bookFolders, bookmarks, id); if (!r) return { ok: false }; return bookmarksChanged(r.items, r.folders); }
+    if (verb === "move") { const r = BM.moveBookmark(bookFolders, bookmarks, url, arg.folder); if (!r) return { ok: false }; return bookmarksChanged(r, bookFolders); }
+    if (verb === "delete") { if (!bookmarked.has(url)) return { ok: false }; return bookmarksChanged(bookmarks.filter(m => m.url !== url), bookFolders); }
     if (verb === "open") { if (!bookmarked.has(url)) return { ok: false }; openFromLibrary(url, arg.mode); return { ok: true }; }
   },
   history(verb, arg) {
@@ -945,7 +945,7 @@ function builtInShell(e) {
     e.senderFrame === win.webContents.mainFrame &&
     e.senderFrame?.url === pathToFileURL(path.join(SRC, "shell", "index.html")).href;
 }
-ipcMain.handle("ready", () => { const config = loadConfig(); state(); return { ...config, ui: readUi(), platform: process.platform, customTitle: !MAC && customTitleBar() }; });
+ipcMain.handle("ready", e => { const config = loadConfig(); state(); return { ...config, bookmarkSidebarAvailable: builtInShell(e), ui: readUi(), platform: process.platform, customTitle: !MAC && customTitleBar() }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; position(); });
 ipcMain.on("new-tab", (_e, input) => newTab(typeof input === "string" ? input : undefined));
 ipcMain.on("close-tab", (_e, id) => closeTab(id));
@@ -975,6 +975,11 @@ ipcMain.handle("bookmarks", (_e, q) => {   // the folder also enters the search 
   const byUrl = new Map(bookmarks.map(m => [m.url, m]));
   return findings.map(a => ({ url: a.url, title: byUrl.get(a.url)?.title || "", folder: BM.pathOf(bookFolders, byUrl.get(a.url)?.folder) }));
 });
+ipcMain.handle("bookmark-sidebar", (e, focus, ...extra) => {
+  if (!builtInShell(e) || typeof focus !== "boolean" || extra.length) return null;
+  if (focus) focusInterface();
+  return { folders: bookFolders, items: bookmarks };
+});
 // Import from another browser: read (a COPY) and show first; only applies after the person's "yes".
 ipcMain.handle("import-discover", () => importer.sources());
 ipcMain.handle("import-read", async (_e, target) => { try { return { ok: true, review: importer.readIt(typeof target === "object" && target ? { id: target.id, file: target.file } : { id: target }) }; } catch (e) { return { ok: false, error: e.message }; } });
@@ -1001,6 +1006,7 @@ ipcMain.on("import-discard", (_e, id) => importer.discard(Number(id)));
 ipcMain.handle("import-apply", (_e, id, choice) => {
   const p = importer.consume(Number(id)); if (!p) return { ok: false, error: tr("the review expired: read it again") };
   const result = {};
+  let bookmarkWriteFailed = false;
   if (p.arc && (choice?.spaces === true || choice?.preferences === true)) {
     try {
       const imported = choice.spaces === true ? p.arc.spaces : [];
@@ -1031,12 +1037,23 @@ ipcMain.handle("import-apply", (_e, id, choice) => {
         state();
         result.spaces = added.length;
       }
-    } catch (e) { return { ok: false, error: e.message }; }
+    } catch (e) { return { ok: false, error: e.message, ...(Object.keys(result).length ? { result } : {}) }; }
   }
-  if (choice?.bookmarks === true && p.bookmarks.length) { const adopted = BM.fromPaths(bookFolders, p.bookmarks), r = mergeBookmarks(bookmarks, adopted.items); bookmarks = r.list; bookFolders = adopted.folders; saveBookmarks(); state(); result.bookmarks = { added: r.added, droppedByLimit: r.droppedByLimit }; }
+  if (choice?.bookmarks === true && p.bookmarks.length) {
+    const adopted = BM.fromPaths(bookFolders, p.bookmarks), r = mergeBookmarks(bookmarks, adopted.items);
+    if (saveBookmarks(r.list, adopted.folders)) {
+      libraryChanged();
+      result.bookmarks = { added: r.added, droppedByLimit: r.droppedByLimit };
+    } else bookmarkWriteFailed = true;
+  }
   if (choice?.history === true && p.history.length) {
     const had = new Set(hist.keys()), r = mergeHistory(hist, p.history); trim(hist); saveHistory();
     result.history = { added: [...hist.keys()].filter(u => !had.has(u)).length, updated: r.updated };   // counts only what is LEFT after the cap of 5000 (the most recent pages)
+  }
+  if (bookmarkWriteFailed) {
+    const error = tr("Could not save the imported bookmarks.");
+    if (Object.keys(result).length) return { ok: false, result, error: [error, tr("Other selected data was imported."), tr("To retry, select only bookmarks.")].join(" ") };
+    return { ok: false, error };
   }
   return { ok: true, result };
 });
@@ -2245,6 +2262,18 @@ async function selftest() {
     ok(tr("user interface: it is loaded, its code runs and it reloads itself when edited"), await until(async () => win.webContents.getURL().includes("/interface/index.html") && (await js("document.body.dataset.mine")) === "yes", 10000));
     await js("document.querySelector('#pill').click()"); await wait(300);
     ok(tr("user interface: still works (the command bar opens and closes)"), (await js("!document.querySelector('#palette').hidden")) && (await js("document.querySelector('#palette-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true")) && await until(() => inWindow.size >= 1));
+    // [selftest:bookmark-sidebar-clone]
+    {
+      const beforeCloneBookmarks = active;
+      await js('$("#bookmarks-side").click()');
+      ok("bookmark sidebar: a new clone routes the visible button to the library without access to the tree",
+        await until(() => activeTab()?.library === "bookmarks")
+        && await js('(async () => $("#bookmark-panel").hidden && !$("#bookmarks-side").hasAttribute("aria-expanded") && (await nav.bookmarkSidebar(false)) === null)()'));
+      if (activeTab()?.library === "bookmarks") { closeTab(active); activateTab(beforeCloneBookmarks); }
+      await js('reviewType = "import-result"; openOverlay("Import", [], "Open Bookmarks", "Close"); $("#review-yes").click()');
+      ok("bookmark sidebar: a new clone routes the import shortcut to the library", await until(() => activeTab()?.library === "bookmarks"));
+      if (activeTab()?.library === "bookmarks") { closeTab(active); activateTab(beforeCloneBookmarks); }
+    }
     // ---- CUSTOMIZE: SVG and GIF via data:, CSS animation, colors; and an image from a FILE only with the clone's CSP edited
     const styleFile = path.join(CONFIG, "style.css"), styleOrig = fs.readFileSync(styleFile, "utf8");
     const SVG_URL = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='4' fill='red'/%3E%3C/svg%3E", GIF_B64 = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -2448,7 +2477,7 @@ async function selftest() {
     const chromeDir = path.join(importRoot, "Chrome", "Default"); fs.mkdirSync(chromeDir, { recursive: true });
     fs.writeFileSync(path.join(chromeDir, tr("Bookmarks")), JSON.stringify({ roots: {
       bookmark_bar: { type: "folder", name: tr("Bar"), children: [ { type: "url", name: "A", url: "https://a.com/", date_added: String(day(1)) },
-        { type: "folder", name: tr("Work"), children: [ { type: "url", name: "B", url: tr("https://b.com/panel?token=SECRET123"), date_added: String(day(2)) }, { type: "url", name: "XSS", url: "javascript:alert(1)" }, { type: "url", name: "Arq", url: "file:///etc/passwd" } ] },
+        { type: "folder", name: tr("Work"), children: [ { type: "url", name: "B", url: tr("https://b.test/panel?token=SECRET123"), date_added: String(day(2)) }, { type: "url", name: "XSS", url: "javascript:alert(1)" }, { type: "url", name: "Arq", url: "file:///etc/passwd" } ] },
         { type: "url", name: tr("Already have"), url: "https://already-have.com/", date_added: String(day(3)) } ] },
       other: { type: "folder", name: tr("Others"), children: [{ type: "url", name: "D", url: "https://d.com/" }, { type: "url", name: tr("Internal"), url: "chrome://settings" }] }, synced: { type: "folder", name: "Cel", children: [] } } }));
     const dbSource = path.join(importRoot, "src.db"), db = new DatabaseSync(dbSource);
@@ -2483,7 +2512,7 @@ async function selftest() {
     const rCh = importer.readIt({ id: ids.chrome });
     ok(tr("import Chrome: valid bookmarks (no javascript:, file:, chrome://), history limited to 5000 and the row that only existed in the -wal"), rCh.bookmarks.n === 4 && rCh.history.n === 5000 && importer.consume(rCh.id).history.some(h => h.url === "https://wal-only.com/"), tr("{0} bookmarks / {1} history", rCh.bookmarks.n, rCh.history.n));
     const rCh2 = importer.readIt({ id: ids.chrome }); const chromePayload = importer.consume(rCh2.id);
-    ok(tr("import Chrome: giant title is cut, hidden row and dangerous URL do not get in, the sample does not show the whole URL"), chromePayload.history.every(h => h.title.length <= 200 && !/^(javascript|file):/.test(h.url) && h.url !== "https://hidden.com/") && !JSON.stringify(rCh2.bookmarks.sample).includes(tr("SECRET123")) && chromePayload.bookmarks.find(m => m.url.includes("b.com")).folder === "Bookmarks bar / Work");
+    ok(tr("import Chrome: giant title is cut, hidden row and dangerous URL do not get in, the sample does not show the whole URL"), chromePayload.history.every(h => h.title.length <= 200 && !/^(javascript|file):/.test(h.url) && h.url !== "https://hidden.com/") && !JSON.stringify(rCh2.bookmarks.sample).includes(tr("SECRET123")) && chromePayload.bookmarks.find(m => m.url.includes("b.test")).folder === "Bookmarks bar / Work");
     ok(tr("import: the origin stays BYTE FOR BYTE the same (no new -shm, no changed date) and no temporary copy is left over"), snapshot(importRoot) === originBefore && importQuarantines() === qi0);
 
     // ---- Firefox
@@ -2496,7 +2525,7 @@ async function selftest() {
     ok(tr("import: only a corrupted database refuses with a reason; good bookmarks + bad database imports the bookmarks and warns"), /did not understand the database|history/.test(mBad || "") && rEdge.bookmarks.n === 4 && rEdge.history.n === 0 && rEdge.warnings.some(a => /history/.test(a)));
 
     // ---- the REAL flow through the interface: Settings > import > review > uncheck history > Import
-    bookmarks = [{ url: "https://already-have.com/", title: tr("MY title"), t: 1 }]; saveBookmarks();   // you already had this one (Chrome has another title for the same URL)
+    saveBookmarks([{ url: "https://already-have.com/", title: tr("MY title"), t: 1 }], bookFolders);   // you already had this one (Chrome has another title for the same URL)
     const historyBefore = hist.size;
     await js("document.querySelector('#config').click()");
     await until(() => js("!document.querySelector('#review').hidden && !!document.querySelector('#cfg-import')"));
@@ -2507,14 +2536,48 @@ async function selftest() {
     ok(tr("import (screen): the review shows from where, how many bookmarks and history, and that only a copy was read"), await until(async () => await js("!document.querySelector('#review').hidden"), 8000) && (await js("document.querySelector('#review-title').textContent")).includes(tr("Import from Chrome")) && (await js("document.querySelector('#review-body').textContent")).includes("Favorites") && (await js("document.querySelector('#review-body').textContent")).includes("5000") && (await js("document.querySelector('#review-body').textContent")).includes(tr("COPY")));
     await js("document.querySelector('#imp-history').click()");   // the person unchecks the history
     await js("document.querySelector('#review-yes').click()");
-    ok(tr("import (screen): only the bookmarks get in, the history does not (it was unchecked), and what you had does not change"), await until(() => bookmarks.length === 4, 6000) && hist.size === historyBefore && bookmarks[0].title === "MY title" && bookmarks[0].url === "https://already-have.com/" && bookmarks.some(m => m.url.includes("b.com") && BM.pathOf(bookFolders, m.folder) === "Bookmarks bar / Work")
+    ok(tr("import (screen): only the bookmarks get in, the history does not (it was unchecked), and what you had does not change"), await until(() => bookmarks.length === 4, 6000) && hist.size === historyBefore && bookmarks[0].title === "MY title" && bookmarks[0].url === "https://already-have.com/" && bookmarks.some(m => m.url.includes("b.test") && BM.pathOf(bookFolders, m.folder) === "Bookmarks bar / Work")
       && JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")).items.length === 4);
     ok("import result: offers Open Bookmarks when bookmarks were imported", await until(() => js('!$("#review").hidden && $("#review-yes").textContent === tr("Open Bookmarks")')));
-    const tabBeforeImportResult = active;
+    // [selftest:bookmark-sidebar]
+    const tabBeforeImportResult = active, pinnedBeforeImportResult = tabs.filter(a => a.pinned).length;
     await js('$("#review-yes").click()');
-    ok("import result: opens the Bookmarks library", await until(() => activeTab()?.library === "bookmarks"));
-    if (activeTab()?.library === "bookmarks") { closeTab(active); activateTab(tabBeforeImportResult); }
-    ok(tr("import: the folder shows up in the command bar search"), (await js(tr("nav.bookmarks('work')"))).some(m => m.url.includes("b.com") && m.folder.includes(tr("Work"))));
+    const nestedBookmark = '#bookmark-list details details button[title^="https://b.test/"]';
+    ok("bookmark sidebar: import result opens the sidebar with every bookmark, without pinning anything",
+      await until(() => js(`!$("#bookmark-panel")?.hidden && !!$(${JSON.stringify(nestedBookmark)}) && document.querySelectorAll("#bookmark-list button[title]").length === 4`))
+      && active === tabBeforeImportResult && tabs.filter(a => a.pinned).length === pinnedBeforeImportResult);
+    if (await js('!!$("#bookmark-panel")')) {
+      ok("bookmark sidebar: focus moves from the import result to the panel",
+        await until(() => js('document.hasFocus() && document.activeElement === $("#bookmark-manage")'), 1000));
+      ok("bookmark sidebar: a labeled button is visible in the side layout", await js('$("#bookmarks-side").checkVisibility() && $("#bookmarks-side").textContent === tr("Bookmarks")'));
+      await js(`document.querySelectorAll("#bookmark-list summary").forEach(s => s.click()); window.originalBookmark = $(${JSON.stringify(nestedBookmark)});`);
+      state();
+      ok("bookmark sidebar: navigation state does not rebuild the tree", await js(`window.originalBookmark === $(${JSON.stringify(nestedBookmark)}) && window.originalBookmark.checkVisibility()`));
+      await js(`$(${JSON.stringify(nestedBookmark)}).click()`);
+      ok("bookmark sidebar: a bookmark opens as an ordinary tab", await until(() => activeTab()?.url.startsWith("https://b.test/")) && !activeTab().pinned);
+      if (active !== tabBeforeImportResult) { closeTab(active); activateTab(tabBeforeImportResult); }
+      await js('$("#bookmark-manage").click()');
+      ok("bookmark sidebar: Manage Bookmarks opens the library", await until(() => activeTab()?.library === "bookmarks"));
+      if (activeTab()?.library === "bookmarks") {
+        const shelf = bookFolders.find(f => f.name === "Work"), view = activeTab().view.webContents;
+        await view.executeJavaScript(`library.call("folder-rename", ${JSON.stringify({ id: shelf.id, name: "Renamed Work" })})`);
+        ok("bookmark sidebar: an open sidebar reflects library edits", await until(() => js('$("#bookmark-list").textContent.includes("Renamed Work")')));
+        await view.executeJavaScript(`library.call("folder-rename", ${JSON.stringify({ id: shelf.id, name: "Work" })})`);
+        closeTab(active); activateTab(tabBeforeImportResult);
+      }
+      await js('$("#bookmarks-side").click(); applyConfig({ settings: { ...currentSettings, tab_layout: "top" } }); $("#bookmarks-top").click()');
+      ok("bookmark sidebar: the labeled top-layout button opens a visible side panel", await until(() => js('$("#bookmarks-top").checkVisibility() && $("#page-row > #bookmark-panel")?.checkVisibility() && $("#bookmarks-top").getAttribute("aria-expanded") === "true"')));
+      await js('$("#bookmarks-top").click(); applyConfig({ settings: { ...currentSettings, tab_layout: "arc" } })');
+    }
+    const blockedBookmarkWrite = BOOKMARKS_FILE() + ".tmp", beforeFailedImport = fs.readFileSync(BOOKMARKS_FILE(), "utf8");
+    fs.mkdirSync(blockedBookmarkWrite);
+    try {
+      const failReview = importer.readIt({ id: ids.ff });
+      const failResult = await js(`nav.importApply(${failReview.id}, { bookmarks: true })`);
+      ok("bookmark sidebar: failed writes report failure and do not adopt imported bookmarks", !failResult.ok
+        && !bookmarked.has("https://doc.com/") && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === beforeFailedImport);
+    } finally { fs.rmdirSync(blockedBookmarkWrite); }
+    ok(tr("import: the folder shows up in the command bar search"), (await js(tr("nav.bookmarks('work')"))).some(m => m.url.includes("b.test") && m.folder.includes(tr("Work"))));
     // again, now WITH history, twice: the second adds nothing
     const importAll = async () => { const r = importer.readIt({ id: ids.chrome }); return await js(tr("nav.importApply({0}, { bookmarks: true, history: true })", r.id)); };
     const imp1 = await importAll(), size1 = hist.size, imp2 = await importAll();
@@ -2582,10 +2645,33 @@ async function selftest() {
     ok("Arc import: cancelled review leaves state, settings and bookmarks untouched", !arcCancelled.ok &&
       JSON.stringify(statePayload()) === JSON.stringify(arcBefore) && fs.readFileSync(arcSettingsFile, "utf8") === arcSettingsBefore &&
       fs.readFileSync(BOOKMARKS_FILE(), "utf8") === bookmarksBeforeCli);
-    const arcConfirmed = await js(`nav.importApply(${importer.readIt({ file: arcFile }).id}, { bookmarks: true, spaces: true, preferences: true })`);
+    fs.mkdirSync(STATE_FILE() + ".tmp");
+    try {
+      const failed = await js(`nav.importApply(${importer.readIt({ file: arcFile }).id}, { bookmarks: true, spaces: true, preferences: true })`);
+      ok("Arc import: a failed space write reports only saved preferences",
+        !failed.ok && failed.result?.preferences === 1 && !failed.result?.spaces && !failed.result?.bookmarks &&
+        spaces.length === arcBefore.spaces.length && JSON.parse(fs.readFileSync(arcSettingsFile, "utf8")).spellcheck === false &&
+        fs.readFileSync(BOOKMARKS_FILE(), "utf8") === bookmarksBeforeCli);
+    } finally {
+      fs.rmdirSync(STATE_FILE() + ".tmp");
+      fs.writeFileSync(arcSettingsFile, arcSettingsBefore);
+    }
+    fs.mkdirSync(BOOKMARKS_FILE() + ".tmp");
+    try {
+      const mixedReview = importer.readIt({ file: arcFile });
+      await js(`openImportReview(${JSON.stringify({ ok: true, review: mixedReview })}); $("#review-yes").click()`);
+      ok("Arc import: a failed bookmark write reports the saved spaces and preferences and tells you to retry only bookmarks",
+        await until(() => js(`!$("#review").hidden && $("#review-body").textContent.includes(tr("{0} new spaces", 2))
+          && $("#review-body").textContent.includes(tr("{0} preferences imported", 1))
+          && $("#review-body").textContent.includes(tr("To retry, select only bookmarks."))`))
+        && spaces.length === arcBefore.spaces.length + 2 && JSON.parse(fs.readFileSync(arcSettingsFile, "utf8")).spellcheck === false
+        && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === bookmarksBeforeCli);
+      await js('if (!$("#review").hidden) $("#review-no").click()');
+    } finally { fs.rmdirSync(BOOKMARKS_FILE() + ".tmp"); }
+    const arcConfirmed = await js(`nav.importApply(${importer.readIt({ file: arcFile }).id}, { bookmarks: true })`);
     const arcAfter = cleanState(JSON.parse(fs.readFileSync(STATE_FILE(), "utf8")));
     const arcReopened = arcAfter.spaces.slice(arcBefore.spaces.length);
-    ok("Arc import: startup files keep local spaces, imported space order, pinned/open order, bookmarks and settings", arcConfirmed.ok &&
+    ok("Arc import: retrying only bookmarks does not duplicate spaces and startup files keep order and settings", arcConfirmed.ok && arcConfirmed.result.bookmarks.added === 1 &&
       JSON.stringify(arcAfter.spaces.slice(0, arcBefore.spaces.length)) === JSON.stringify(cleanState(arcBefore).spaces) &&
       arcReopened.map(s => s.name).join() === "Arc work,Arc personal" &&
       arcReopened[0].pinnedTabs.map(t => t.url).join() === "https://p2.test,https://p1.test" &&
@@ -2593,7 +2679,7 @@ async function selftest() {
       JSON.parse(read("settings.json")).spellcheck === false && JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")).items.some(x => x.url === "https://arc-favorite.test"));
     const arcIds = new Set(arcReopened.map(s => s.id));
     spaces = spaces.filter(s => !arcIds.has(s.id)); tabs = tabs.filter(t => !arcIds.has(t.space)); writeState();
-    bookmarks = arcBookmarksBefore; bookFolders = arcFoldersBefore; saveBookmarks();
+    saveBookmarks(arcBookmarksBefore, arcFoldersBefore);
     fs.writeFileSync(arcSettingsFile, arcSettingsBefore); loadConfig(); state();
     delete process.env.OWNBROWSE_PROFILES; fs.rmSync(importRoot, { recursive: true, force: true });
 
@@ -2947,7 +3033,7 @@ async function selftest() {
     const libJs = (t, code) => t.view.webContents.executeJavaScript(code);
     const libTab = name => tabs.find(a => a.library === name);
     const libBookmarksFile = () => JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"));
-    bookmarks = [{ url: "https://lib-a.test/", title: "Lib A", t: 1 }, { url: "https://lib-b.test/", title: "Lib B", t: 2 }]; bookFolders = []; saveBookmarks();
+    saveBookmarks([{ url: "https://lib-a.test/", title: "Lib A", t: 1 }, { url: "https://lib-b.test/", title: "Lib B", t: 2 }], []);
     hist.clear(); const dayAt = (d, h) => new Date(2024, 4, d, h).getTime();
     const historyWas = cfg.settings.history; cfg.settings.history = false;   // no page may add a row while this block counts them (a late load from an earlier block did)
     hist.clear(); for (const [u, t] of [["https://old-1.test/", dayAt(1, 9)], ["https://old-2.test/", dayAt(1, 18)], ["https://new-1.test/", dayAt(2, 10)]]) hist.set(u, { url: u, title: "H " + u, t }); saveHistory();

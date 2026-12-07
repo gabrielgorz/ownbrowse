@@ -70,7 +70,7 @@ function render(e) {
     $(id).title = currentTab?.url || "";
   }
   for (const id of ["#star", "#star2"]) { $(id).replaceChildren(icon("star")); $(id).classList.toggle("bookmarked", !!currentTab?.isBookmarked); const isSite = !currentTab || (currentTab.kind || "page") === "page"; $(id).disabled = !isSite; $(id).title = !isSite ? tr("Only web pages can be bookmarked") : currentTab?.isBookmarked ? tr("Remove from bookmarks") : tr("Bookmark this page"); }
-  // favorites = the space's pinned tabs
+  // #favorites is the legacy clone/style selector for pinned tabs.
   const withDrag = (elem, a, pinned) => { draggable(elem, a, pinned); return elem; };
   $("#favorites").replaceChildren(...inSpace.filter(a => a.pinned).map(a => withDrag(el("button", { "data-id": a.id, className: "fav" + (a.id === e.active ? " active" : "") + (a.sleeping ? " sleeping" : ""), title: a.title || a.url,
     onclick: () => nav.selectTab(a.id), oncontextmenu: ev => { ev.preventDefault(); nav.pin(a.id); } }, favicon(a), el("span", { className: "fav-title", textContent: a.title || a.url }), a.loading && el("span", { className: "spin" })), a, true)));
@@ -101,6 +101,60 @@ function showNotice(who, text) {   // always with the plugin's name in front: a 
 nav.onPluginMessage(m => showNotice(String(m.plugin).slice(0, 60), String(m.text)));
 nav.onBookmarkResult?.(result => showNotice(tr("Bookmarks"), result === "saved" ? tr("Saved in the Bookmarks library, not in pinned tabs.")
   : result === "removed" ? tr("Removed from the Bookmarks library.") : tr("Could not change the bookmark. No changes were saved.")));
+// The panel projects the canonical bookmarks on demand, independent of the tabs feed.
+const bookmarkPanel = $("#bookmark-panel"), bookmarkList = $("#bookmark-list");
+const bookmarkButtons = [...document.querySelectorAll(".bookmark-toggle")];
+const bookmarkTrigger = () => $(document.body.dataset.tabLayout === "top" ? "#bookmarks-top"
+  : document.body.classList.contains("sidebar-collapsed") ? "#bookmarks-collapsed" : "#bookmarks-side");
+function placeBookmarkPanel() {
+  const anchor = bookmarkTrigger().id === "bookmarks-side" ? $("#pinned-label") : $("#content");
+  if (bookmarkPanel.nextElementSibling !== anchor) {
+    const focus = bookmarkPanel.contains(document.activeElement) && document.activeElement;
+    anchor.before(bookmarkPanel);
+    if (focus) focus.focus();
+  }
+}
+let bookmarkRequest = 0, bookmarkSidebarAvailable = false;
+async function refreshBookmarkPanel(focus = false) {
+  if (bookmarkPanel.hidden) return;
+  const request = ++bookmarkRequest, data = await nav.bookmarkSidebar(focus);
+  if (!data || request !== bookmarkRequest || bookmarkPanel.hidden) return;
+  const focused = document.activeElement.dataset.bookmarkKey;
+  const open = new Set([...bookmarkList.querySelectorAll("details[open]")].map(d => d.firstElementChild.dataset.bookmarkKey));
+  const groups = new Map([["", el("ul")]]), rows = new Map();
+  for (const { id } of data.folders) groups.set(id, el("ul"));
+  for (const { id, parent, name } of data.folders) {
+    const summary = el("summary", { "data-bookmark-key": id, textContent: name });
+    rows.set(id, summary);
+    (groups.get(parent) || groups.get("")).append(el("li", {}, el("details", { open: open.has(id) }, summary, groups.get(id))));
+  }
+  for (const { url, title, folder } of data.items) {
+    const button = el("button", { "data-bookmark-key": url, title: url, textContent: title || url, onclick: () => nav.newTab(url) });
+    rows.set(url, button);
+    (groups.get(folder) || groups.get("")).append(el("li", {}, button));
+  }
+  bookmarkList.replaceChildren(groups.get("").childElementCount ? groups.get("") : el("p", { className: "bookmark-empty", textContent: tr("No bookmarks yet") }));
+  if (focused) {
+    const row = rows.get(focused);
+    (row?.checkVisibility() ? row : $("#bookmark-manage")).focus();
+  }
+}
+function setBookmarkPanel(open) {
+  if (open && !bookmarkSidebarAvailable) { nav.action("bookmarks-page"); return; }
+  if (open && (isPeeking() || peekWanted)) finishPeek();
+  bookmarkPanel.hidden = !open;
+  for (const button of bookmarkButtons) button.setAttribute("aria-expanded", String(open));
+  measureArea();
+  if (open) { $("#bookmark-manage").focus(); refreshBookmarkPanel(true); }
+  else { ++bookmarkRequest; bookmarkList.replaceChildren(); bookmarkTrigger().focus(); }
+}
+for (const button of bookmarkButtons) button.onclick = () => setBookmarkPanel(bookmarkPanel.hidden);
+$("#bookmark-close").replaceChildren(icon("close"));
+$("#bookmark-close").onclick = () => setBookmarkPanel(false);
+$("#bookmark-manage").onclick = () => nav.action("bookmarks-page");
+bookmarkPanel.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); setBookmarkPanel(false); } });
+nav.onBookmarkSidebarChanged(refreshBookmarkPanel);
+
 let reviewId = null, reviewType = "plugin";
 const LEVEL_LABEL = { low: "low", medium: "medium", high: "HIGH", critical: "CRITICAL" };
 function restoreButtons() { $("#review-yes").hidden = false; $("#review-no").hidden = false; $("#review-no").textContent = tr("Cancel"); }
@@ -255,38 +309,39 @@ async function openSettings() {   // the gear: preferences in groups; the approv
   const note = el("div", { className: "rev-note", textContent: requireApprovalState ? tr("On: you see and approve each plugin, boost and terminal before it takes effect.") : tr("Off (default): plugins you install, and boosts and terminals the agent proposes, take effect without an approval screen.") });
   const warning = el("div", { className: "rev-block rev-alert", hidden: requireApprovalState }, el("b", { textContent: tr("If you leave it off") }), el("div", { className: "rev-note", textContent: tr("A plugin, boost or terminal written by the AI agent (or by someone else) starts taking effect without you reading it. Installing a plugin is still your action, and the agent never installs anything. This choice is kept outside the folder the agent edits: it cannot change it.") }));
   box.addEventListener("change", () => { note.textContent = box.checked ? tr("On: you see and approve each plugin, boost and terminal before it takes effect.") : tr("Off (default): plugins you install, and boosts and terminals the agent proposes, take effect without an approval screen."); warning.hidden = box.checked; });   // the notes follow the switch
+  const advanced = (label, ...controls) => el("details", { className: "set-group" }, el("summary", { textContent: label }), ...controls);
   openOverlay(tr("Settings"), [
-    el("section", { className: "set-group" }, el("h3", { textContent: tr("Help") }),
-      el("div", { className: "set-help-actions" },
-        el("button", { className: "rev-button", id: "cfg-report-problem", textContent: tr("Report a problem"), onclick: () => nav.reportProblem() }),
-        el("button", { className: "rev-button", id: "cfg-suggest-improvement", textContent: tr("Suggest an improvement"), onclick: () => nav.suggestImprovement() }))),
-    el("section", { className: "set-group" }, el("h3", { textContent: tr("Import") }),
-      el("button", { className: "rev-button", id: "cfg-import", textContent: tr("Import from another browser…"), onclick: () => { closeAgentOverlay(); openPalette("import"); } })),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Appearance") }),
       row(tr("Theme"), select("cfg-theme", "theme", [["dark", tr("Dark")], ["light", tr("Light")], ["system", tr("Like the computer")]])),
       row(tr("Language"), select("cfg-language", "language", [["auto", tr("Automatic")], ["en", "English"], ["pt-BR", "Português (Brasil)"]])),
       row(tr("Where the tabs are"), select("cfg-layout", "tab_layout", [["arc", tr("Sidebar")], ["top", tr("Top bar")]])),
-      row(tr("Favorites in the sidebar"), select("cfg-favs", "favorites_view", [["icons", tr("Icons")], ["list", tr("List")]]))),
-    el("section", { className: "set-group" }, el("h3", { textContent: tr("AI agent") }),
-      row(tr("Program that answers requests"), select("cfg-agent", "agent", [["auto", tr("First one found")], ["claude", "Claude Code"], ["codex", "Codex (experimental)"], ["gemini", "Gemini CLI (experimental)"], ["copilot", tr("GitHub Copilot CLI (experimental)")]]), tr("Each program asks for your approval of its exact command the first time."))),
-    el("section", { className: "set-group" }, el("h3", { textContent: tr("Plugins") }),
-      ...(plugins.length ? plugins.map(p => el("div", { className: "set-row" }, el("span", { className: "set-label" }, el("b", { textContent: tr("{0} {1}", p.name, p.version) }), el("span", { className: "rev-note", textContent: p.status !== "ok" ? (p.status === "modified" ? tr("MODIFIED: turned off until you review") : p.status) : (p.enabled ? tr("active") : tr("disabled")) + ((p.commands || []).length ? " · " + p.commands.join(" · ") : "") })))) : [el("div", { className: "rev-note", textContent: tr("No plugins installed") })]),
-      el("button", { className: "rev-button", textContent: tr("Manage plugins…"), onclick: () => { closeAgentOverlay(); openPalette("plugins"); } })),
+      row(tr("Pinned tabs in the sidebar"), select("cfg-favs", "favorites_view", [["icons", tr("Icons")], ["list", tr("List")]]))),
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("Import") }),
+      el("button", { className: "rev-button", id: "cfg-import", textContent: tr("Import from another browser…"), onclick: () => { closeAgentOverlay(); openPalette("import"); } })),
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Passwords") }),
       el("button", { className: "rev-button", textContent: tr("Passwords…"), onclick: () => { closeAgentOverlay(); openPasswords(); } })),
-    el("section", { className: "set-group" }, el("h3", { textContent: tr("Updates") }),
+    el("section", { className: "set-group" }, el("h3", { textContent: tr("Help") }),
+      el("div", { className: "set-help-actions" },
+        el("button", { className: "rev-button", id: "cfg-report-problem", textContent: tr("Report a problem"), onclick: () => nav.reportProblem() }),
+        el("button", { className: "rev-button", id: "cfg-suggest-improvement", textContent: tr("Suggest an improvement"), onclick: () => nav.suggestImprovement() }))),
+    advanced(tr("Security"),
+      el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Require my approval before turning on plugins, boosts and proposed terminals") }), note), box), warning),
+    advanced(tr("AI agent"),
+      row(tr("Program that answers requests"), select("cfg-agent", "agent", [["auto", tr("First one found")], ["claude", "Claude Code"], ["codex", "Codex (experimental)"], ["gemini", "Gemini CLI (experimental)"], ["copilot", tr("GitHub Copilot CLI (experimental)")]]), tr("Each program asks for your approval of its exact command the first time."))),
+    advanced(tr("Plugins"),
+      ...(plugins.length ? plugins.map(p => el("div", { className: "set-row" }, el("span", { className: "set-label" }, el("b", { textContent: tr("{0} {1}", p.name, p.version) }), el("span", { className: "rev-note", textContent: p.status !== "ok" ? (p.status === "modified" ? tr("MODIFIED: turned off until you review") : p.status) : (p.enabled ? tr("active") : tr("disabled")) + ((p.commands || []).length ? " · " + p.commands.join(" · ") : "") })))) : [el("div", { className: "rev-note", textContent: tr("No plugins installed") })]),
+      el("button", { className: "rev-button", textContent: tr("Manage plugins…"), onclick: () => { closeAgentOverlay(); openPalette("plugins"); } })),
+    advanced(tr("Updates"),
       el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Look for new versions once a day") }), el("span", { className: "rev-note", textContent: updateCfg.configured ? tr("Asks GitHub which release is the latest (it sees your IP address, nothing else) and only tells you. It never downloads or installs anything. On by default; turn it off here.") : tr("Not available yet: this build has no update source.") })), updatesBox),
       el("button", { className: "rev-button", textContent: tr("Check now"), onclick: () => { closeAgentOverlay(); checkUpdatesNow(); } }),
       updateInfo ? el("button", { className: "rev-button", textContent: updateLabel(), onclick: () => { closeAgentOverlay(); updateNow(); } }) : null,
       updateInfo?.code?.state === "full" ? el("div", { className: "rev-note", textContent: tr("Version {0} needs the full installer (it changes more than the code).", updateInfo.version) }) : null,
       updateInfo ? el("button", { className: "rev-button", textContent: tr("What changed"), onclick: () => { closeAgentOverlay(); nav.updateOpen(); } }) : null),
-    el("section", { className: "set-group" }, el("h3", { textContent: tr("Factory version") }),
-      el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Use the factory version") }), el("span", { className: "rev-note", textContent: tr("The browser as it ships. Your settings, style, shortcuts, interface copy, logo and plugin styles are paused, not deleted: turn this off to get them back.") })), factorySwitch)),
-    el("section", { className: "set-group" }, el("h3", { textContent: tr("Customizations") }),
-      el("button", { className: "rev-button", textContent: tr("Restore factory customizations…"), onclick: () => { closeAgentOverlay(); nav.resetCustomizations(); } })),
-    el("section", { className: "set-group" }, el("h3", { textContent: tr("Security") }),
-      el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Require my approval before turning on plugins, boosts and proposed terminals") }), note), box), warning)], tr("Save"), tr("Cancel"));
+    advanced(tr("Customizations"),
+      el("label", { className: "set-row set-switch" }, el("span", { className: "set-label" }, el("b", { textContent: tr("Use the factory version") }), el("span", { className: "rev-note", textContent: tr("The browser as it ships. Your settings, style, shortcuts, interface copy, logo and plugin styles are paused, not deleted: turn this off to get them back.") })), factorySwitch),
+      el("button", { className: "rev-button", textContent: tr("Restore factory customizations…"), onclick: () => { closeAgentOverlay(); nav.resetCustomizations(); } }))], tr("Save"), tr("Cancel"));
   lockAppearance(currentFactory);
+  $("#cfg-theme:not(:disabled), #cfg-import").focus();
 }
 function openNote(n) {   // reading; the text is always shown as text (never as HTML)
   reviewId = n.name; reviewType = "note-view";
@@ -358,7 +413,7 @@ function closeReview(accept) {
   if (reviewType === "agent-result") { const id = agentChange; closeAgentOverlay(); if (!accept && id) nav.agentUndo(id).then(x => showNotice(tr("Agent"), x.ok ? tr("change undone") : x.error)); return; }
   if (reviewType === "import-result") {
     closeAgentOverlay();
-    if (accept) nav.action("bookmarks-page");
+    if (accept) setBookmarkPanel(true);
     return;
   }
   const id = reviewId, kind = reviewType, choice = { spaces: $("#imp-spaces")?.checked === true, preferences: $("#imp-prefs")?.checked === true, bookmarks: $("#imp-bookmarks")?.checked === true, history: $("#imp-history")?.checked === true };
@@ -366,10 +421,13 @@ function closeReview(accept) {
   if (kind === "import") {
     if (!accept) { nav.importDiscard(id); return; }
     nav.importApply(id, choice).then(x => {
-      if (!x.ok) { showNotice(tr("Import"), x.error); return; }
+      if (!x.result) { showNotice(tr("Import"), x.error); return; }
       const m = x.result.bookmarks, h = x.result.history;
       const summary = [x.result.spaces ? tr("{0} new spaces", x.result.spaces) : null, x.result.preferences ? tr("{0} preferences imported", x.result.preferences) : null, m ? tr("{0} new bookmarks", m.added) : null, h ? tr("{0} new pages in the history", h.added) : null].filter(Boolean).join(", ") || tr("nothing was chosen");
-      if (choice.bookmarks && m) {
+      if (!x.ok) {
+        reviewType = "import-result";
+        openOverlay(tr("Import"), [el("p", { textContent: summary }), el("p", { textContent: x.error })], null, tr("Close"));
+      } else if (choice.bookmarks && m) {
         reviewType = "import-result";
         openOverlay(tr("Import"), [el("p", { className: "rev-note", textContent: summary })], tr("Open Bookmarks"), tr("Close"));
       } else showNotice(tr("Import"), summary);
@@ -423,6 +481,10 @@ function applyConfig({ settings, css, errors, language, catalog, logo, factory }
   if (language && language !== currentLanguage) { currentLanguage = language; setCatalog(catalog); render(E); if (!$("#palette").hidden) renderList(); }   // the language changed: static texts and everything drawn from state are redone
   if (settings) { currentSettings = settings; document.body.dataset.tabLayout = settings.tab_layout; if (settings.tab_layout !== "arc" && (peekWanted || isPeeking())) finishPeek(); document.body.dataset.favoritesView = settings.favorites_view === "list" ? "list" : "icons"; }
   if (settings) $("#quick-links").replaceChildren(...(Array.isArray(settings.quick_links) ? settings.quick_links : []).map(l => el("button", { className: "quick-link", title: l.title, onclick: () => nav.open(l.url, "new") }, initial({ title: l.title, url: l.url }), el("span", { className: "quick-title", textContent: l.title }))));   // buttons the person (or the agent) listed in settings.json
+  $("#pinned-label").textContent = tr("Pinned tabs");
+  const bookmarkEmpty = $(".bookmark-empty");
+  if (bookmarkEmpty) bookmarkEmpty.textContent = tr("No bookmarks yet");
+  placeBookmarkPanel();
   $("#user-style").textContent = css || "";
   const x = $("#error"); x.hidden = !(errors && errors.length); x.textContent = (errors || []).join("\n");
   measureArea();   // changing the layout changes where the tab's page must be drawn
@@ -597,7 +659,7 @@ function computeItems() {
     { label: tr("Check for updates…"), f: () => checkUpdatesNow() },
     ...(E.spaces.filter(x => !x.private).length > 1 ? E.spaces.filter(x => !x.private).map(x => ({ label: tr("Delete space «{0}»…", x.name), f: () => openSpaceDelete(x) })) : []),
     { label: tr("How to use Ownbrowse…"), f: () => nav.action("welcome") },
-    { label: tr("Bookmarks"), f: () => nav.action("bookmarks-page") },
+    { label: tr("Bookmarks"), quick: true, f: () => nav.action("bookmarks-page") },
     { label: tr("Passwords…"), f: () => openPasswords() },
     { label: tr("Notes…"), f: () => openPalette("notes") },
     { label: tr("Archived tabs…"), f: () => openPalette("file") },
@@ -607,8 +669,8 @@ function computeItems() {
     { label: tr("Import from another browser…"), f: () => openPalette("import") },
     { label: tr("Install plugin…"), f: () => openPalette("plugin-install") },
     { label: tr("Manage plugins…"), f: () => openPalette("plugins") },
-    { label: tr("New tab"), f: () => nav.newTab() },
-    { label: tr("Reopen closed tab"), f: () => nav.action("reopen-tab") },
+    { label: tr("New tab"), quick: true, f: () => nav.newTab() },
+    { label: tr("Reopen closed tab"), quick: true, f: () => nav.action("reopen-tab") },
     ...((currentTab?.kind || "page") === "page" ? [{ label: currentTab?.isBookmarked ? tr("Remove this page from bookmarks") : tr("Bookmark this page"), f: () => nav.bookmarkPage() }] : []),
     { label: tr("Clear the history"), f: () => nav.clearHistory() },
     ...(sitePerm.n ? [{ label: tr("Revoke the permissions of {0}", sitePerm.host), f: () => nav.revokePermissions() }] : []),
@@ -619,10 +681,12 @@ function computeItems() {
     { label: tr("Reload"), f: () => nav.action("reload") },
     { label: tr("Inspect the browser interface"), f: () => nav.action("inspect-interface") },
   ];
-  if (updateInfo) actions.unshift({ label: tr("Update available: {0} (see what is new)", updateInfo.version), hint: tr("opens the release page"), f: () => nav.updateOpen() });
-  if (updateInfo) actions.unshift({ label: updateLabel(), hint: codeReady() ? tr("downloads only the code, asks you to restart") : tr("Full installer required"), f: () => updateNow() });   // first in the list when there is one
-  for (const x of actions) if (q && x.label.toLowerCase().includes(ql)) r.push({ ...x, hint: tr("command") });
-  if (!q) for (const x of actions.slice(0, 3)) r.push({ ...x, hint: tr("command") });
+  const updateActions = updateInfo ? [
+    { label: updateLabel(), hint: codeReady() ? tr("downloads only the code, asks you to restart") : tr("Full installer required"), f: () => updateNow() },
+    { label: tr("Update available: {0} (see what is new)", updateInfo.version), hint: tr("opens the release page"), f: () => nav.updateOpen() },
+  ] : [];
+  const visibleActions = q ? [...updateActions, ...actions].filter(x => x.label.toLowerCase().includes(ql)) : [...actions.filter(x => x.quick), ...updateActions];
+  for (const x of visibleActions) r.push({ ...x, hint: tr("command") });
   return r;
 }
 function renderList() {
@@ -653,6 +717,7 @@ nav.onNativeFullscreen(fullscreen => document.body.classList.toggle("native-full
 function setSidebar(collapsed) {
   document.body.classList.toggle("sidebar-collapsed", collapsed);
   $("#sidebar-reveal").hidden = !collapsed;
+  placeBookmarkPanel();
   nav.uiSet({ sidebarCollapsed: collapsed });
   if (peekWanted || isPeeking()) { measureArea(); finishPeek(); }
   else syncWindowButtons();
@@ -789,4 +854,9 @@ async function openPasswords(query = "") {
     el("section", { className: "set-group" }, el("h3", { textContent: tr("Import and export") }), el("div", {}, imp, exp), csvNote)], null, tr("Close"));
   if (query) $("#pw-search").focus();
 }
-nav.ready().then(r => { if (r.platform === "darwin") document.body.classList.add("mac"); else if (r.platform === "win32") document.body.classList.add("windows"); if (r.customTitle) document.body.classList.add("custom-title"); applyConfig(r); if (r.ui?.sidebarWidth) setSidebarWidth(r.ui.sidebarWidth); if (r.ui?.sidebarCollapsed) setSidebar(true); });
+nav.ready().then(r => {
+  bookmarkSidebarAvailable = r.bookmarkSidebarAvailable === true;
+  if (!bookmarkSidebarAvailable) for (const button of bookmarkButtons) {
+    button.removeAttribute("aria-controls"); button.removeAttribute("aria-expanded");
+  }
+  if (r.platform === "darwin") document.body.classList.add("mac"); else if (r.platform === "win32") document.body.classList.add("windows"); if (r.customTitle) document.body.classList.add("custom-title"); applyConfig(r); if (r.ui?.sidebarWidth) setSidebarWidth(r.ui.sidebarWidth); if (r.ui?.sidebarCollapsed) setSidebar(true); });

@@ -120,6 +120,9 @@ body.dragging #favorites:empty { display: grid; min-height: 46px; border: 1.5px 
 #review-body textarea { width: 100%; margin-top: 8px; font: inherit; color: var(--text); background: var(--glass); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; resize: vertical; user-select: text; }
 .set-group { margin: 0 0 18px; }
 .set-group h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-soft); font-weight: 600; }
+details.set-group { margin-bottom: 4px; }
+.set-group summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+.set-group summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .set-help-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
 .set-help-actions .rev-button { margin-top: 0; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 10px 0; border-bottom: 1px solid var(--border); }
@@ -158,6 +161,25 @@ body.custom-title[data-tab-layout="top"] #notice { top: 42px; }
 .download .bar { height: 3px; border-radius: 2px; background: var(--border); margin-top: 4px; overflow: hidden; }
 .download .bar > div { height: 100%; background: var(--accent); }
 .icon.active { color: var(--accent); }
+#pinned-label { display: none; color: var(--text-soft); font-size: 12px; }
+body[data-tab-layout="arc"] #pinned-label:has(+ #favorites:not(:empty)) { display: block; margin-bottom: -6px; }
+#page-row { flex: 1; display: flex; min-height: 0; }
+#content { min-width: 0; }
+.bookmark-toggle, #bookmark-manage { border-radius: 8px; padding: 5px 8px; background: var(--glass); white-space: nowrap; }
+.bookmark-toggle:hover, #bookmark-manage:hover, #bookmark-list :is(summary, button):hover { background: var(--glass-strong); }
+#bookmarks-collapsed { display: none; }
+body.sidebar-collapsed:not(.sidebar-peek)[data-tab-layout="arc"] #bookmarks-collapsed { display: block; position: fixed; top: 6px; left: 48px; z-index: 5; -webkit-app-region: no-drag; }
+#bookmark-panel:not([hidden]) { display: flex; flex-direction: column; min-height: 0; }
+#page-row > #bookmark-panel { flex: 0 0 min(var(--sidebar-width), 40%); padding: 6px 8px; }
+body.sidebar-collapsed[data-tab-layout="arc"] #page-row > #bookmark-panel { margin-top: 38px; }
+#sidebar > #bookmark-panel { max-height: 45%; }
+.bookmark-tools { display: flex; gap: 4px; justify-content: space-between; align-items: center; }
+#bookmark-list { overflow: auto; padding: 4px; }
+.bookmark-empty { color: var(--text-soft); }
+#bookmark-list ul { list-style: none; padding-inline-start: 8px; margin: 0; }
+#bookmark-list > ul { padding: 0; }
+#bookmark-list :is(summary, button) { padding: 4px 6px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+#bookmark-list button { width: 100%; }
 /* page: a rounded card next to the sidebar. The main process draws it ON TOP of this rectangle. */
 #bar { display: none; }
 #content { flex: 1; min-height: 0; margin: var(--page-margin) var(--page-margin) var(--page-margin) 0; border-radius: var(--radius); background: var(--page-bg); box-shadow: 0 8px 30px rgba(0,0,0,.35); position: relative; overflow: hidden; }
@@ -172,7 +194,7 @@ body[data-tab-layout="top"] #app { flex-direction: column; }
 body.mac[data-tab-layout="top"] #sidebar { padding-left: 78px; -webkit-app-region: drag; }   /* the window buttons sit over the start of the tab strip */
 body.mac[data-tab-layout="top"] #sidebar button, body.mac[data-tab-layout="top"] #sidebar .tab { -webkit-app-region: no-drag; }
 body[data-tab-layout="top"] #sidebar { width: auto; flex-direction: row; align-items: center; padding: 6px 8px 0; gap: 4px; }
-body[data-tab-layout="top"] #quick-links, body[data-tab-layout="top"] #sidebar-tools, body[data-tab-layout="top"] #sidebar-top, body[data-tab-layout="top"] #pill, body[data-tab-layout="top"] #star, body[data-tab-layout="top"] #favorites, body[data-tab-layout="top"] #footer { display: none; }
+body[data-tab-layout="top"] #quick-links, body[data-tab-layout="top"] #sidebar-tools, body[data-tab-layout="top"] #sidebar-top, body[data-tab-layout="top"] #pill-row, body[data-tab-layout="top"] #favorites, body[data-tab-layout="top"] #footer { display: none; }
 body[data-tab-layout="top"] #tabs { flex-direction: row; border: 0; padding: 0; overflow-x: auto; overflow-y: hidden; align-items: center; }
 body[data-tab-layout="top"] .tab { width: 190px; flex: none; }
 body[data-tab-layout="top"] #bar { display: flex; gap: 6px; align-items: center; height: var(--bar-height); padding: 6px 8px; flex: none; }

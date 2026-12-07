@@ -12,40 +12,156 @@
   <header>
     <div class="toolbar">
       <strong class="brand"><span aria-hidden="true"></span>Ownbrowse <small data-tr>CEF Lab</small></strong>
-      <div class="controls" role="group" aria-label="Browser views">
-        <button id="first" type="button" aria-pressed="false" aria-disabled="true" data-tr>Tab 1</button>
-        <button id="second" type="button" aria-pressed="false" aria-disabled="true" data-tr>Tab 2</button>
+      <div id="toolbar-controls" class="controls" role="group" aria-label="Browser views">
+        <div id="tabs" class="controls" role="group" aria-label="Tabs"></div>
+        <button id="new-tab" type="button" aria-disabled="true" aria-label="New tab" title="New tab">+</button>
+        <button id="new-private-tab" type="button" aria-disabled="true" data-tr>New private tab</button>
+        <button id="downloads" type="button" aria-expanded="false" aria-controls="downloads-panel" disabled data-tr>Downloads</button>
+        <button id="close-tab" type="button" aria-disabled="true" aria-label="Close active tab" title="Close active tab">×</button>
         <button id="split" type="button" aria-pressed="false" aria-disabled="true" data-tr>Split</button>
         <button id="favorites" type="button" aria-expanded="false" aria-controls="favorites-panel" disabled data-tr>Favorites</button>
         <button id="sessions" type="button" aria-expanded="false" aria-controls="sessions-panel" disabled data-tr>Saved spaces</button>
+        <button id="settings" type="button" aria-expanded="false" aria-controls="settings-panel" disabled data-tr>Settings</button>
+        <button id="agent" type="button" aria-expanded="false" aria-controls="agent-panel" hidden disabled data-tr>Agent</button>
+        <button id="terminal" type="button" aria-expanded="false" aria-controls="terminal-panel" disabled data-tr>Local terminal</button>
+        <button id="page-tools" type="button" aria-expanded="false" aria-controls="page-tools-panel" disabled data-tr>Page tools</button>
       </div>
     </div>
     <form id="navigation" novalidate>
+      <button id="back" class="nav-icon" type="button" title="Back" aria-label="Back" disabled>←</button>
+      <button id="forward" class="nav-icon" type="button" title="Forward" aria-label="Forward" disabled>→</button>
+      <button id="reload" class="nav-icon" type="button" title="Reload" aria-label="Reload" disabled>↻</button>
       <label for="address" class="visually-hidden" data-tr>Page address</label>
-      <input id="address" type="text" inputmode="url" autocomplete="off" spellcheck="false"
-        placeholder="Enter an HTTP(S) URL" aria-describedby="status" readonly>
+      <input id="address" type="text" autocomplete="off" spellcheck="false"
+        placeholder="Enter a URL or search" aria-describedby="status" readonly>
       <button id="go" type="submit" aria-disabled="true" data-tr>Go</button>
-      <span id="status" role="status" data-tr>Connecting to CEF…</span>
+      <span id="private-indicator" hidden data-tr>Private tab</span>
+      <span id="status" role="status">Connecting to CEF…</span>
     </form>
   </header>
   <div class="workspace">
+    <aside id="tabs-sidebar" class="workspace-panel" aria-label="Tabs" hidden></aside>
+    <aside id="settings-panel" class="workspace-panel" aria-labelledby="settings-heading" hidden>
+      <h2 id="settings-heading" data-tr>Settings</h2>
+      <form id="settings-form">
+        <fieldset id="settings-fields" disabled>
+          <label for="pref-theme" data-tr>Theme</label>
+          <select id="pref-theme">
+            <option value="dark" data-tr>Dark</option>
+            <option value="light" data-tr>Light</option>
+            <option value="system" data-tr>System</option>
+          </select>
+          <label for="pref-tab_layout" data-tr>Tab layout</label>
+          <select id="pref-tab_layout">
+            <option value="arc">Arc</option>
+            <option value="top" data-tr>Top</option>
+          </select>
+          <label for="pref-language" data-tr>Language</label>
+          <select id="pref-language">
+            <option value="auto" data-tr>Automatic</option>
+            <option value="en">English</option>
+            <option value="pt-BR">Português (Brasil)</option>
+          </select>
+          <label for="pref-search" data-tr>Search URL (use %s for the query)</label>
+          <input id="pref-search" type="text" spellcheck="false" required>
+          <button type="submit" data-tr>Save settings</button>
+        </fieldset>
+      </form>
+      <p id="settings-status" role="status"></p>
+    </aside>
+    <aside id="agent-panel" class="workspace-panel" aria-labelledby="agent-heading" hidden>
+      <h2 id="agent-heading" data-tr>Agent</h2>
+      <button id="agent-prepare" type="button" disabled data-tr>Review agent command</button>
+      <section id="agent-review" hidden>
+        <p data-tr>Command</p>
+        <pre id="agent-command" dir="ltr"></pre>
+        <p data-tr>Working folder</p>
+        <pre id="agent-folder" dir="ltr"></pre>
+        <button id="agent-approve" type="button" disabled data-tr>Confirm agent command</button>
+      </section>
+      <form id="agent-form">
+        <label for="agent-text" data-tr>Request for the agent</label>
+        <input id="agent-text" autocomplete="off" maxlength="2000" required>
+        <button id="agent-ask" type="submit" disabled data-tr>Send</button>
+      </form>
+      <button id="agent-cancel" type="button" disabled data-tr>Cancel request</button>
+      <button id="agent-undo" type="button" disabled data-tr>Undo agent change</button>
+      <p id="agent-status" role="status"></p>
+      <pre id="agent-output" aria-label="Agent output"></pre>
+      <pre id="agent-diff" aria-label="Changed files"></pre>
+    </aside>
+    <aside id="terminal-panel" class="workspace-panel" aria-labelledby="terminal-heading" hidden>
+      <h2 id="terminal-heading" data-tr>Local terminal</h2>
+      <p data-tr>Basic terminal without ANSI emulation.</p>
+      <button id="terminal-open" type="button" data-tr>Start terminal</button>
+      <button id="terminal-close" type="button" data-tr>Close</button>
+      <pre id="terminal-output"></pre>
+      <form id="terminal-form">
+        <input id="terminal-input" disabled aria-label="Terminal input" autocomplete="off" spellcheck="false" required>
+        <button id="terminal-send" type="submit" disabled data-tr>Send</button>
+      </form>
+      <p id="terminal-status" role="status"></p>
+    </aside>
+    <aside id="permissions-panel" class="workspace-panel" aria-labelledby="permissions-heading" hidden>
+      <h2 id="permissions-heading" data-tr>Permission requests</h2>
+      <p id="permission-status" role="status"></p>
+      <div id="permission-list" aria-live="polite"></div>
+    </aside>
+    <aside id="downloads-panel" class="workspace-panel" aria-labelledby="downloads-heading" tabindex="-1" hidden>
+      <h2 id="downloads-heading" data-tr>Downloads</h2>
+      <p id="download-status" role="status"></p>
+      <div id="download-list"></div>
+    </aside>
+    <aside id="page-tools-panel" class="workspace-panel" aria-labelledby="page-tools-heading" hidden>
+      <h2 id="page-tools-heading" data-tr>Page tools</h2>
+      <form id="page-find">
+        <input id="page-find-text" type="search" maxlength="200" aria-label="Find in page" placeholder="Find in page">
+        <button id="page-find-back" type="button" title="Previous match" aria-label="Previous match">↑</button>
+        <button type="submit" title="Next match" aria-label="Next match">↓</button>
+      </form>
+      <div class="controls" role="group" aria-label="Page zoom">
+        <button id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+        <button id="zoom-reset" type="button" title="Reset zoom" aria-label="Reset zoom">100%</button>
+        <button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+      </div>
+      <button id="print" type="button" disabled data-tr>Print</button>
+      <h2 data-tr>History</h2>
+      <form id="history-search">
+        <input id="history-query" type="search" maxlength="200" aria-label="Search history" placeholder="Search history">
+        <button type="submit" data-tr>Search</button>
+      </form>
+      <p id="history-status" role="status"></p>
+      <ul id="history-results"></ul>
+      <details>
+        <summary data-tr>Clear history</summary>
+        <button type="button" id="history-clear" data-tr>Clear all history</button>
+      </details>
+    </aside>
     <aside id="favorites-panel" class="workspace-panel" aria-labelledby="favorites-heading" tabindex="-1" hidden>
       <h2 id="favorites-heading" data-tr>Favorites</h2>
       <p id="favorites-status" role="status"></p>
+      <div id="favorite-actions" hidden>
+        <button id="save-current-page" type="button" data-tr>Save current page</button>
+        <form id="favorite-new-folder">
+          <input id="favorite-folder-name" maxlength="100" aria-label="Folder name" placeholder="Folder name" required>
+          <button type="submit" data-tr>New folder</button>
+        </form>
+      </div>
       <div id="favorites-content"></div>
     </aside>
     <aside id="sessions-panel" class="workspace-panel" aria-labelledby="sessions-heading" tabindex="-1" hidden>
       <h2 id="sessions-heading" data-tr>Saved spaces</h2>
+      <button id="save-session" type="button" data-tr>Save open tabs</button>
       <p id="sessions-status" role="status"></p>
       <div id="sessions-content"></div>
     </aside>
     <main aria-label="Page area">
       <section id="pane-first" class="pane" hidden>
-        <h1 data-tr>Tab 1 is empty</h1>
-        <p data-tr>Enter an HTTP(S) URL to open a page.</p>
+        <h1></h1>
+        <p data-tr>Enter a URL or search to get started.</p>
       </section>
       <section id="pane-second" class="pane" hidden>
-        <h1 data-tr>Tab 2 is empty</h1>
+        <h1></h1>
         <p data-tr>Select this tab to open a page here.</p>
       </section>
       <section id="offline" class="pane">

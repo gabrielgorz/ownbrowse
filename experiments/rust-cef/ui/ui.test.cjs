@@ -9,6 +9,9 @@ test("shell loads only local assets and exposes labeled keyboard controls", () =
   assert.match(html, /<label for="address"[^>]*>/);
   assert.match(html, /<button[^>]+type="submit"/);
   assert.match(html, /role="status"/);
+  for (const label of ["Back", "Forward", "Reload"]) {
+    assert.match(html, new RegExp(`<button id="${label.toLowerCase()}"[^>]*aria-label="${label}" disabled>`));
+  }
   assert.match(html, /<button id="favorites"[^>]*aria-controls="favorites-panel"/);
   assert.match(html, /<aside id="favorites-panel"[^>]*hidden>[\s\S]*?<\/aside>\s*<main\b/);
 });
@@ -16,12 +19,16 @@ test("shell loads only local assets and exposes labeled keyboard controls", () =
 const vm = require("node:vm");
 const tick = () => new Promise(setImmediate);
 
-function launch(request, ResizeObserver) {
+function hostState(tab, split, urls) {
+  return { tab, split, urls, private_tabs: urls.map(() => false), navigation: urls.map(url => ({ url: url ?? "", back: false, forward: false })) };
+}
+
+function launch(request, ResizeObserver, extraRequest = async () => [], preferencesRequest = async () => null, language = "en", terminalRequest = async () => null, agentRequest = async () => false) {
   const elements = new Map();
   function get(selector) {
     if (!elements.has(selector)) {
       elements.set(selector, {
-        attrs: {}, events: {}, dataset: {}, hidden: ["#favorites-panel", "#sessions-panel"].includes(selector),
+        attrs: {}, events: {}, dataset: {}, append(child) { child.parent = this; }, prepend(child) { child.parent = this; }, hidden: ["#favorites-panel", "#sessions-panel", "#page-tools-panel", "#permissions-panel", "#downloads-panel", "#settings-panel", "#tabs-sidebar", "#terminal-panel", "#agent-panel"].includes(selector),
         get firstChild() { return this.children?.[0]; },
         replaceChildren(...children) { this.children = children; },
         setAttribute(key, value) { this.attrs[key] = String(value); },
@@ -34,16 +41,36 @@ function launch(request, ResizeObserver) {
   }
   function createElement(tag) {
     return {
-      tag, children: [], events: {},
+      tag, children: [], events: {}, attrs: {}, dataset: {},
+      setAttribute(key, value) { this.attrs[key] = String(value); },
+      scrollIntoView() {},
       get firstChild() { return this.children[0]; },
       addEventListener(event, handle) { this.events[event] = handle; },
       append(...children) { this.children.push(...children); },
     };
   }
-  const document = { querySelector: get, querySelectorAll: () => [], createElement };
+  const timers = new Set();
+  const document = {
+    documentElement: get("html"),
+    hidden: false, querySelector: get, querySelectorAll: selector => {
+      if (selector !== "#favorites-content .favorite-editor") return [];
+      function editors(root) {
+        return (root.children ?? []).flatMap(node => node.className === "favorite-editor" ? [node] : editors(node));
+      }
+      return editors(get("#favorites-content"));
+    }, createElement,
+    addEventListener: (...args) => get("document").addEventListener(...args),
+  };
+  get.poll = () => Promise.all([...timers].map(run => run()));
+  get.setHidden = hidden => {
+    document.hidden = hidden;
+    return get("document").events.visibilitychange?.();
+  };
   vm.runInNewContext(readFileSync(`${__dirname}/shell.js`, "utf8"), {
-    window: { ownbrowse: request && { request } }, document, URL, ResizeObserver,
-    navigator: { language: "en" },
+    window: { ownbrowse: request && { request: (action, payload) => (action.startsWith("agent_") ? agentRequest : action.startsWith("terminal_") ? terminalRequest : ["preferences", "set_preferences"].includes(action) ? preferencesRequest : ["permissions", "answer_permission", "downloads", "cancel_download"].includes(action) ? extraRequest : request)(action, payload) } }, document, URL, ResizeObserver,
+    navigator: { language },
+    setInterval: run => (timers.add(run), run),
+    clearInterval: run => timers.delete(run),
   });
   return get;
 }
@@ -56,7 +83,7 @@ test("saved spaces open tabs on demand without navigating on snapshot load", asy
       format: "ownbrowse-cef-session-v1", activeSpace: 7,
       spaces: [{ id: 7, name: "Work", pinnedTabs: [{ url: "https://example.test/", title: "Pinned" }], tabs: [] }],
     };
-    return { tab: 0, split: false, urls: ["", ""] };
+    return hostState(0, false, ["", ""]);
   });
   await tick();
   await get("#sessions").events.click();
@@ -64,9 +91,65 @@ test("saved spaces open tabs on demand without navigating on snapshot load", asy
   const [details] = get("#sessions-content").children;
   assert.equal(details.open, true);
   assert.equal(details.children[0].textContent, "Work");
-  assert.equal(details.children[1].textContent, "Pinned tabs");
-  await details.children[2].events.click();
+  assert.equal(details.children[2].textContent, "Pinned tabs");
+  await details.children[1].events.click();
+  assert.deepEqual(calls.at(-1), ["restore_session", { space: 7 }]);
+  await details.children[3].events.click();
   assert.deepEqual(calls.at(-1), ["navigate", { url: "https://example.test/" }]);
+});
+
+test("page tools send bounded operations and render history as text", async () => {
+  const calls = [];
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "history") return [{url: "https://example.test/", title: "<b>Recent</b>"}];
+    if (action === "clear_history") return [];
+    return hostState(0, false, ["https://example.test/", ""]);
+  });
+  await tick();
+  get("#page-tools").events.click();
+  assert.equal(get("#page-find-text").focused, true);
+  get("#page-find-text").value = "needle";
+  const submit = () => get("#page-find").events.submit({ preventDefault() {} });
+  submit();
+  await tick();
+  assert.deepEqual(calls.at(-1), ["find", { text: "needle", forward: true, next: false }]);
+  submit();
+  await tick();
+  assert.deepEqual(calls.at(-1), ["find", { text: "needle", forward: true, next: true }]);
+  await get("#print").events.click();
+  assert.deepEqual(calls.at(-1), ["print", {}]);
+  await get("#zoom-in").events.click();
+  assert.deepEqual(calls.at(-1), ["zoom", { step: 1 }]);
+  get("#history-query").value = "recent";
+  get("#history-search").events.submit({ preventDefault() {} });
+  await tick();
+  assert.deepEqual(calls.at(-1), ["history", { query: "recent" }]);
+  assert.equal(get("#history-results").children[0].children[0].textContent, "<b>Recent</b>");
+  await get("#history-clear").events.click();
+  assert.deepEqual(get("#history-results").children, []);
+});
+
+test("only writable favorites offer adding an observed page and creating folders", async () => {
+  const calls = [];
+  const snapshot = { format: "ownbrowse-cef-favorites-v1", folders: [], items: [] };
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (["favorites", "favorite_edit"].includes(action)) return snapshot;
+    return { ...hostState(0, false, ["https://example.test/request", ""]),
+      favorites_writable: true, navigation: [{ url: "https://example.test/actual", back: true, forward: false },
+        { url: "", back: false, forward: false }] };
+  });
+  await tick();
+  await get("#favorites").events.click();
+  assert.equal(get("#favorite-actions").hidden, false);
+  await get("#save-current-page").events.click();
+  assert.equal(calls.at(-1)[1].url, "https://example.test/actual");
+  assert.equal(calls.at(-1)[1].op, "addItem");
+  get("#favorite-folder-name").value = " Reading ";
+  await get("#favorite-new-folder").events.submit({ preventDefault() {} });
+  assert.equal(calls.at(-1)[1].op, "addFolder");
+  assert.equal(calls.at(-1)[1].name, "Reading");
 });
 
 test("reports the shell content rectangle without repainting navigation", async () => {
@@ -75,7 +158,7 @@ test("reports the shell content rectangle without repainting navigation", async 
   const get = launch(async (action, payload) => {
     calls.push([action, payload && { ...payload }]);
     if (action === "favorites") return null;
-    return { tab: 0, split: false, urls: [null, null] };
+    return hostState(0, false, [null, null]);
   }, class {
     constructor(callback) { resized = callback; }
     observe(element) {
@@ -113,8 +196,8 @@ test("only sends valid HTTP(S) navigation and renders confirmed host state", asy
     calls.push([action, JSON.stringify(payload)]);
     if (action === "split") throw new Error("not accepted");
     return action === "select"
-      ? { tab: 1, split: false, urls: ["", "https://other.test/"] }
-      : { tab: 0, split: false, urls: [payload.url ?? "", ""] };
+      ? hostState(1, false, ["", "https://other.test/"])
+      : hostState(0, false, [payload.url ?? "", ""]);
   });
   await tick();
   const address = get("#address");
@@ -131,10 +214,10 @@ test("only sends valid HTTP(S) navigation and renders confirmed host state", asy
   await tick();
   assert.deepEqual(calls.at(-1), ["navigate", '{"url":"https://fixture.test/"}']);
   assert.equal(get("#pane-first").hidden, true);
-  get("#second").events.click();
+  get("#tabs").children[1].events.click();
   await tick();
   assert.deepEqual(calls.at(-1), ["select", '{"tab":1}']);
-  assert.equal(get("#second").attrs["aria-pressed"], "true");
+  assert.equal(get("#tabs").children[1].attrs["aria-pressed"], "true");
   assert.equal(address.value, "https://other.test/");
   get("#split").events.click();
   await tick();
@@ -149,16 +232,16 @@ test("pending split leaves selection unchanged and empty slots follow the respon
   const get = launch(async action => {
     calls.push(action);
     if (action === "split") return new Promise(resolve => { finishSplit = resolve; });
-    return { tab: 0, split: false, urls: [null, null] };
+    return hostState(0, false, [null, null]);
   });
   await tick();
   assert.equal(get("#pane-first").hidden, false);
   assert.equal(get("#pane-second").hidden, true);
   get("#split").events.click();
-  get("#second").events.click();
+  get("#tabs").children[1].events.click();
   assert.deepEqual(calls, ["state", "split"]);
   assert.equal(get("#split").attrs["aria-pressed"], "false");
-  finishSplit({ tab: 0, split: true, urls: [null, null] });
+  finishSplit(hostState(0, true, [null, null]));
   await tick();
   assert.equal(get("#split").attrs["aria-pressed"], "true");
   assert.equal(get("#pane-second").hidden, false);
@@ -178,7 +261,7 @@ test("favorites renders mixed order and nested titles, navigates, and closes wit
         { title: "Child", url: "https://child.test/", folder: "f2" },
         { title: "Invalid", url: "javascript:void(0)" }],
     };
-    return { tab: 0, split: false, urls: [payload.url ?? null, null] };
+    return hostState(0, false, [payload.url ?? null, null]);
   });
   await tick();
   assert.deepEqual(calls.map(([action]) => action), ["state"]);
@@ -206,10 +289,527 @@ test("favorites renders mixed order and nested titles, navigates, and closes wit
 
 test("favorites reports a missing snapshot without changing the address draft", async () => {
   const get = launch(async action => action === "favorites" ? null
-    : { tab: 0, split: false, urls: [null, null] });
+    : hostState(0, false, [null, null]));
   await tick();
   get("#address").value = "draft";
   await get("#favorites").events.click();
   assert.match(get("#favorites-status").textContent ?? "", /no imported favorites/i);
   assert.equal(get("#address").value, "draft");
+});
+
+test("browser navigation uses observed URLs and pauses updates without replacing a draft", async () => {
+  const calls = [];
+  const requested = "https://requested.test/";
+  const redirected = "https://redirected.test/";
+  const linked = "https://linked.test/";
+  const other = "https://other.test/";
+  let current = {
+    ...hostState(0, true, [requested, other]),
+    navigation: [{ url: "", back: false, forward: false }, { url: other, back: false, forward: true }],
+  };
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "select") current = { ...current, tab: payload.tab };
+    return current;
+  });
+  await tick();
+  const address = get("#address");
+  assert.equal(address.value, "");
+  assert.equal(get("#pane-first").hidden, true);
+  assert.equal(get("#back").disabled, true);
+  await get("#back").events.click();
+  assert.equal(calls.length, 1);
+
+  const observe = (url, back, forward = false) => {
+    current = { ...current, navigation: [{ url, back, forward }, current.navigation[1]] };
+  };
+  observe(redirected, false);
+  await get.poll();
+  assert.equal(address.value, redirected);
+
+  address.value = "draft";
+  address.events.input();
+  observe(linked, true);
+  await get.poll();
+  assert.equal(address.value, "draft");
+  assert.equal(get("#back").disabled, false);
+  await get("#back").events.click();
+  assert.deepEqual(calls.at(-1), ["back", {}]);
+  observe(redirected, false, true);
+  await get.poll();
+  assert.equal(address.value, "draft");
+  assert.equal(get("#forward").disabled, false);
+  await get("#forward").events.click();
+  assert.deepEqual(calls.at(-1), ["forward", {}]);
+  await get("#reload").events.click();
+  assert.deepEqual(calls.at(-1), ["reload", {}]);
+
+  const beforeHidden = calls.length;
+  await get.setHidden(true);
+  await get.poll();
+  assert.equal(calls.length, beforeHidden);
+  await get.setHidden(false);
+  assert.deepEqual(calls.at(-1), ["state", {}]);
+  await get("#tabs").children[1].events.click();
+  assert.equal(address.value, other);
+  assert.equal(get("#back").disabled, true);
+  assert.equal(get("#forward").disabled, false);
+  assert.equal(get("#split").attrs["aria-pressed"], "true");
+});
+
+test("a late background response cannot overwrite a newer tab selection", async () => {
+  const urls = ["https://first.test/", "https://second.test/"];
+  const initial = hostState(0, true, urls);
+  let finishPoll;
+  let initialized = false;
+  const get = launch(async action => {
+    if (action === "select") return hostState(1, true, urls);
+    if (initialized) return new Promise(resolve => { finishPoll = resolve; });
+    initialized = true;
+    return initial;
+  });
+  await tick();
+  const poll = get.poll();
+  await get("#tabs").children[1].events.click();
+  finishPoll(initial);
+  await poll;
+  assert.equal(get("#tabs").children[1].attrs["aria-pressed"], "true");
+  assert.equal(get("#address").value, urls[1]);
+});
+
+test("opens a third tab, selects and closes it, and preserves a draft until the host confirms", async () => {
+  const calls = [];
+  const urls = ["https://first.test/", "https://second.test/"];
+  let current = hostState(1, false, urls);
+  let finishOpen;
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "new_tab") return new Promise(resolve => { finishOpen = resolve; });
+    if (action === "select") current = { ...current, tab: payload.tab };
+    if (action === "close_tab") current = hostState(1, false, urls);
+    return current;
+  });
+  await tick();
+  const address = get("#address");
+  address.value = "unfinished";
+  address.events.input();
+  await get.poll();
+  assert.equal(address.value, "unfinished");
+  const opening = get("#new-tab").events.click?.();
+  assert.deepEqual(calls.at(-1), ["new_tab", {}]);
+  assert.equal(address.value, "unfinished");
+  finishOpen(current = hostState(2, false, [...urls, null]));
+  await opening;
+  const tabs = () => get("#tabs").children;
+  assert.equal(tabs().length, 3);
+  assert.equal(tabs()[2].attrs["aria-pressed"], "true");
+  assert.equal(address.value, "");
+  assert.equal(get("#pane-first").hidden, false);
+  assert.equal(get("#pane-first h1").textContent, "Tab 3 is empty");
+  await tabs()[0].events.click();
+  assert.equal(address.value, urls[0]);
+  await tabs()[2].events.click();
+  assert.deepEqual(calls.at(-1), ["select", { tab: 2 }]);
+  await get("#close-tab").events.click();
+  assert.deepEqual(calls.at(-1), ["close_tab", { tab: 2 }]);
+  assert.equal(tabs().length, 2);
+  assert.equal(tabs()[1].attrs["aria-pressed"], "true");
+  assert.equal(address.value, urls[1]);
+});
+
+test("tab shortcuts respect capacity, the last tab, and extra modifiers", async () => {
+  const calls = [];
+  let current = hostState(0, false, [null]);
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "new_tab") current = hostState(1, false, [null, null]);
+    return current;
+  });
+  await tick();
+  async function key(key, modifiers) {
+    let prevented = false;
+    await get("document").events.keydown({ key, ...modifiers, preventDefault() { prevented = true; } });
+    return prevented;
+  }
+  assert.equal(get("#close-tab").attrs["aria-disabled"], "true");
+  assert.equal(get("#split").attrs["aria-disabled"], "true");
+  await get("#close-tab").events.click();
+  await get("#split").events.click();
+  assert.deepEqual(calls, [["state", {}]]);
+  assert.equal(await key("w", { metaKey: true }), false);
+  assert.equal(await key("T", { ctrlKey: true, shiftKey: true }), false);
+  assert.equal(await key("t", { ctrlKey: true }), true);
+  assert.deepEqual(calls.at(-1), ["new_tab", {}]);
+  assert.equal(await key("w", { metaKey: true }), true);
+  assert.deepEqual(calls.at(-1), ["close_tab", { tab: 1 }]);
+  current = hostState(15, false, Array(16).fill(null));
+  await get.poll();
+  assert.equal(get("#tabs").children.length, 16);
+  assert.equal(get("#new-tab").attrs["aria-disabled"], "true");
+  assert.equal(await key("t", { metaKey: true }), false);
+  const before = calls.length;
+  await get("#new-tab").events.click();
+  assert.equal(calls.length, before);
+});
+
+test("private tab is marked and cannot edit favorites without losing the folder draft", async () => {
+  const calls = [];
+  const normal = { ...hostState(0, false, ["https://example.test/"]), favorites_writable: true };
+  const privateTab = { ...hostState(1, false, ["https://example.test/", "https://private.test/"]),
+    favorites_writable: true, private_tabs: [false, true] };
+  const snapshot = { format: "ownbrowse-cef-favorites-v1", folders: [],
+    items: [{ url: "https://example.test/", title: "Example" }] };
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "favorites") return snapshot;
+    if (action === "new_private_tab") return privateTab;
+    return action === "select" ? { ...privateTab, tab: 0 } : normal;
+  });
+  await tick();
+  await get("#favorites").events.click();
+  get("#favorite-folder-name").value = "Draft";
+  const editor = get("#favorites-content").children[0].children[0].children[1];
+  editor.children[1].children[0].value = "Edited title";
+  await get("#new-private-tab").events.click();
+  assert.deepEqual(calls.at(-1), ["new_private_tab", {}]);
+  assert.equal(get("#tabs").children[1].textContent, "Private tab 2");
+  assert.equal(get("#private-indicator").hidden, false);
+  assert.equal(get("#save-current-page").disabled, true);
+  assert.equal(editor.hidden, true);
+  await get("#save-current-page").events.click();
+  await get("#favorite-new-folder").events.submit({ preventDefault() {} });
+  assert.equal(calls.some(([action]) => action === "favorite_edit"), false);
+  await get("#tabs").children[0].events.click();
+  assert.equal(editor.hidden, false);
+  assert.equal(editor.children[1].children[0].value, "Edited title");
+  assert.equal(get("#favorite-folder-name").value, "Draft");
+});
+
+test("permission polling preserves controls and drafts and sends only a bound user decision", async () => {
+  const calls = [];
+  const prompt = { id: "7", browser: 3, frame: "frame", origin: "https://origin.test",
+    permissions: ["camera"], can_remember: true };
+  let prompts = [prompt];
+  const get = launch(async () => hostState(0, false, ["https://page.test/"]), undefined, async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "answer_permission") { prompts = []; return true; }
+    return prompts;
+  });
+  await tick();
+  await get.poll();
+  assert.equal(get("#permissions-panel").hidden, false);
+  const [row] = get("#permission-list").children;
+  assert.equal(row.children[0].textContent, "https://origin.test");
+  assert.equal(row.children[1].textContent, "Camera");
+  const [remember, , deny] = row.children[2].children;
+  remember.children[0].checked = true;
+  get("#address").value = "unfinished";
+  get("#address").events.input();
+  await get.poll();
+  assert.equal(get("#permission-list").children[0], row);
+  assert.equal(get("#address").value, "unfinished");
+  assert.equal(calls.some(([action]) => action === "answer_permission"), false);
+  await deny.events.click();
+  assert.deepEqual(calls.find(([action]) => action === "answer_permission"),
+    ["answer_permission", { id: "7", browser: 3, frame: "frame", origin: "https://origin.test",
+      decision: "deny", remember: true }]);
+  assert.equal(get("#permissions-panel").hidden, true);
+  prompts = [{ ...prompt, origin: "<img src=x>", can_remember: false }];
+  await get.poll();
+  assert.equal(get("#permissions-panel").hidden, true);
+});
+
+test("downloads are fetched only when visible, render names literally and cancel by ID", async () => {
+  const calls = [];
+  const entry = { id: 42, name: "<img src=x>", status: "inProgress", receivedBytes: 12, totalBytes: 40 };
+  let canceled = false;
+  const get = launch(async () => hostState(0, false, [""]), undefined, async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "cancel_download") canceled = true;
+    return [{ ...entry, status: canceled ? "canceled" : entry.status }];
+  });
+  await tick();
+  await get.poll();
+  assert.deepEqual(calls, []);
+  await get("#downloads").events.click();
+  const [row] = get("#download-list").children;
+  assert.equal(row.children[0].textContent, entry.name);
+  assert.match(row.children[1].textContent, /12.*40/);
+  await get.poll();
+  assert.equal(get("#download-list").children[0], row);
+  await row.children[2].events.click();
+  assert.deepEqual(calls.at(-1), ["cancel_download", { id: 42 }]);
+  assert.equal(get("#download-list").children[0].children.length, 2);
+});
+
+test("late permission lists are discarded after switching tabs and private decisions cannot persist", async () => {
+  const calls = [];
+  const prompt = { id: "7", browser: 3, frame: "old", origin: "https://old.test",
+    permissions: ["camera"], can_remember: true };
+  let current = { ...hostState(0, false, ["https://old.test/", "https://private.test/"]),
+    private_tabs: [false, true] };
+  let resolveOld;
+  const get = launch(async (action, payload) => {
+    if (action === "select") current = { ...current, tab: payload.tab };
+    return current;
+  }, undefined, async (action, payload) => {
+    if (action === "answer_permission") {
+      calls.push({ ...payload });
+      return true;
+    }
+    if (current.tab === 0) return new Promise(resolve => { resolveOld = resolve; });
+    return [{ ...prompt, id: "8", browser: 4, frame: "private", origin: "https://private.test" }];
+  });
+  await tick();
+  const oldPoll = get.poll();
+  await tick();
+  await get("#tabs").children[1].events.click();
+  resolveOld([prompt]);
+  await oldPoll;
+  assert.equal(get("#permissions-panel").hidden, true);
+  await get.poll();
+  const [row] = get("#permission-list").children;
+  assert.equal(row.children[0].textContent, "https://private.test");
+  const [allow, deny] = row.children[2].children;
+  assert.equal(allow.textContent, "Allow");
+  await deny.events.click();
+  assert.deepEqual(calls, [{ id: "8", browser: 4, frame: "private", origin: "https://private.test",
+    decision: "deny", remember: false }]);
+});
+
+test("Settings applies confirmed preferences, keeps the address draft and moves the existing tabs", async () => {
+  const calls = [];
+  const initial = { theme: "system", tab_layout: "arc", language: "auto", search: "https://example.test/?q=%s" };
+  const get = launch(async (action, payload) => {
+    if (action === "search") {
+      calls.push([action, { ...payload }]);
+      return hostState(0, false, ["https://example.test/?q=fixture"]);
+    }
+    return hostState(0, false, [null]);
+  }, undefined, undefined, async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "preferences") return initial;
+    if (payload.search === "invalid") throw new Error("Rejected");
+    return { ...payload, theme: "light" };
+  }, "pt-BR");
+  await tick();
+  assert.deepEqual(calls, [["preferences", {}]]);
+  assert.equal(get("html").dataset.theme, "system");
+  assert.equal(get("html").lang, "pt-BR");
+  const tabs = get("#tabs");
+  const first = tabs.children[0];
+  assert.equal(first.textContent, "Aba 1");
+  assert.equal(tabs.parent, get("#tabs-sidebar"));
+  const address = get("#address");
+  address.value = " fixture words ";
+  address.events.input();
+  get("#settings").events.click();
+  assert.equal(get("#pref-search").value, initial.search);
+  get("#pref-theme").value = "dark";
+  get("#pref-tab_layout").value = "top";
+  get("#pref-language").value = "en";
+  const submit = () => get("#settings-form").events.submit({ preventDefault() {} });
+  get("#pref-search").value = "invalid";
+  await submit();
+  assert.equal(get("html").dataset.theme, "system");
+  assert.match(get("#settings-status").textContent, /salvar/i);
+  assert.equal(get("#pref-search").value, "invalid");
+  get("#pref-search").value = "https://other.test/?q=%s";
+  await submit();
+  assert.deepEqual(calls.at(-1), ["set_preferences", {
+    theme: "dark", tab_layout: "top", language: "en", search: "https://other.test/?q=%s",
+  }]);
+  assert.equal(get("html").dataset.theme, "light");
+  assert.equal(get("#pref-theme").value, "light");
+  assert.equal(get("html").lang, "en");
+  assert.equal(tabs.parent, get("#toolbar-controls"));
+  assert.equal(get("#tabs-sidebar").hidden, true);
+  assert.equal(tabs.children[0], first);
+  assert.equal(first.textContent, "Tab 1");
+  assert.equal(address.value, " fixture words ");
+  await get("#navigation").events.submit({ preventDefault() {} });
+  assert.deepEqual(calls.at(-1), ["search", { query: "fixture words" }]);
+  assert.equal(address.value, "https://example.test/?q=fixture");
+});
+
+test("saving open tabs updates Saved spaces without opening tabs and reports host refusal", async () => {
+  const calls = [];
+  let reject = false;
+  const snapshot = { format: "ownbrowse-cef-session-v1", spaces: [
+    { name: "Saved", pinnedTabs: [], tabs: [{ url: "https://saved.test/", title: "Saved tab" }] },
+  ] };
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "sessions") return null;
+    if (action === "save_session") {
+      if (reject) throw new Error("No dedicated CEF folder");
+      return snapshot;
+    }
+    return hostState(0, false, [null]);
+  });
+  await tick();
+  await get("#sessions").events.click();
+  await get("#save-session").events.click();
+  assert.deepEqual(calls.map(([action]) => action), ["state", "sessions", "save_session"]);
+  assert.deepEqual(calls.at(-1), ["save_session", {}]);
+  const [space] = get("#sessions-content").children;
+  reject = true;
+  await get("#save-session").events.click();
+  assert.match(get("#sessions-status").textContent, /could not save/i);
+  assert.equal(get("#sessions-content").children[0], space);
+  await space.children[1].events.click();
+  assert.deepEqual(calls.at(-1), ["navigate", { url: "https://saved.test/" }]);
+});
+
+test("terminal requires host availability, submits explicit input and stops polling behind the panel", async () => {
+  const calls = [];
+  let running = false;
+  let tab = 0;
+  const get = launch(async (action, payload) => {
+    if (action === "select") tab = payload.tab;
+    return { ...hostState(tab, false, [null, null]), private_tabs: [false, true] };
+  }, undefined, undefined, undefined, "en", async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "terminal_open") running = true;
+    if (action === "terminal_close") running = false;
+    return { available: tab === 0, text: running ? "<b>literal output</b>" : "", running };
+  });
+  await tick();
+  const toggle = get("#terminal");
+  assert.equal(toggle.disabled, false);
+  assert.deepEqual(calls, [["terminal_state", {}]]);
+  await get.poll();
+  assert.equal(calls.length, 1);
+  await toggle.events.click();
+  assert.equal(get("#terminal-input").disabled, true);
+  await get("#terminal-open").events.click();
+  assert.deepEqual(calls.at(-1), ["terminal_open", {}]);
+  assert.equal(get("#terminal-output").textContent, "<b>literal output</b>");
+  get("#terminal-input").value = "fixture";
+  await get("#terminal-form").events.submit({ preventDefault() {} });
+  assert.deepEqual(calls.at(-1), ["terminal_write", { text: "fixture\n" }]);
+  await get.poll();
+  assert.deepEqual(calls.at(-1), ["terminal_state", {}]);
+  await get("#tabs").children[1].events.click();
+  assert.equal(toggle.disabled, true);
+  assert.equal(get("#terminal-panel").hidden, true);
+  const hiddenCount = calls.length;
+  await get.poll();
+  await toggle.events.click();
+  assert.equal(calls.length, hiddenCount);
+  await get("#tabs").children[0].events.click();
+  await toggle.events.click();
+  await get("#terminal-close").events.click();
+  assert.deepEqual(calls.at(-1), ["terminal_close", {}]);
+  assert.equal(get("#terminal-panel").hidden, true);
+});
+
+test("terminal stays disabled when unavailable", async () => {
+  const get = launch(async () => hostState(0, false, [null]), undefined, undefined, undefined, "en",
+    async () => ({ available: false, text: "", running: false }));
+  await tick();
+  assert.equal(get("#terminal").disabled, true);
+  await get("#terminal").events.click();
+  assert.equal(get("#terminal-panel").hidden, true);
+});
+
+test("agent requires capability, manual approval and explicit undo, and can cancel a pending ask", async () => {
+  const calls = [];
+  const replies = new Map();
+  let privateTab = false;
+  let available = false;
+  let id = 0;
+  const review = { token: "review-token", command: "/test/agent  --safe", folder: "/test/<folder>" };
+  const change = "1234567890123";
+  const get = launch(async () => ({
+    ...hostState(0, false, ["https://page.test/"]), private_tabs: [privateTab],
+  }), undefined, undefined, undefined, undefined, undefined, async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "agent_available") return available;
+    if (action === "agent_take") return replies.get(payload.id) ?? null;
+    return ++id;
+  });
+  const click = selector => get(selector).events.click();
+  const finish = async (result, ok = true) => {
+    replies.set(id, { ok, result });
+    await get.poll();
+  };
+  await tick();
+  assert.equal(get("#agent").hidden, true);
+  assert.deepEqual(calls, [["agent_available", {}]]);
+
+  // Re-enter a normal tab to check capability again.
+  privateTab = true;
+  await get.poll();
+  assert.equal(calls.length, 1);
+  available = true;
+  privateTab = false;
+  await get.poll();
+  assert.equal(get("#agent").hidden, false);
+  get("#address").value = "address draft";
+  get("#address").events.input();
+  await click("#agent");
+  assert.deepEqual(calls.at(-1), ["agent_state", {}]);
+  await finish({ approved: false, available: true });
+  await click("#agent-prepare");
+  await get.poll();
+  assert.deepEqual(calls.at(-1), ["agent_take", { id }]);
+  await finish(review);
+  assert.equal(get("#agent-command").textContent, review.command);
+  assert.equal(get("#agent-folder").textContent, review.folder);
+  assert.equal(calls.some(([action]) => action === "agent_approve"), false);
+  await click("#agent-approve");
+  assert.deepEqual(calls.at(-1), ["agent_approve", { token: review.token }]);
+  await finish(true);
+  get("#agent-text").value = "typed request";
+  const ask = () => get("#agent-form").events.submit({ preventDefault() {} });
+  await ask();
+  const askId = id;
+  assert.deepEqual(calls.at(-1), ["agent_ask", { text: "typed request" }]);
+  await get.poll();
+  assert.equal(get("#agent-cancel").disabled, false);
+  await click("#agent-cancel");
+  assert.deepEqual(calls.at(-1), ["agent_cancel", {}]);
+  await finish(true);
+  replies.set(askId, { ok: true, result: {
+    id: change, canUndo: true, output: "<img src=x>", diff: { added: ["<b>file</b>"] },
+  } });
+  await get.poll();
+  assert.equal(get("#agent-output").textContent, "<img src=x>");
+  assert.match(get("#agent-diff").textContent, /<b>file<\/b>/);
+  assert.equal(calls.some(([action]) => action === "agent_undo"), false);
+  await click("#agent-undo");
+  assert.deepEqual(calls.at(-1), ["agent_undo", { change }]);
+  await finish({ restored: 1 });
+  assert.equal(get("#agent-undo").disabled, true);
+  assert.equal(get("#address").value, "address draft");
+
+  const beforePrivate = calls.length;
+  privateTab = true;
+  await get.poll();
+  await click("#agent");
+  await ask();
+  assert.equal(get("#agent-panel").hidden, true);
+  assert.equal(get("#agent").hidden, true);
+  assert.equal(get("#agent-text").value, "typed request");
+  assert.equal(calls.length, beforePrivate);
+});
+
+test("a delayed agent availability reply cannot expose the panel in private", async () => {
+  let privateTab = false;
+  let resolveAvailability;
+  const get = launch(async () => ({
+    ...hostState(0, false, [""]), private_tabs: [privateTab],
+  }), undefined, undefined, undefined, undefined, undefined, action => {
+    assert.equal(action, "agent_available");
+    return new Promise(resolve => { resolveAvailability = resolve; });
+  });
+  await tick();
+  privateTab = true;
+  await get.poll();
+  resolveAvailability(true);
+  await tick();
+  assert.equal(get("#agent").hidden, true);
+  assert.equal(get("#agent").disabled, true);
+  assert.equal(get("#agent-panel").hidden, true);
 });

@@ -43,7 +43,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test the shell
-        run: node --test ui/ui.test.cjs
+        run: node --test ui/ui.test.cjs agents/bridge.test.cjs plugins/review.test.cjs updates/rules.test.cjs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -52,6 +52,9 @@ jobs:
       - name: Verify the isolated bookmarks import
         if: runner.os != 'Windows'
         run: python -B -m unittest discover -s migration -v
+      - name: Verify the local PTY protocol
+        if: runner.os != 'Windows'
+        run: python -B -m unittest discover -s terminal -v
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         if: runner.os == 'Windows'
         with:
@@ -77,7 +80,14 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           test "$(rustc -vV | sed -n 's/^host: //p')" = "$RUST_TARGET"
-          cargo test --locked --lib
+          OWNBROWSE_TEST_NODE="$(command -v node)" cargo test --locked --lib --features native-vault
+      - name: Test Windows host utilities
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:CEF_PATH;$env:PATH"
+          $env:OWNBROWSE_TEST_NODE = (Get-Command node.exe).Source
+          cargo test --locked --lib --target "$env:RUST_TARGET"
       - name: Build the host and stage its runtime
         run: |
           rustup target add "$RUST_TARGET"

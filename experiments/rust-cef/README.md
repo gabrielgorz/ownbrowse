@@ -5,7 +5,8 @@ This is the application started by `npm start` on `main`. It is still a preview,
 ## Acceptance
 
 - A Rust host opens its packaged HTML/CSS/JS interface in CEF, using a distinct application identity and profile directory.
-- The shell can navigate HTTPS/HTTP, switch between two views and request split mode. Same-document history in each view and capability support are tested only when noted in the evidence.
+- The shell can navigate HTTPS/HTTP, use back, forward and reload, and open or close up to 16 views. Split mode displays the first two tabs and is exited when a tab is opened or closed. The address bar follows the web URL observed by CEF, including redirects, without replacing an in-progress edit.
+- Page tools offer native find and zoom. History is in memory by default. An explicitly selected absolute `OWNBROWSE_CEF_HISTORY` path can retain it in a private CEF-only directory. It must not point to the Electron history file.
 - The shell bridge has a closed action set. Only the dedicated, top-level local shell may use it. Remote pages and frames cannot invoke it, and privileged navigation never loads a remote document.
 - Input that is not a supported web URL is rejected by the host. Navigation does not read the user's stable browser profile or migrate cookies, saved logins, permissions or data.
 - Editing the interface files changes the lab shell. The release note must distinguish reload/restart from live hot reload, and must not claim existing custom interface compatibility without proof.
@@ -34,4 +35,4 @@ node --test experiments/rust-cef/ui/ui.test.cjs
 python3 experiments/rust-cef/tests/macos-smoke.py /path/to/ownbrowse-cef.app
 ```
 
-The macOS smoke uses localhost only, validates two content views, split geometry, denied input, the shell/content bridge boundary, and graceful removal of the temporary profile. It uses the trusted development UI override. The packaged UI reads editable assets from disk after a restart; it is not a live reload or a drop-in replacement for the Electron interface. The address field displays the last requested URL, not a verified address after a redirect; do not use this laboratory app for sign-in or sensitive browsing.
+The macOS smoke uses localhost only and validates tab creation and close, a redirect, history traversal and clearing, zoom, split geometry, denied input, the shell/content bridge boundary, and graceful removal of the temporary profile. It uses the trusted development UI override. The packaged UI reads editable assets from disk after a restart; it is not a live reload or a drop-in replacement for the Electron interface. Do not use this laboratory app for sign-in or sensitive browsing.

@@ -1,0 +1,279 @@
+use cef::*;
+use serde::Serialize;
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{Arc, Mutex},
+};
+
+const MAX_DOWNLOADS: usize = 100;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum DownloadStatus {
+    AwaitingConfirmation,
+    InProgress,
+    Complete,
+    Canceled,
+    Interrupted,
+}
+
+impl DownloadStatus {
+    fn active(self) -> bool {
+        matches!(self, Self::AwaitingConfirmation | Self::InProgress)
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Download {
+    pub id: u32,
+    pub name: String,
+    pub status: DownloadStatus,
+    pub received_bytes: i64,
+    pub total_bytes: Option<i64>,
+}
+
+struct Entry {
+    download: Download,
+    pending: Option<BeforeDownloadCallback>,
+    control: Option<DownloadItemCallback>,
+}
+
+/// Register only on normal web clients. Call from the browser UI thread.
+#[derive(Clone, Default)]
+pub(crate) struct Downloads(Arc<Mutex<BTreeMap<u32, Entry>>>);
+
+impl Downloads {
+    pub(crate) fn handler(&self) -> DownloadHandler {
+        WebDownloads::new(self.clone())
+    }
+
+    pub(crate) fn snapshot(&self) -> Vec<Download> {
+        self.0
+            .lock()
+            .unwrap()
+            .values()
+            .rev()
+            .map(|entry| entry.download.clone())
+            .collect()
+    }
+
+    pub(crate) fn cancel(&self, id: u32) -> bool {
+        let (pending, control) = {
+            let mut entries = self.0.lock().unwrap();
+            let Some(entry) = entries.get_mut(&id) else {
+                return false;
+            };
+            if !entry.download.status.active()
+                || (entry.pending.is_none() && entry.control.is_none())
+            {
+                return false;
+            }
+            entry.download.status = DownloadStatus::Canceled;
+            (entry.pending.take(), entry.control.take())
+        };
+        drop(pending);
+        if let Some(control) = control {
+            control.cancel();
+        }
+        true
+    }
+}
+
+fn safe_name(suggestion: &str) -> String {
+    let basename = suggestion.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name: String = basename
+        .chars()
+        .take(180)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let name = name.trim_matches(['.', ' ']);
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit());
+    if name.is_empty() || reserved {
+        "download".into()
+    } else {
+        name.into()
+    }
+}
+
+fn approved_path(mut paths: impl Iterator<Item = String>) -> Option<String> {
+    paths.next().filter(|path| {
+        let value = Path::new(path);
+        !path.contains('\0')
+            && value.is_absolute()
+            && value.file_name().is_some()
+            && paths.next().is_none()
+    })
+}
+
+fn web_target(value: &str) -> bool {
+    url::Url::parse(value)
+        .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+}
+
+wrap_download_handler! {
+    struct WebDownloads { downloads: Downloads }
+    impl DownloadHandler {
+        fn can_download(&self, browser: Option<&mut Browser>, url: Option<&CefString>, _method: Option<&CefString>) -> i32 {
+            (browser.is_some() && url.is_some_and(|url| web_target(&url.to_string()))).into()
+        }
+
+        fn on_before_download(&self, browser: Option<&mut Browser>, item: Option<&mut DownloadItem>, name: Option<&CefString>, callback: Option<&mut BeforeDownloadCallback>) -> i32 {
+            let (Some(host), Some(item), Some(callback)) = (browser.and_then(|browser| browser.host()), item, callback) else {
+                return 1;
+            };
+            if item.is_valid() == 0 || !web_target(&CefString::from(&item.url()).to_string()) {
+                return 1;
+            }
+
+            let id = item.id();
+            let name = safe_name(&name.map(ToString::to_string).unwrap_or_default());
+            {
+                let mut entries = self.downloads.0.lock().unwrap();
+                if entries.contains_key(&id) {
+                    return 1;
+                }
+                if entries.len() >= MAX_DOWNLOADS {
+                    let Some(oldest) = entries.values().find(|entry| !entry.download.status.active()) else {
+                        return 1;
+                    };
+                    let oldest = oldest.download.id;
+                    entries.remove(&oldest);
+                }
+                entries.insert(id, Entry {
+                    download: Download { id, name: name.clone(), status: DownloadStatus::AwaitingConfirmation, received_bytes: 0, total_bytes: None },
+                    pending: Some(callback.clone()),
+                    control: None,
+                });
+            }
+
+            // Continue(show_dialog=1) in CEF can use the suggested path if the browser disappears.
+            let mut dialog = SaveDownload::new(self.downloads.clone(), id);
+            host.run_file_dialog(FileDialogMode::SAVE, None, Some(&CefString::from(name.as_str())), None, Some(&mut dialog));
+            1
+        }
+
+        fn on_download_updated(&self, _browser: Option<&mut Browser>, item: Option<&mut DownloadItem>, callback: Option<&mut DownloadItemCallback>) {
+            let Some(item) = item.filter(|item| item.is_valid() != 0) else { return };
+            let pending = {
+                let mut entries = self.downloads.0.lock().unwrap();
+                let Some(entry) = entries.get_mut(&item.id()) else { return };
+                if !entry.download.status.active() {
+                    return;
+                }
+
+                if item.is_canceled() != 0 {
+                    entry.download.status = DownloadStatus::Canceled;
+                } else if item.is_interrupted() != 0 {
+                    entry.download.status = DownloadStatus::Interrupted;
+                } else if item.is_complete() != 0 {
+                    entry.download.status = DownloadStatus::Complete;
+                }
+                entry.download.received_bytes = item.received_bytes().max(0);
+                let total = item.total_bytes();
+                entry.download.total_bytes = (total >= 0).then_some(total);
+                if entry.download.status.active() {
+                    if let Some(callback) = callback {
+                        entry.control = Some(callback.clone());
+                    }
+                    None
+                } else {
+                    entry.control = None;
+                    entry.pending.take()
+                }
+            };
+            drop(pending);
+        }
+    }
+}
+
+wrap_run_file_dialog_callback! {
+    struct SaveDownload { downloads: Downloads, id: u32 }
+    impl RunFileDialogCallback {
+        fn on_file_dialog_dismissed(&self, paths: Option<&mut CefStringList>) {
+            let accepted = paths.and_then(|paths| {
+                approved_path(CefStringList::from(<*mut cef::sys::_cef_string_list_t>::from(paths)).into_iter())
+            });
+
+            let pending = {
+                let mut entries = self.downloads.0.lock().unwrap();
+                let Some(entry) = entries.get_mut(&self.id) else { return };
+                let Some(pending) = entry.pending.take() else { return };
+                entry.download.status = if accepted.is_some() {
+                    DownloadStatus::InProgress
+                } else {
+                    entry.control = None;
+                    DownloadStatus::Canceled
+                };
+                pending
+            };
+
+            if let Some(path) = accepted {
+                pending.cont(Some(&CefString::from(path.as_str())), 0);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggested_name_is_a_safe_bounded_basename() {
+        assert_eq!(safe_name("../../folder\\photo.png"), "photo.png");
+        assert_eq!(safe_name(".."), "download");
+        assert_eq!(safe_name("LPT1.txt"), "download");
+        assert_eq!(safe_name("a\u{202e}:b\n.txt"), "a__b_.txt");
+        assert!(safe_name(&"a".repeat(2000)).len() <= 180);
+    }
+
+    #[test]
+    fn only_a_single_absolute_save_path_is_accepted() {
+        assert_eq!(approved_path(std::iter::empty()), None);
+        assert_eq!(approved_path(["download.txt".to_owned()].into_iter()), None);
+        let path = std::env::temp_dir().join("synthetic-download.txt");
+        let path = path.to_str().unwrap().to_owned();
+        assert_eq!(
+            approved_path([path.clone(), path.clone()].into_iter()),
+            None
+        );
+        assert_eq!(approved_path([path.clone()].into_iter()), Some(path));
+    }
+
+    #[test]
+    fn only_web_targets_are_eligible() {
+        assert!(web_target("https://example.test/fixture.zip"));
+        for target in [
+            "file:///tmp/fixture.zip",
+            "data:text/plain,fixture",
+            "about:blank",
+        ] {
+            assert!(!web_target(target));
+        }
+    }
+
+    #[test]
+    fn empty_registry_exposes_no_downloads_or_cancelable_ids() {
+        let downloads = Downloads::default();
+        let _handler = downloads.handler();
+        assert!(downloads.snapshot().is_empty());
+        assert!(!downloads.cancel(1));
+    }
+}

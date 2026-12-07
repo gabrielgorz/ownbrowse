@@ -78,6 +78,14 @@ shutil.copy2(notices / "CREDITS.html", resources / "CEF-CREDITS.html")
 shutil.copy2(sdk / "archive.json", resources / "CEF-archive.json")
 for asset in ("index.html", "style.css", "shell.js"):
     shutil.copy2(ui / asset, resources / "ui" / asset)
+tools = resources / "toolchain"
+bridge = tools / "experiments" / "rust-cef" / "agents"
+bridge.mkdir(parents=True)
+shutil.copy2(here.parent / "agents" / "bridge.cjs", bridge)
+agent_core = tools / "src" / "main"
+agent_core.mkdir(parents=True)
+for source in ("agenthost.js", "agent.js", "terminals.js", "seals.js", "i18n.js"):
+    shutil.copy2(here.parents[2] / "src" / "main" / source, agent_core)
 if platform == "macosarm64":
     subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)

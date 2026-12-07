@@ -1,0 +1,123 @@
+name: Experimental Rust CEF packages
+on:
+  push:
+    branches: [experimental/rust-cef]
+    tags: [experimental-rust-cef-*]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+            sdk: macosarm64
+            target: aarch64-apple-darwin
+          - runner: windows-2025
+            platform: windows-x64
+            sdk: windows64
+            target: x86_64-pc-windows-msvc
+          - runner: ubuntu-22.04
+            platform: linux-x64
+            sdk: linux64
+            target: x86_64-unknown-linux-gnu
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/rust-cef
+    env:
+      RUST_TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+      CEF_SDK: ${{ matrix.sdk }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Set isolated paths
+        run: |
+          {
+            echo "CEF_PATH=$RUNNER_TEMP/experimental-cef-sdk"
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/experimental-cef-target"
+            echo "STAGE=$RUNNER_TEMP/experimental-cef-stage"
+            echo "PACKAGE_OUT=$RUNNER_TEMP/experimental-cef-artifacts"
+          } >> "$GITHUB_ENV"
+      - name: Get pinned CEF SDK
+        run: python packaging/cef-sdk.py "$CEF_SDK" "$CEF_PATH"
+      - name: Build the host and stage its runtime
+        run: |
+          rustup target add "$RUST_TARGET"
+          case "$PLATFORM" in
+            macos-arm64) set -- --bin ownbrowse-cef --bin ownbrowse-cef-helper ;;
+            windows-x64) set -- --lib ;;
+            linux-x64)
+              export RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN'
+              set -- --bin ownbrowse-cef
+              ;;
+          esac
+          cargo build --locked --release --target "$RUST_TARGET" "$@"
+          python packaging/stage.py "$CEF_SDK" "$CEF_PATH" "$CARGO_TARGET_DIR/$RUST_TARGET/release" ui "$STAGE" "$CEF_PATH"
+      - name: Install Linux packager
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools
+          cd "$RUNNER_TEMP"
+          curl -fsSLo appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSLo appimage-runtime https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          sha256sum -c <<'SUMS'
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool
+          617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  appimage-runtime
+          SUMS
+          chmod +x appimagetool
+      - name: Build and verify DMG or Linux packages
+        if: runner.os != 'Windows'
+        run: bash packaging/package-unix.sh "$PLATFORM" "$STAGE" "$PACKAGE_OUT"
+        env:
+          APPIMAGETOOL: ${{ runner.temp }}/appimagetool
+          APPIMAGE_RUNTIME: ${{ runner.temp }}/appimage-runtime
+      - name: Build and verify the NSIS installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $headers = dumpbin /headers "$env:STAGE/ownbrowse-cef.exe"
+          if ($LASTEXITCODE -ne 0 -or !($headers -match '8664 machine')) { throw 'Expected an x64 CEF bootstrap' }
+          $exports = dumpbin /exports "$env:STAGE/ownbrowse-cef.dll"
+          if ($LASTEXITCODE -ne 0 -or !($exports -match '\bRunWinMain\b')) { throw 'Missing CEF sandbox entry point' }
+          choco install nsis --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS install failed' }
+          New-Item -ItemType Directory -Path $env:PACKAGE_OUT | Out-Null
+          $installer = Join-Path $env:PACKAGE_OUT 'ownbrowse-rust-cef-experiment-windows-x64.exe'
+          $nsis = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'NSIS/makensis.exe'
+          & $nsis "/DSTAGE=$env:STAGE" "/DPACKAGE_OUT=$installer" 'packaging/experiment.nsi'
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $installer -PathType Leaf)) { throw 'NSIS packaging failed' }
+          Copy-Item packaging/README.md $env:PACKAGE_OUT
+      - name: Generate and verify SHA-256 manifest
+        run: |
+          cd "$PACKAGE_OUT"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            shasum -a 256 README.md *.dmg > SHA256SUMS
+            shasum -a 256 -c SHA256SUMS
+          else
+            sha256sum README.md ownbrowse-rust-cef-experiment-* > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ownbrowse-rust-cef-experiment-${{ matrix.platform }}-${{ github.sha }}
+          path: ${{ env.PACKAGE_OUT }}
+          if-no-files-found: error
+          retention-days: 7

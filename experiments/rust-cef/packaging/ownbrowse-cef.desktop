@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Ownbrowse Rust CEF Experiment
+Exec=ownbrowse-cef
+Icon=ownbrowse-cef
+Categories=Network;WebBrowser;
+Terminal=false

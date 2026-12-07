@@ -7,36 +7,53 @@ const crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
 const { ipcMain } = require("electron");
 const A = require("./agent.js");
+const TM = require("./terminals.js");
 const S = require("./seals.js");
 
 const MAX_FILES = 5000, MAX_BYTES = 50 * 1024 * 1024, MAX_TIME_MS = 5 * 60 * 1000, MAX_OUTPUT = 200 * 1024, KEEP = 20;
 
-module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneInterface, preferred }) {
+module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneInterface, preferred, fromShell }) {
   const AGENT_APPROVAL_FILE = path.join(DATA_DIR, "agent.json"), CHANGES_DIR = path.join(DATA_DIR, "changes");   // OUTSIDE the config folder, where the agent writes
   const pendingMap = new Map(); let nextPending = 1, running = null;
 
   // ------------------------------------------------------------ find the agent
   function isExecutable(filePath) { try { const st = fs.statSync(filePath); return st.isFile() && (process.platform === "win32" || (st.mode & 0o111) !== 0); } catch { return false; } }
   function findAgent() {
-    if (TEST_MODE) return process.env.OWNBROWSE_FAKE_AGENT ? { agent: "fake", pathStr: process.env.OWNBROWSE_FAKE_AGENT } : null;   // in test only the fake agent
-    const pref = typeof preferred === "function" ? preferred() : "auto", ids = A.AGENT_IDS.includes(pref) ? [pref] : A.AGENT_IDS;
+    const pref = typeof preferred === "function" ? preferred() : "auto";
+    if (TEST_MODE) {
+      if (pref === "copilot") return process.env.OWNBROWSE_FAKE_COPILOT ? { agent: "copilot", pathStr: process.env.OWNBROWSE_FAKE_COPILOT } : null;
+      return process.env.OWNBROWSE_FAKE_AGENT ? { agent: "fake", pathStr: process.env.OWNBROWSE_FAKE_AGENT } : null;
+    }
+    const ids = A.AGENT_IDS.includes(pref) ? [pref] : A.AUTO_AGENT_IDS;
     for (const id of ids) {
+      if (id === "copilot" && process.platform === "win32") {
+        const pathStr = TM.resolveWindowsProgram("copilot", { arch: process.arch, env: process.env, exists: isExecutable });
+        if (pathStr) return { agent: id, pathStr };
+        continue;
+      }
       const names = A.AGENTS[id].names.map(n => process.platform === "win32" ? n + ".exe" : n);   // .cmd/.bat would need a shell: refused on purpose
-      for (const dir of (process.env.PATH || "").split(path.delimiter)) for (const n of names) { const c = path.join(dir, n); if (dir && isExecutable(c)) return { agent: id, pathStr: c }; }
+      for (const dir of (process.env.PATH || "").split(path.delimiter)) for (const n of names) { const c = path.join(dir, n); if (path.isAbsolute(c) && isExecutable(c)) return { agent: id, pathStr: c }; }
       if (process.platform !== "win32") {   // an app opened from Finder does not inherit the terminal's PATH (nvm, global npm): ask the login shell
-        try { const output = execFileSync(process.env.SHELL || "/bin/zsh", ["-lic", `command -v ${A.AGENTS[id].names[0]}`], { timeout: 6000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").pop();
-          if (path.isAbsolute(output) && isExecutable(output)) return { agent: id, pathStr: output }; } catch { /* no login shell or not installed */ }
+        try {
+          const name = A.AGENTS[id].names[0];
+          const command = id === "copilot" ? `command -v ${name} && printf '%s\\n' "$PATH"` : `command -v ${name}`;
+          const lines = execFileSync(process.env.SHELL || "/bin/zsh", ["-lic", command], { timeout: 6000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trimEnd().split("\n");
+          const loginPath = id === "copilot" ? lines.pop() : undefined, pathStr = lines.pop();
+          if (path.isAbsolute(pathStr || "") && isExecutable(pathStr)) return { agent: id, pathStr, ...(loginPath ? { loginPath } : {}) };
+        } catch { /* no login shell or not installed */ }
       }
     }
     return null;
   }
   const labelOf = agent => agent === "fake" ? tr("test agent") : A.AGENTS[agent]?.label || agent;
   // What will be run: the program and its arguments. The fake agent (test only) runs as a Node script inside Electron itself.
-  const howToRun = approvedEntries => approvedEntries.agent === "fake" ? { cmd: process.execPath, args: [approvedEntries.pathStr], env: { ELECTRON_RUN_AS_NODE: "1" } } : { cmd: approvedEntries.pathStr, args: A.argvFor(approvedEntries.agent, CONFIG), env: {} };
+  const howToRun = approvedEntries => TEST_MODE && approvedEntries.agent === "copilot"
+    ? { cmd: process.execPath, args: [approvedEntries.pathStr, ...A.argvFor("copilot", CONFIG)], env: { ELECTRON_RUN_AS_NODE: "1" } }
+    : approvedEntries.agent === "fake" ? { cmd: process.execPath, args: [approvedEntries.pathStr], env: { ELECTRON_RUN_AS_NODE: "1" } } : { cmd: approvedEntries.pathStr, args: A.argvFor(approvedEntries.agent, CONFIG), env: approvedEntries.agent === "copilot" && approvedEntries.loginPath ? { PATH: approvedEntries.loginPath } : {} };
   const visible = approvedEntries => approvedEntries.agent === "fake" ? tr("{0} {1}   (test agent)", process.execPath, approvedEntries.pathStr) : A.visibleCommand(approvedEntries.pathStr, approvedEntries.agent, CONFIG);
 
   // ------------------------------------------------------------ approval (sealed: the agent cannot forge it)
-  const approvalBody = a => ({ version: 1, agent: a.agent, pathStr: a.pathStr, argv: a.agent === "fake" ? [] : A.argvFor(a.agent, CONFIG) });
+  const approvalBody = a => ({ version: 1, agent: a.agent, pathStr: a.pathStr, argv: a.agent === "fake" ? [] : A.argvFor(a.agent, CONFIG), ...(a.agent === "copilot" ? { cwd: CONFIG, env: A.COPILOT_ENV, ...(a.loginPath ? { loginPath: a.loginPath } : {}) } : {}) });
   function readApproval() {
     try {
       const r = JSON.parse(fs.readFileSync(AGENT_APPROVAL_FILE, "utf8"));
@@ -45,6 +62,7 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneI
       if (!isExecutable(r.pathStr) && r.agent !== "fake") return null;
       if (r.agent === "fake" && !TEST_MODE) return null;
       const pref = typeof preferred === "function" ? preferred() : "auto"; if (A.AGENT_IDS.includes(pref) && r.agent !== pref) return null;   // the person chose another program: it needs its own approval
+      if (r.agent === "copilot" && (pref !== "copilot" || (TEST_MODE && r.pathStr !== process.env.OWNBROWSE_FAKE_COPILOT))) return null;
       return r;
     } catch { return null; }
   }
@@ -53,14 +71,14 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneI
     const found = findAgent(); return { approved: false, available: !!found, agent: found ? labelOf(found.agent) : null };
   }
   function prepare() {
-    const found = findAgent(); if (!found) throw new Error(tr("I could not find a supported AI program on this computer (claude, codex or gemini). Install one and sign in; then try again"));
+    const found = findAgent(); if (!found) throw new Error(tr("I could not find a supported AI program on this computer. Install one and sign in; then try again"));
     if (/\.(cmd|bat)$/i.test(found.pathStr)) throw new Error(tr("this program needs a shell to run; use claude.exe"));
     const id = nextPending++; pendingMap.set(id, found);
-    return { id, agent: labelOf(found.agent), experimental: !!A.AGENTS[found.agent]?.experimental, command: visible(found), folder: CONFIG };
+    return { id, agent: labelOf(found.agent), copilot: found.agent === "copilot", experimental: !!A.AGENTS[found.agent]?.experimental, command: visible(found), folder: CONFIG };
   }
   function approve(id) {
     const p = pendingMap.get(id); pendingMap.delete(id); if (!p) throw new Error(tr("the approval expired: ask again"));
-    const now = findAgent(); if (!now || now.pathStr !== p.pathStr || now.agent !== p.agent) throw new Error(tr("the program moved since you read it: ask again"));   // no race between reading and approving
+    const now = findAgent(); if (!now || now.pathStr !== p.pathStr || now.agent !== p.agent || now.loginPath !== p.loginPath) throw new Error(tr("the program moved since you read it: ask again"));   // no race between reading and approving
     const body = approvalBody(p), k = key(); if (!S.keyOk(k)) throw new Error(tr("no seal key"));
     fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(AGENT_APPROVAL_FILE, JSON.stringify({ ...body, approvedAt: Date.now(), sealValue: S.seal(k, body) }, null, 2));
   }
@@ -99,7 +117,7 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneI
     const r = howToRun(approvedEntries), runState = { cancelled: false, overflowed: false, proc: null }; running = runState;
     try {
       const output = await new Promise((ok, failure) => {
-        const proc = spawn(r.cmd, r.args, { cwd: CONFIG, env: { ...process.env, ...r.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); runState.proc = proc;
+        const proc = spawn(r.cmd, r.args, { cwd: CONFIG, env: { ...(approvedEntries.agent === "copilot" ? A.copilotEnv(process.env) : process.env), ...r.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); runState.proc = proc;
         let out = "", err = "";
         const accumulate = (target, d) => (target + d.toString("utf8")).slice(-MAX_OUTPUT);
         proc.stdout.on("data", d => { out = accumulate(out, d); }); proc.stderr.on("data", d => { err = accumulate(err, d); });
@@ -142,11 +160,13 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneI
 
   // ------------------------------------------------------------ IPC (the interface only sees these commands)
   const attempt = fn => async (...a) => { try { return { ok: true, ...(await fn(...a)) }; } catch (e) { return { ok: false, error: e.message }; } };
-  ipcMain.handle("agent-state", () => state());
-  ipcMain.handle("agent-prepare", attempt(async () => ({ review: prepare() })));
-  ipcMain.handle("agent-approve", attempt(async (_e, id) => { approve(Number(id)); return {}; }));
-  ipcMain.handle("agent-ask", async (_e, text, opts) => { try { const r = await askFor(text, { followUps: opts?.followUps, cloneFirst: opts?.cloneFirst === true }); return r.needsApproval ? { ok: false, needsApproval: true } : { ok: true, ...r }; } catch (e) { return { ok: false, error: e.message }; } });
-  ipcMain.handle("agent-cancel", () => cancel());
-  ipcMain.handle("agent-undo", attempt(async (_e, id) => ({ result: undo(String(id)) })));
+  const handle = (channel, fn) => ipcMain.handle(channel, (event, ...args) =>
+    fromShell(event) ? fn(event, ...args) : { ok: false });
+  handle("agent-state", () => state());
+  handle("agent-prepare", attempt(async () => ({ review: prepare() })));
+  handle("agent-approve", attempt(async (_e, id) => { approve(id); return {}; }));
+  handle("agent-ask", async (_e, text, opts) => { try { const r = await askFor(text, { followUps: opts?.followUps, cloneFirst: opts?.cloneFirst === true }); return r.needsApproval ? { ok: false, needsApproval: true } : { ok: true, ...r }; } catch (e) { return { ok: false, error: e.message }; } });
+  handle("agent-cancel", () => cancel());
+  handle("agent-undo", attempt(async (_e, id) => ({ result: undo(id) })));
   return { state, prepare, approve, askFor, cancel, undo, readApproval, get running() { return !!running; }, AGENT_APPROVAL_FILE, CHANGES_DIR };
 };

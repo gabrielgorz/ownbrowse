@@ -1,7 +1,7 @@
 const { tr } = require("./i18n.js");
 // Layers: what belongs to the program (changes on every update) and what belongs to the user (NEVER touched by an update). Pure rules, tested with `npm test`.
 // The user's: settings.json, keys.json, style.css, interface/ (interface clone), my-instructions.md, plugins/ (future). The program's: the app, defaults/ and the generated guide.
-const API_INTERFACE = 2;   // bump it when the window.nav contract (preload.js) or the structure a user's interface must follow changes
+const API_INTERFACE = 3;   // bump it when the window.nav contract (preload.js) or the structure a user's interface must follow changes
 
 // Settings missing from the user's file get the DEFAULT in memory, without rewriting the file: a new version with a new field does not silently change behavior.
 const settingsDefaults = fields => Object.fromEntries(Object.entries(fields).map(([k, c]) => [k, c.defaultValue]));

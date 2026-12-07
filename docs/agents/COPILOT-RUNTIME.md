@@ -34,60 +34,25 @@ branch skips both the code manifest and the tarball when that flag is false. An 
 offers the full installer when those assets are absent. Keep the actual
 Electron version; changing metadata cannot deliver missing native modules.
 
-## Authentication and remaining work
+## Installed CLI flow
 
-GitHub documents explicit SDK tokens, including a fine-grained PAT
-(`github_pat_`). A PAT must belong to the user's personal account, not an
-organization, and have the **Copilot Requests** account permission. The SDK
-also lists OAuth user tokens (`gho_`, `ghu_`), but this change does not acquire
-or use them. Classic PATs (`ghp_`) are unsupported. The SDK requires Copilot
-entitlement for user-token requests. See [SDK authentication](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate)
-and [GitHub's fine-grained PAT requirements](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli).
-CLI setup is not needed to pass an explicit token.
+The packaged SDK probe is retained for compatibility. The browser's shared AI agent
+flow no longer uses the SDK token preview. Select **Settings → AI agent → GitHub
+Copilot CLI (experimental)** after installing and signing in to Copilot CLI. Use
+**Ask the agent** from the + palette. Ownbrowse starts the executable without a
+shell, pipes the prompt to stdin, and does not ask for or pass a PAT. On macOS
+and Linux, when discovery falls back to the login shell, the CLI inherits the
+PATH returned by that shell so npm wrappers can find Node. When it is found on
+the app PATH, an npm wrapper needs Node on that same PATH.
 
-In the built-in interface, open **Settings → GitHub Copilot (experimental) →
-GitHub token…**. Save a personal fine-grained PAT in the masked dialog, or use
-**Forget token**. Re-enter it after quitting. In the + palette, type a
-customization request and explicitly choose **GitHub Copilot (experimental)**.
-The request text is sent to GitHub. The flow does not send browser data,
-configuration contents, or the PAT in the prompt.
+See the [CLI command reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference)
+and [CLI path permissions](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/configure-copilot-cli).
+The tool allowlist and path policy do not isolate the executable or guarantee
+that user/managed hooks and configured MCP servers are disabled. Session syncing
+is disabled, but local CLI state and network access to the model service remain.
+Undo covers only the shared customization snapshot.
 
-The pinned Node SDK uses client-level `github.token` with
-`github.useLoggedInUser: false`. The SDK passes it in its private, volatile
-in-process FFI host configuration snapshot, not in `process.env`, subprocess
-arguments, or a spawned CLI. The app does not store it on disk, echo it into
-the interface, or send it to the model. The masked dialog has a separate
-sandboxed renderer and only a write-only credential IPC. No ambient
-credentials, model API key or fallback provider is configured. The runtime
-starts with an empty host environment apart from the packaged binary path
-and SDK-provided settings. That snapshot behavior depends on SDK 2.0.7 and
-must be rechecked on upgrade.
-
-The provider explicitly enables built-in Copilot API (CAPI) with GPT-4.1
-and no BYOK providers. It checks that zero tools are registered and denies
-all permission requests. A rejected credential, missing entitlement or
-model access, or a connection failure is reported without SDK error details.
-Cancellation discards the pending result, not an already sent GitHub request.
-
-## Offline verification
-
-Run `node --test test/copilot-provider.test.mjs` for the provider wiring
-fixture and `electron . --test --test-copilot` for the isolated token dialog
-and review flow, with a fresh temporary home and no inherited credentials.
-The fixture substitutes offline responses and inspects the pinned SDK's
-FFI host configuration. It does not start an authenticated native runtime.
-No eligible real account or remote model turn was exercised. Entitlement,
-model availability and native post-authentication behavior are unverified.
-
-The host accepts a bounded one-file edit: hex colors for named CSS variables,
-visual settings only, or validated shortcut bindings. It shows review text,
-applies only on confirmation, and keeps the most recent preimage in memory for
-Undo while the app is open. Apply and Undo check the current bytes before an
-atomic replacement. An external writer can still race the final check and rename;
-the filesystem does not provide compare-and-swap here. No test response sees
-local file contents, and no test talks to Copilot.
-
-Primary references: [SDK in-process runtime](https://github.com/microsoft/copilot-sdk/blob/main/docs/setup/in-process-runtime.md),
-[SDK bundled runtime](https://github.com/microsoft/copilot-sdk/blob/main/docs/setup/bundled-cli.md),
-and the published 2.0.7 `dist/client.js`, `dist/runtimeArtifacts.js` and
-`dist/generated/rpc.d.ts`.
+Run `electron . --test --test-copilot` for the shared settings, approval, stdin,
+diff and Undo fixture. It uses no account or real browser data. The official CLI
+1.0.121 reached the expected unauthenticated error in a separate synthetic-home
+smoke. No authenticated turn, model tool call or Windows execution was tested.

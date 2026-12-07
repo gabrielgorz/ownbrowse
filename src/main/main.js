@@ -940,80 +940,12 @@ ipcMain.handle("welcome-setting", (e, key, value) => { const t = welcomeTab(); i
   let leftFactory = false;
   if (factory) { try { const u = readUi(); u.factory = false; const tmp = UI_FILE() + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(u)); fs.renameSync(tmp, UI_FILE()); } catch { /* best effort */ } setFactory(false, false); leftFactory = true; }   // choosing something means leaving the factory version (its choices are paused)
   return { ...writeSetting(key, value), leftFactory }; });   // only the welcome tab itself
-const copilotTitle = "GitHub Copilot (experimental)";
-const copilotMissing = "Add a GitHub token in Settings to use Copilot.";
-const copilotUnavailable = "Copilot is unavailable. Check your token, Copilot subscription, model access and connection.";
-let copilotToken = "", tokenWindow, tokenPage;
 function builtInShell(e) {
   return !!win && !win.isDestroyed() && e.sender === win.webContents &&
     e.senderFrame === win.webContents.mainFrame &&
     e.senderFrame?.url === pathToFileURL(path.join(SRC, "shell", "index.html")).href;
 }
-function openCopilotToken() {
-  if (tokenWindow) { tokenWindow.focus(); return; }
-  const escape = s => s.replace(/[&<>"']/g, ch => "&#" + ch.charCodeAt(0) + ";");
-  const label = key => escape(tr(key));
-  const html = `<!doctype html><meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; base-uri 'none'">
-    <title>${label(copilotTitle)}</title>
-    <h1>${label(copilotTitle)}</h1>
-    <p>${label("Use a personal fine-grained GitHub token with Copilot Requests permission and a Copilot subscription. The token is forgotten when you quit.")}</p>
-    <form autocomplete="off">
-      <label>${label("GitHub token")} <input type="password" required maxlength="255" autocomplete="off" spellcheck="false" autofocus></label>
-      <button>${label("Save")}</button>
-      <button type="button" id="clear">${label("Forget token")}</button>
-      <p id="invalid" role="alert" hidden>${label("Enter a personal fine-grained GitHub token.")}</p>
-    </form>`;
-  tokenPage = "data:text/html;charset=utf-8," + encodeURIComponent(html);
-  const popup = tokenWindow = new BrowserWindow({ parent: win, modal: true, width: 540, height: 300,
-    title: tr(copilotTitle), webPreferences: { partition: "ownbrowse-copilot-token", sandbox: true,
-      contextIsolation: true, nodeIntegration: false, devTools: false,
-      preload: path.join(SRC, "preload", "copilot-token-preload.js") } });
-  popup.webContents.on("will-navigate", event => event.preventDefault());
-  popup.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  popup.on("closed", () => { tokenWindow = null; tokenPage = null; });
-  popup.loadURL(tokenPage).catch(() => { if (!popup.isDestroyed()) popup.destroy(); });
-}
-ipcMain.on("copilot-token-open", (e, ...args) => {
-  if (builtInShell(e) && !args.length) openCopilotToken();
-});
-function saveCopilotToken(e, value, ...extra) {
-  if (!tokenWindow || e.sender !== tokenWindow.webContents ||
-      e.senderFrame !== tokenWindow.webContents.mainFrame || e.senderFrame?.url !== tokenPage ||
-      extra.length || typeof value !== "string" || value.length > 255 ||
-      (value !== "" && !/^github_pat_[A-Za-z0-9_]{20,244}$/.test(value))) return false;
-  copilotToken = value;
-  const popup = tokenWindow;
-  setImmediate(() => { if (!popup.isDestroyed()) popup.close(); });
-  return true;
-}
-ipcMain.handle("copilot-token-save", saveCopilotToken);
-const copilot = require("./copilothost.js")(CONFIG, async request => {
-  const token = copilotToken;
-  if (!token) return { error: copilotMissing };
-  if (/github_pat_/i.test(request)) return { error: "Enter GitHub tokens only in Settings." };
-  if (TEST_MODE) {
-    await wait(150);
-    if (request === "test provider error") throw new Error();
-    if (request === "test no subscription") return { error: copilotUnavailable };
-    if (request === "test invalid response") return '{"file":"../style.css","edit":{}}';
-    return '{"file":"style.css","edit":{"--accent":"#123456"}}';
-  }
-  const { copilotProposal } = await import("./copilot-provider.mjs");
-  const { runtimePath } = await import("./copilot-runtime.mjs");
-  const result = await copilotProposal(token, request, runtimePath);
-  return result?.unavailable ? { error: copilotUnavailable } : result;
-}, () => agent?.running || resetPending);
-ipcMain.handle("copilot-preview", (e, action, ...args) => {
-  if (!builtInShell(e)) return { ok: false };
-  if (action === "ask" && args.length === 1) return copilot.ask(args[0]);
-  if (action === "cancel" && !args.length) return copilot.cancel();
-  if (typeof args[0] !== "string" || !/^[a-f0-9-]{36}$/.test(args[0])) return { ok: false };
-  if (action === "decide" && args.length === 2 && typeof args[1] === "boolean") return copilot.decide(...args);
-  if (action === "undo" && args.length === 1) return copilot.undo(args[0]);
-  return { ok: false };
-});
-ipcMain.handle("ready", (e) => { const config = loadConfig(); state(); return { ...config, copilotPreview: builtInShell(e), ui: readUi(), platform: process.platform, customTitle: !MAC && customTitleBar() }; });
+ipcMain.handle("ready", () => { const config = loadConfig(); state(); return { ...config, ui: readUi(), platform: process.platform, customTitle: !MAC && customTitleBar() }; });
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; position(); });
 ipcMain.on("new-tab", (_e, input) => newTab(typeof input === "string" ? input : undefined));
 ipcMain.on("close-tab", (_e, id) => closeTab(id));
@@ -1266,7 +1198,7 @@ function startBrowser() {
     notify: (plugin, text) => win?.webContents.send("plugin-message", { plugin, text }), onChanged: () => loadConfig(), key: () => sealKey(true), createPanelTab: (view, meta) => openPanelTab(view, meta) });
   plugins.loadAll(); plugins.reapprove();
   importer = createImporter({ TEST_MODE });
-  agent = createAgent({ CONFIG, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), cloneInterface, preferred: () => cfg.settings?.agent || "auto" });
+  agent = createAgent({ CONFIG, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), cloneInterface, fromShell: isUpdateInterface, preferred: () => cfg.settings?.agent || "auto" });
   boosts = createBoosts({ CONFIG, automatic, DATA_DIR: app.getPath("userData"), key: () => sealKey(true), pages: () => tabs.filter(a => (a.kind || "page") === "page" && a.view && !a.view.webContents.isDestroyed()).map(a => a.view.webContents) });
   notes = createNotes({ DATA_DIR: app.getPath("userData") });
   passwords = createPasswords({ DATA_DIR: app.getPath("userData"), TEST_MODE, enabled: wc => cfg.settings?.password_manager !== false && !PRIVATE.isPrivateSpace(wc ? tabs.find(a => a.view?.webContents === wc)?.space : space), shell: () => win?.webContents, isPage: wc => tabs.some(a => (a.kind || "page") === "page" && a.view?.webContents === wc), activeWC });
@@ -1714,74 +1646,63 @@ async function selftest() {
     try { await reportProblemChecks(); return exitApp(checks.every(Boolean) ? 0 : 1, "Problem report selftest finished"); }
     catch (e) { return exitApp(1, String(e)); }
   }
-  // [selftest:copilot] Fake provider, built-in shell and synthetic config only.
+  // [selftest:copilot] Exercise the shared approval, stdin, snapshot, diff and Undo without a Copilot account.
   async function copilotChecks() {
-    const contents = () => fs.readFileSync(css, "utf8"), original = contents();
-    const ask = request => js(`nav.copilotPreview("ask", ${JSON.stringify(request)})`);
-    const decide = (id, yes) => js(`nav.copilotPreview("decide", ${JSON.stringify(id)}, ${yes})`);
-    await until(() => js("copilotPreview"), 5000);
-    await js('openSettings()');
-    await js('document.querySelector("#cfg-copilot-token")?.click()');
-    const opened = await until(() => tokenWindow && !tokenWindow.webContents.isLoading());
-    const fixturePat = "github_pat_ownbrowse_fixture_only";
-    ok("Copilot token: Settings opens an isolated masked field with no shell bridge",
-      opened && await tokenWindow.webContents.executeJavaScript(
-        'document.querySelector("input").type === "password" && typeof nav === "undefined"'));
-    ok("Copilot token: the shell cannot save credentials even with a valid-looking token",
-      !saveCopilotToken({ sender: win.webContents, senderFrame: win.webContents.mainFrame }, fixturePat) && !copilotToken);
-    if (opened) {
-      await tokenWindow.webContents.executeJavaScript('document.querySelector("input").value = "invalid"; document.querySelector("form").requestSubmit()');
-      ok("Copilot token: malformed input is rejected", await until(() => tokenWindow?.webContents.executeJavaScript('!document.querySelector("#invalid").hidden')) && !copilotToken);
-      await tokenWindow.webContents.executeJavaScript(`document.querySelector("input").value = ${JSON.stringify(fixturePat)}; document.querySelector("form").requestSubmit()`).catch(() => {});
-      ok("Copilot token: only the isolated form can save a token in memory", await until(() => !tokenWindow) && copilotToken === fixturePat);
-      openCopilotToken();
-      await until(() => tokenWindow && !tokenWindow.webContents.isLoading());
-      ok("Copilot token: reopening does not reveal the saved token", await tokenWindow.webContents.executeJavaScript('document.querySelector("input").value === ""'));
-      await tokenWindow.webContents.executeJavaScript('document.querySelector("#clear").click()').catch(() => {});
-      ok("Copilot token: Forget clears the in-memory token", await until(() => !tokenWindow) && !copilotToken);
+    const settingsFile = path.join(CONFIG, "settings.json"), settingsBefore = fs.readFileSync(settingsFile);
+    const data = app.getPath("userData"), approval = path.join(data, "agent.json");
+    const fixture = path.join(data, "fake-copilot.cjs"), marker = "--copilot-fixture";
+    const original = fs.readFileSync(css, "utf8");
+    fs.writeFileSync(fixture, `
+      const assert = require("node:assert/strict"), fs = require("node:fs");
+      const args = process.argv.slice(2);
+      assert.ok(args.includes("--available-tools=view,edit,create,apply_patch,glob,grep"));
+      assert.ok(args.includes("--disallow-temp-dir") && !args.some(a => a.startsWith("--allow-all")));
+      assert.equal(process.env.COPILOT_ALLOW_ALL, "false");
+      let prompt = "";
+      process.stdin.setEncoding("utf8").on("data", d => prompt += d).on("end", () => {
+        assert.ok(prompt.includes("AGENTS.md") && prompt.includes("change the fixture accent"));
+        fs.appendFileSync("style.css", ${JSON.stringify("\n:root { " + marker + ": yes; }\n")});
+        console.log("Fixture accent changed.");
+      });
+    `, { mode: 0o700 });
+    process.env.OWNBROWSE_FAKE_COPILOT = fixture;
+    try {
+      ok("Copilot is not picked automatically", !(await js("nav.agentState()")).available);
+      await js("openSettings()");
+      const chosen = await js(`(() => {
+        const picker = document.querySelector("#cfg-agent");
+        if (!picker.querySelector('option[value="copilot"]') || document.querySelector("#cfg-copilot-token")) return false;
+        picker.value = "copilot"; picker.dispatchEvent(new Event("change")); return true;
+      })()`);
+      ok("Copilot is selected in the shared agent settings, with no token form", chosen && await until(async () => (await js("nav.agentState()")).agent === "GitHub Copilot CLI"));
+      await js('document.querySelector("#review-yes").click()');
+      const blocked = await js('nav.agentAsk("change the fixture accent")');
+      ok("Copilot does not edit without approval", blocked.needsApproval && fs.readFileSync(css, "utf8") === original && !fs.existsSync(approval));
+      await js('askAgent("change the fixture accent")');
+      ok("Copilot shows the exact CLI arguments and the path-check limitation", await js(`document.querySelector("#review-body").textContent.includes("--available-tools=view,edit,create,apply_patch,glob,grep") &&
+        document.querySelector("#review-body").textContent.includes("not isolation")`));
+      await js('document.querySelector("#review-yes").click()');
+      const changed = await until(async () => {
+        const body = await js('document.querySelector("#review-body").textContent');
+        return body.includes("Fixture accent changed.") && body.includes("style.css");
+      }, 10000);
+      ok("Copilot uses shared sealed approval and shows the resulting diff", changed && JSON.parse(fs.readFileSync(approval, "utf8")).agent === "copilot" &&
+        fs.readFileSync(css, "utf8").includes(marker));
+      const undo = await js('document.querySelector("#review-no").textContent');
+      await js('document.querySelector("#review-no").click()');
+      ok("Copilot Undo restores the original bytes", changed && undo === "Undo" && await until(() => fs.readFileSync(css, "utf8") === original));
+    } finally {
+      delete process.env.OWNBROWSE_FAKE_COPILOT;
+      fs.writeFileSync(css, original);
+      fs.writeFileSync(settingsFile, settingsBefore);
+      fs.rmSync(fixture, { force: true });
+      fs.rmSync(approval, { force: true });
+      fs.rmSync(path.join(data, "changes"), { recursive: true, force: true });
+      loadConfig(); state();
     }
-    await js('closeAgentOverlay()');
-    ok("Copilot preview: missing token requests setup", (await ask("change accent")).error === tr(copilotMissing));
-    copilotToken = fixturePat;
-    ok("Copilot preview: missing subscription gives safe guidance", (await ask("test no subscription")).error === tr(copilotUnavailable));
-    await js(`document.querySelector(".new-tab-row").click();
-      document.querySelector("#palette-input").value = "change accent";
-      document.querySelector("#palette-input").dispatchEvent(new Event("input"));`);
-    const item = `[...document.querySelectorAll("#palette-list li")].find(li => li.textContent.includes("Copilot"))`;
-    await until(() => js(`!!(${item})`), 5000);
-    await js(`(${item})?.click()`);
-    const reviewed = () => js('document.querySelector("#review-body").textContent.includes("#123456")');
-    ok("Copilot preview: + opens a text-only proposal without writing", await until(reviewed, 5000) && contents() === original);
-    await js('document.querySelector("#review-no").click()');
-    ok("Copilot preview: rejecting leaves the file untouched", contents() === original);
-    await js('askCopilot("change accent")');
-    await js('document.querySelector("#review-yes").click()');
-    ok("Copilot preview: Apply commits the reviewed bytes and reloads the style", await until(async () =>
-      (await js('getComputedStyle(document.documentElement).getPropertyValue("--accent")')).trim() === "#123456" &&
-      await js('document.querySelector("#review-no").textContent') === tr("Undo"), 6000) && contents().startsWith(original));
-    await js('document.querySelector("#review-no").click()');
-    ok("Copilot preview: Undo restores the exact snapshot", await until(() => contents() === original, 5000));
-    const active = ask("change accent");
-    const overlap = await ask("change accent");
-    await js('nav.copilotPreview("cancel")');
-    const canceled = await active;
-    ok("Copilot preview: errors, invalid responses, cancellation and overlapping asks do not write",
-      !overlap.ok && !canceled.ok && !(await ask("test provider error")).ok && !(await ask("test invalid response")).ok && contents() === original);
-    const stale = await ask("change accent"), external = original + "\n/* external edit */";
-    fs.writeFileSync(css, external);
-    ok("Copilot preview: stale approval and an invented ID cannot overwrite an external edit",
-      !(await decide("00000000-0000-0000-0000-000000000000", true)).ok && !(await decide(stale.id, true)).ok && contents() === external);
-    fs.writeFileSync(css, original);
-    const applied = await ask("change accent");
-    await decide(applied.id, true);
-    fs.writeFileSync(css, external);
-    ok("Copilot preview: stale Undo leaves the external edit untouched",
-      !(await js(`nav.copilotPreview("undo", "${applied.id}")`)).ok && contents() === external);
-    fs.writeFileSync(css, original);
-    copilotToken = "";
   }
   if (process.argv.includes("--test-copilot")) {
-    try { await copilotChecks(); return exitApp(checks.every(Boolean) ? 0 : 1, "Copilot preview selftest finished"); }
+    try { await copilotChecks(); return exitApp(checks.every(Boolean) ? 0 : 1, "Copilot CLI selftest finished"); }
     catch (e) { return exitApp(1, String(e)); }
   }
   async function compatChecks() {

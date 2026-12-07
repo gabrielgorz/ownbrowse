@@ -701,9 +701,9 @@ test("agent: QUESTION / NEEDS_CLONE on the last line become boxes; follow-ups ar
   assert.ok(p.includes("Q: Which color?\nA: red") && p.includes("QUESTION:") && p.includes("NEEDS_CLONE:") && !A2.buildPrompt("x").includes("The conversation so far"));
 });
 
-test("agent adapters: every supported program reads the prompt from stdin, is confined to the config folder and never gets a flag that opens the shell wide", () => {
+test("agent adapters: every supported program uses headless arguments without blanket permissions", () => {
   const A3 = require("../src/main/agent.js"), U = require("../src/main/url.js");
-  assert.deepEqual(A3.AGENT_IDS, ["claude", "codex", "gemini"]); assert.deepEqual(U.SETTINGS_FIELDS.agent.values, ["auto", ...A3.AGENT_IDS]);
+  assert.deepEqual(A3.AUTO_AGENT_IDS, ["claude", "codex", "gemini"]); assert.deepEqual(U.SETTINGS_FIELDS.agent.values, ["auto", ...A3.AGENT_IDS]);
   for (const id of A3.AGENT_IDS) {
     const argv = A3.argvFor(id, "/cfg"); assert.ok(argv.length > 0, id);
     assert.ok(!argv.some(a => /yolo|dangerously|bypass|danger-full-access|allow-all|--yes|^-y$/i.test(a)), `${id} argv must not widen permissions: ${argv.join(" ")}`);
@@ -713,7 +713,7 @@ test("agent adapters: every supported program reads the prompt from stdin, is co
   assert.ok(A3.AGENTS.codex.experimental && A3.AGENTS.gemini.experimental && !A3.AGENTS.claude.experimental);
   assert.deepEqual(A3.argvFor("nope", "/cfg"), []);
   const base = { tab_layout: "arc", search: "https://www.google.com/search?q=%s", home: "https://www.google.com" };
-  assert.equal(U.validateSettings({ ...base, agent: "codex" }), null); assert.match(U.validateSettings({ ...base, agent: "copilot" }), /settings\.agent/);
+  assert.equal(U.validateSettings({ ...base, agent: "codex" }), null); assert.equal(U.validateSettings({ ...base, agent: "copilot" }), null);
 });
 
 test("updates: versions compare right, only a safe release page is accepted, and a failure never throws", async () => {
@@ -1175,4 +1175,17 @@ test("Windows terminal routes only the configured new-tab shortcut once", () => 
   }
   assert.equal(opens, 1);
   assert.equal(consumed, 2);
+});
+
+test("Copilot is opt-in and its headless command exposes only local file tools", () => {
+  const A = require("../src/main/agent.js");
+  assert.ok(A.AGENT_IDS.includes("copilot"));
+  assert.ok(!A.AUTO_AGENT_IDS.includes("copilot"));
+  const args = A.argvFor("copilot", "/fixture config");
+  assert.ok(args.includes("--available-tools=view,edit,create,apply_patch,glob,grep"));
+  assert.ok(args.includes("--allow-tool=read,write"));
+  for (const arg of ["--disallow-temp-dir", "--disable-builtin-mcps", "--sync-session=off", "--no-ask-user"]) assert.ok(args.includes(arg), arg);
+  assert.ok(!args.some(arg => /^--(allow-all|trust-folder)/.test(arg)));
+  const env = A.copilotEnv({ copilot_allow_all: "true", GH_TOKEN: "fixture", HOME: "/fixture", COPILOT_HOME: "/cli-login" });
+  assert.deepEqual(env, { HOME: "/fixture", COPILOT_HOME: "/cli-login", COPILOT_ALLOW_ALL: "false", COPILOT_ALLOW_PROCESS_SPAWN: "0", COPILOT_PLUGIN_DIR_ONLY: "true", COPILOT_AUTO_UPDATE: "false" });
 });

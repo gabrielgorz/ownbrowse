@@ -25,8 +25,6 @@ contextBridge.exposeInMainWorld("nav", {
   importDiscover: () => ipcRenderer.invoke("import-discover"), importRead: target => ipcRenderer.invoke("import-read", target), importApply: (id, choice) => ipcRenderer.invoke("import-apply", id, choice), importDiscard: id => ipcRenderer.send("import-discard", id),
   reportProblem: () => ipcRenderer.invoke("report-problem"),
   suggestImprovement: () => ipcRenderer.invoke("suggest-improvement"),
-  copilotTokenOpen: () => ipcRenderer.send("copilot-token-open"),
-  copilotPreview: (action, ...args) => ipcRenderer.invoke("copilot-preview", action, ...args),
   agentState: () => ipcRenderer.invoke("agent-state"), agentPrepare: () => ipcRenderer.invoke("agent-prepare"), agentApprove: id => ipcRenderer.invoke("agent-approve", id),
   agentAsk: (text, opts) => ipcRenderer.invoke("agent-ask", text, opts), agentCancel: () => ipcRenderer.invoke("agent-cancel"), agentUndo: id => ipcRenderer.invoke("agent-undo", id),
   securityRead: () => ipcRenderer.invoke("security-read"), securitySave: v => ipcRenderer.invoke("security-save", v), boostsToggle: (name, isOn) => ipcRenderer.invoke("boosts-toggle", name, isOn), terminalOpenDirect: key => ipcRenderer.invoke("terminal-open-direct", key),

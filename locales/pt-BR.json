@@ -1105,5 +1105,9 @@
   "[Pinned] ": "[Fixada] ",
   "{0} new spaces": "{0} novos espaços",
   "{0} preferences imported": "{0} preferências importadas",
-  "Only a COPY was read: nothing was changed in the other browser. Existing spaces, tabs and bookmarks are kept. Any preference changes are listed above. Passwords are not imported. The data stays only on this computer.": "Só uma CÓPIA foi lida. Nada mudou no outro navegador. Seus espaços, abas e favoritos são mantidos. As mudanças de preferências estão listadas acima. Senhas não são importadas. Os dados ficam só neste computador."
+  "Only a COPY was read: nothing was changed in the other browser. Existing spaces, tabs and bookmarks are kept. Any preference changes are listed above. Passwords are not imported. The data stays only on this computer.": "Só uma CÓPIA foi lida. Nada mudou no outro navegador. Seus espaços, abas e favoritos são mantidos. As mudanças de preferências estão listadas acima. Senhas não são importadas. Os dados ficam só neste computador.",
+ "I could not find a supported AI program on this computer. Install one and sign in; then try again": "Não encontrei um programa de IA compatível neste computador. Instale um e entre na sua conta antes de tentar de novo",
+ "settings.agent must be \"auto\", \"claude\", \"codex\", \"gemini\" or \"copilot\"": "settings.agent precisa ser \"auto\", \"claude\", \"codex\", \"gemini\" ou \"copilot\"",
+ "GitHub Copilot CLI (experimental)": "GitHub Copilot CLI (experimental)",
+ "Only file tools are offered to Copilot in {0}. This uses the CLI’s path checks, not isolation. Existing CLI hooks or MCP configuration may still be loaded.": "O Copilot recebe apenas ferramentas de arquivo em {0}. Isso usa as verificações de caminho do CLI, não isolamento. Hooks ou configurações MCP do CLI ainda podem ser carregados."
 }

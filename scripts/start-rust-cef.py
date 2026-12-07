@@ -30,7 +30,7 @@ def main():
 
     env = os.environ.copy()
     if sdk_platform == "windows64":
-        tools = env.get("VCToolsInstallDir")
+        tools = os.environ.get("VCToolsInstallDir")
         linker = Path(tools or ".") / "bin/Hostx64/x64/link.exe"
         if not tools or not linker.is_file():
             sys.exit("Run from an x64 Native Tools Command Prompt for Visual Studio "

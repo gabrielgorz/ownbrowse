@@ -29,7 +29,7 @@ const createCodeUpdate = require("./codeupdatehost.js");
 const createInstallerUpdate = require("./installerupdatehost.js");
 const ARCHIVE_RULES = require("./archive.js");
 const { newKey, keyOk } = require("./seals.js");
-const { isValidMime, toDataUrl, key, isDataUrlOk, LIMIT: FAVICON_LIMIT } = require("./favicon.js");
+const { isValidMime, toDataUrl, key, isDataUrlOk, siteOrigin, LIMIT: FAVICON_LIMIT } = require("./favicon.js");
 const { API_INTERFACE, withDefaults, missingShortcuts, chooseInterface, interfaceRequest } = require("./layers.js");
 const { searchHistory, trim, dayKey, deleteEntry, deleteDay } = require("./history.js");
 const PRIVATE = require("./private.js"), SPELL = require("./spellcheck.js");
@@ -324,10 +324,17 @@ function hookDownloads(ses) {   // once per session (each space has its own)
 
 // ---------------------------------------------------------------- site icons: MAIN fetches them; the interface has no network
 const faviconCache = new Map(); const FAVICON_DIR = () => path.join(app.getPath("userData"), "favicons");
-async function faviconData(url, ses) {   // returns an image data:, or "" (no icon)
-  if (faviconCache.has(url)) return faviconCache.get(url);
-  const filePath = path.join(FAVICON_DIR(), key(url) + ".json");
-  try { const d = JSON.parse(fs.readFileSync(filePath, "utf8")).data; if (isDataUrlOk(d)) { faviconCache.set(url, d); return d; } } catch { /* no cache */ }
+function cachedFavicon(hash) {
+  if (faviconCache.has(hash)) return faviconCache.get(hash);
+  const filePath = path.join(FAVICON_DIR(), hash + ".json");
+  try { const d = JSON.parse(fs.readFileSync(filePath, "utf8")).data; if (isDataUrlOk(d)) { faviconCache.set(hash, d); return d; } } catch { /* no cache */ }
+  return "";
+}
+const siteIconFile = origin => path.join(FAVICON_DIR(), "site-" + key(origin));
+async function faviconData(url, ses) {
+  const hash = key(url), cached = cachedFavicon(hash);
+  if (cached) return cached;
+  const filePath = path.join(FAVICON_DIR(), hash + ".json");
   try {
     const r = await ses.fetch(url, { signal: AbortSignal.timeout(5000) });
     const mime = r.ok ? isValidMime(r.headers.get("content-type")) : null;
@@ -335,7 +342,7 @@ async function faviconData(url, ses) {   // returns an image data:, or "" (no ic
     const reader = r.body.getReader(), parts = []; let total = 0;
     for (;;) { const { done, value } = await reader.read(); if (done) break; total += value.length; if (total > FAVICON_LIMIT) { await reader.cancel(); return ""; } parts.push(value); }   // ceiling even without content-length
     const data = toDataUrl(mime, Buffer.concat(parts));
-    faviconCache.set(url, data);
+    faviconCache.set(hash, data);
     try { fs.mkdirSync(FAVICON_DIR(), { recursive: true }); fs.writeFileSync(filePath, JSON.stringify({ url, data })); } catch { /* without writing the cache */ }
     return data;
   } catch { return ""; }
@@ -343,25 +350,57 @@ async function faviconData(url, ses) {   // returns an image data:, or "" (no ic
 function pruneFavicons() {   // disk cache: removes what has not been used for 60 days
   try { for (const f of fs.readdirSync(FAVICON_DIR())) { const p = path.join(FAVICON_DIR(), f); if (Date.now() - fs.statSync(p).mtimeMs > 60 * 86400000) fs.rmSync(p, { force: true }); } } catch { /* no folder yet */ }
 }
-const loadIcon = (a, ses) => { if (a.favicon) faviconData(a.favicon, ses).then(d => { if (d && a.favicon) { a.faviconData = d; state(); } }); };
+const favoriteIconRequests = new Map();
+function rememberFavoriteIcon(origin, hash) {
+  try {
+    const file = siteIconFile(origin);
+    if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === hash) return;
+    fs.writeFileSync(file, hash, { mode: 0o600 });
+    bookmarkSidebarChanged(origin);
+  } catch { /* the icon still works on the tab */ }
+}
+function loadIcon(a, ses, origin) {
+  const url = a.favicon;
+  if (!url || PRIVATE.isPrivateSpace(a.space)) return;
+  const track = origin && favoriteOrigins.has(origin);
+  const request = {};
+  if (track) favoriteIconRequests.set(origin, request);
+  void faviconData(url, ses).then(data => {
+    if (!data || PRIVATE.isPrivateSpace(a.space) || a.favicon !== url || (origin && siteOrigin(a.url) !== origin)) return;
+    a.faviconData = data; a.faviconSite = origin; state();
+    if (track && favoriteIconRequests.get(origin) === request && favoriteOrigins.has(origin))
+      rememberFavoriteIcon(origin, key(url));
+  }).finally(() => {
+    if (track && favoriteIconRequests.get(origin) === request) favoriteIconRequests.delete(origin);
+  });
+}
 
 // ---------------------------------------------------------------- bookmarks (userData/bookmarks.json; global, not per space)
-let bookmarks = [], bookFolders = [], bookmarked = new Set();
+let bookmarks = [], bookFolders = [], bookmarked = new Set(), favoriteOrigins = new Set();
+function indexBookmarks() {
+  bookmarked = new Set(bookmarks.map(m => m.url));
+  favoriteOrigins = new Set(bookmarks.map(m => siteOrigin(m.url)));
+}
 const BOOKMARKS_FILE = () => path.join(app.getPath("userData"), "bookmarks.json");
-function loadBookmarks() { try { ({ items: bookmarks, folders: bookFolders } = cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")))); } catch { bookmarks = []; bookFolders = []; } bookmarked = new Set(bookmarks.map(m => m.url)); bookmarkSidebarChanged(); }
-const bookmarkSidebarChanged = () => win?.webContents.send("bookmark-sidebar-changed");
+function loadBookmarks() { try { ({ items: bookmarks, folders: bookFolders } = cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")))); } catch { bookmarks = []; bookFolders = []; } indexBookmarks(); bookmarkSidebarChanged(); }
+const bookmarkSidebarChanged = origin => win?.webContents.send("bookmark-sidebar-changed", origin);
 function toggleBookmark() {   // always the page of the active tab: the interface does not choose which
   const a = activeTab();
   if (!a || (a.kind || "page") !== "page" || !/^https?:\/\//.test(a.url)) return;
   const f = bookmarked.has(a.url) ? { folders: bookFolders, id: "" } : BM.ensurePath(bookFolders, BM.UNSORTED);
   const r = toggle(bookmarks, { url: a.url, title: a.title, folder: f.id }, Date.now());
   const changed = r.list !== bookmarks && saveBookmarks(r.list, f.folders);
-  if (changed) libraryChanged();
+  if (changed) {
+    if (r.isBookmarked && a.faviconSite && a.faviconSite === siteOrigin(a.url) && a.faviconData && !PRIVATE.isPrivateSpace(a.space)
+        && !favoriteIconRequests.has(a.faviconSite) && !fs.existsSync(siteIconFile(a.faviconSite)))
+      rememberFavoriteIcon(a.faviconSite, key(a.favicon));
+    libraryChanged();
+  }
   win?.webContents.send("bookmark-result", !changed ? "failed" : r.isBookmarked ? "saved" : "removed");
 }
 function saveBookmarks(items, folders) {
   if (!writeBookmarks(items, folders)) return false;
-  bookmarks = items; bookFolders = folders; bookmarked = new Set(items.map(m => m.url));
+  bookmarks = items; bookFolders = folders; indexBookmarks();
   state(); bookmarkSidebarChanged();
   return true;
 }
@@ -519,7 +558,7 @@ function createView(a) {
   hookDownloads(wc.session); hookThemeHint(wc.session); wc.session.setUserAgent(compatUA()); wc.setUserAgent(compatUA());
   a.view = view;
   wc.on("page-title-updated", (_e, t) => { a.title = t; state(); save(); });
-  wc.on("page-favicon-updated", (_e, icons) => { const f = icons.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; a.faviconData = ""; if (!PRIVATE.isPrivateSpace(a.space)) loadIcon(a, wc.session); if (a.pinned) save(); } });   // the URL is kept; the icon arrives as data:
+  wc.on("page-favicon-updated", (_e, icons) => { const f = icons.find(i => /^https?:\/\//.test(i)); if (f) { a.favicon = f; a.faviconData = ""; loadIcon(a, wc.session, siteOrigin(wc.getURL())); if (a.pinned) save(); } });   // the URL is kept; the icon arrives as data:
   wc.on("focus", () => { if (splitView?.ids.includes(a.id) && active !== a.id) { active = a.id; a.lastUsed = Date.now(); state(); } });   // clicking on the other side of the split makes it the active tab
   wc.on("found-in-page", (_e, r) => { if (a.id === active) win?.webContents.send("find-result", { enabled: r.activeMatchOrdinal, total: r.matches }); });
   wc.on("did-start-loading", () => { a.loading = true; state(); });
@@ -978,7 +1017,31 @@ ipcMain.handle("bookmarks", (_e, q) => {   // the folder also enters the search 
 ipcMain.handle("bookmark-sidebar", (e, focus, ...extra) => {
   if (!builtInShell(e) || typeof focus !== "boolean" || extra.length) return null;
   if (focus) focusInterface();
-  return { folders: bookFolders, items: bookmarks };
+  return { folders: bookFolders, items: bookmarks.map(m => ({ ...m, label: BM.bookmarkLabel(m) })), icons: BM.ICONS };
+});
+ipcMain.handle("bookmark-sidebar-icon", (e, url, ...extra) => {
+  if (!builtInShell(e) || extra.length || typeof url !== "string" || !bookmarked.has(url)) return "";
+  const origin = siteOrigin(url);
+  if (!origin) return "";
+  try {
+    const hash = fs.readFileSync(siteIconFile(origin), "utf8");
+    if (/^[a-f0-9]{40}$/.test(hash)) {
+      const icon = cachedFavicon(hash);
+      if (icon) return icon;
+    }
+  } catch { /* no recorded icon for this origin */ }
+  const tab = tabs.find(a => a.faviconSite === origin && siteOrigin(a.url) === origin && a.faviconData && !PRIVATE.isPrivateSpace(a.space));
+  return tab?.faviconData || cachedFavicon(key(origin + "/favicon.ico"));
+});
+ipcMain.handle("bookmark-sidebar-edit", (e, key, title, icon, ...extra) => {
+  if (!builtInShell(e) || extra.length || typeof key !== "string") return false;
+  const folder = /^f\d+$/.test(key);
+  if (folder && (icon !== "" || asText(title, 100) === null || /[\u0000-\u001f\u007f]/.test(title))) return false;
+  const folders = folder ? BM.renameFolder(bookFolders, key, title) : bookFolders;
+  const items = folder ? bookmarks : BM.editAppearance(bookmarks, key, title, icon);
+  if (!folders || !items || !saveBookmarks(items, folders)) return false;
+  libraryChanged();
+  return true;
 });
 ipcMain.handle("bookmark-sidebar-move", (e, key, parent, before, ...extra) => {
   if (!builtInShell(e) || extra.length || typeof key !== "string" || asText(parent, 20) === null ||
@@ -1048,7 +1111,7 @@ ipcMain.handle("import-apply", (_e, id, choice) => {
     } catch (e) { return { ok: false, error: e.message, ...(Object.keys(result).length ? { result } : {}) }; }
   }
   if (choice?.bookmarks === true && p.bookmarks.length) {
-    const adopted = BM.fromPaths(bookFolders, p.bookmarks), r = mergeBookmarks(bookmarks, adopted.items);
+    const adopted = BM.fromPaths(bookFolders, p.bookmarks, true), r = mergeBookmarks(bookmarks, adopted.items);
     if (saveBookmarks(r.list, adopted.folders)) {
       libraryChanged();
       result.bookmarks = { added: r.added, droppedByLimit: r.droppedByLimit };
@@ -1490,6 +1553,86 @@ async function selftest() {
   const checks = [];
   const ok = (name, cond, extra = "") => { checks.push(cond); console.log(`  ${cond ? "ok    " : tr("FAILED")}  ${name}${extra ? " (" + extra + ")" : ""}`); };
   const settingsPath = path.join(CONFIG, "settings.json"), settingsOrig = fs.readFileSync(settingsPath, "utf8"), css = path.join(CONFIG, "style.css"), cssOrig = fs.readFileSync(css, "utf8");
+  // [selftest:bookmark-sidebar-appearance]
+  async function bookmarkAppearanceChecks() {
+    const oldItems = bookmarks, oldFolders = bookFolders, origin = "http://favorite-cache.test", url = origin + "/unvisited";
+    const asset = n => "https://icon-cache.test/" + n, stale = asset("stale"), fresh = asset("fresh");
+    const older = { space, url, favicon: stale }, newer = { space, url, favicon: fresh };
+    let release, fetches = 0;
+    const delayed = new Promise(resolve => { release = resolve; });
+    const png = bytes => new Response(Buffer.from(bytes), { headers: { "content-type": "image/png" } });
+    const sessionFixture = { fetch: async icon => { fetches++; return icon === stale ? delayed : png("fresh"); } };
+    const uncached = "https://www.favorite-miss.test/path", importedTitle = uncached.replace("/path", "/\npath");
+    const links = [{ url, title: "Cached favorite", t: 1 }, { url: uncached, title: importedTitle, t: 2, folder: "f1", order: 1 }];
+    const folders = [{ id: "f1", parent: "", name: "Imported fixture", imported: true }];
+    const miss = '#bookmark-list button[title="' + uncached + '"]';
+    const panelWasHidden = await js('$("#bookmark-panel").hidden');
+    try {
+      saveBookmarks(links, folders);
+      const missing = await js(`nav.bookmarkSidebarIcon(${JSON.stringify(uncached)})`);
+      const unbookmarked = await js(`nav.bookmarkSidebarIcon(${JSON.stringify(origin)})`);
+      ok("bookmark icon: a miss and a non-bookmarked URL do not fetch", missing === "" && unbookmarked === "" && fetches === 0);
+      loadIcon(older, sessionFixture, origin);
+      loadIcon(newer, sessionFixture, origin);
+      await until(() => !!newer.faviconData);
+      release(png("stale"));
+      await until(() => !!older.faviconData);
+      ok("bookmark icon: only the newest icon for a bookmarked origin is cached by hash",
+        fs.existsSync(siteIconFile(origin)) && fs.readFileSync(siteIconFile(origin), "utf8") === key(fresh)
+        && await js(`nav.bookmarkSidebarIcon(${JSON.stringify(url)})`) === newer.faviconData && fetches === 2);
+      await js('if ($("#bookmark-panel").hidden) setBookmarkPanel(true, false)');
+      const row = `$(${JSON.stringify(miss)})`;
+      await until(() => js(`!!${row}`));
+      await js('$("#bookmark-list details").open = false');
+      ok("bookmark appearance: a closed imported folder still has a folder outline", await js(
+        '$("#bookmark-list details:not([open]) .folder-closed").checkVisibility() && $("#bookmark-list .import-badge").checkVisibility()'));
+      await js('$("#bookmark-list details").open = true');
+      const beforeTheme = nativeTheme.themeSource;
+      try {
+        for (const theme of ["dark", "light"]) {
+          nativeTheme.themeSource = theme;
+          await until(() => js(`matchMedia("(prefers-color-scheme: ${theme})").matches`));
+          ok(`bookmark appearance (${theme}): open folder, hostname fallback and accessible 36px trigger`, await js(`(() => {
+            const trigger = $("#bookmarks-side"), link = ${row};
+            return trigger.title === tr("Bookmarks") && trigger.getAttribute("aria-label") === trigger.title
+              && trigger.offsetHeight === $("#pill").offsetHeight && trigger.offsetWidth === 36
+              && $("#bookmark-list details[open] .folder-open").checkVisibility()
+              && link.querySelector(".bookmark-label").textContent === "favorite-miss.test"
+              && link.querySelector("span.favicon").textContent === "F";
+          })()`));
+        }
+      } finally { nativeTheme.themeSource = beforeTheme; }
+      await js(`${row}.closest("li").querySelector(".bookmark-move").click()`);
+      ok("bookmark appearance: editor keeps the raw title and provides named controls", await js(`(() => {
+        const title = $(".bookmark-editor input"), icon = $("[data-bookmark-icon-choice]");
+        return title.value === ${JSON.stringify(uncached)} && title.getAttribute("aria-label") === tr("Favorite title")
+          && icon.getAttribute("aria-label") === tr("Favorite icon");
+      })()`));
+      await js('$("[data-bookmark-icon-choice]").value = "star"; $("[data-bookmark-save]").click()');
+      ok("bookmark appearance: changing only the icon preserves raw title, order and nesting on disk and returns focus",
+        await until(() => js('document.activeElement.matches(".bookmark-move") && !!$(".custom-bookmark-icon")'))
+        && (() => {
+          const saved = cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"))).items[1];
+          return saved.title === importedTitle && saved.icon === "star" && saved.order === 1 && saved.folder === "f1" && !saved.customTitle;
+        })());
+      const explicit = "https://literal-title.test/";
+      ok("bookmark appearance: arbitrary icons are refused and manual URL-like titles are literal",
+        await js(`(async () => !await nav.bookmarkSidebarEdit(${JSON.stringify(uncached)}, null, "<svg/>") &&
+          await nav.bookmarkSidebarEdit(${JSON.stringify(uncached)}, ${JSON.stringify(explicit)}, ""))()`)
+        && await until(() => js(`${row}.querySelector(".bookmark-label").textContent === ${JSON.stringify(explicit)} && !$(".custom-bookmark-icon")`)));
+    } finally {
+      release(png("stale"));
+      if (panelWasHidden) await js("setBookmarkPanel(false, false)");
+      saveBookmarks(oldItems, oldFolders);
+    }
+  }
+  if (process.argv.includes("--test-bookmark-appearance")) {
+    try {
+      await until(() => js('typeof bookmarkSidebarAvailable !== "undefined" && bookmarkSidebarAvailable'));
+      await bookmarkAppearanceChecks();
+      return exitApp(checks.every(Boolean) ? 0 : 1, "Bookmark appearance selftest finished");
+    } catch (e) { return exitApp(1, String(e)); }
+  }
   // [selftest:navigation-history]
   async function navigationHistoryChecks() {
     const srv = require("node:http").createServer((_req, res) => {
@@ -1789,7 +1932,7 @@ async function selftest() {
       JSON.stringify(windowsLayout));
     // [selftest:sidebar-peek] Click at viewport coordinates and leave the pointer there.
     ok("bookmark sidebar: the expanded side starts with the labeled favorites section open",
-      await until(() => js('$("#sidebar > #bookmark-panel")?.checkVisibility() && $("#bookmarks-side").textContent === tr("Bookmarks") && $("#bookmarks-side").getAttribute("aria-expanded") === "true"')));
+      await until(() => js('$("#favorites + #bookmark-panel + #tabs")?.previousElementSibling.checkVisibility() && $("#bookmarks-side").getAttribute("aria-label") === tr("Bookmarks") && $("#bookmarks-side").getAttribute("aria-expanded") === "true"')));
     const peekOriginal = activeTab(), peekTarget = newTab("about:blank");
     activateTab(peekOriginal.id);
     await js("setSidebar(true)");
@@ -2281,7 +2424,8 @@ async function selftest() {
       ok("bookmark sidebar: a new clone routes the visible button to the library without access to the tree",
         await until(() => activeTab()?.library === "bookmarks")
         && await js(`(async () => $("#bookmark-panel").hidden && !$("#bookmarks-side").hasAttribute("aria-expanded") &&
-          (await nav.bookmarkSidebar(false)) === null && !await nav.bookmarkSidebarMove("${cloneFixture}", "f1", null))()`)
+          (await nav.bookmarkSidebar(false)) === null && !await nav.bookmarkSidebarMove("${cloneFixture}", "f1", null) &&
+          !await nav.bookmarkSidebarEdit("${cloneFixture}", "No", "star") && (await nav.bookmarkSidebarIcon("${cloneFixture}")) === "")()`)
         && !bookmarks.find(m => m.url === cloneFixture).folder);
       saveBookmarks(savedCloneBookmarks, savedCloneFolders);
       if (activeTab()?.library === "bookmarks") { closeTab(active); activateTab(beforeCloneBookmarks); }
@@ -2564,7 +2708,7 @@ async function selftest() {
     if (await js('!!$("#bookmark-panel")')) {
       ok("bookmark sidebar: focus moves from the import result to the panel",
         await until(() => js('document.hasFocus() && document.activeElement === $("#bookmark-manage")'), 1000));
-      ok("bookmark sidebar: a labeled button is visible in the side layout", await js('$("#bookmarks-side").checkVisibility() && $("#bookmarks-side").textContent === tr("Bookmarks")'));
+      ok("bookmark sidebar: a labeled button is visible in the side layout", await js('$("#bookmarks-side").checkVisibility() && $("#bookmarks-side").getAttribute("aria-label") === tr("Bookmarks")'));
       await js(`document.querySelectorAll("#bookmark-list summary").forEach(s => s.click()); window.originalBookmark = $(${JSON.stringify(nestedBookmark)});`);
       state();
       ok("bookmark sidebar: navigation state does not rebuild the tree", await js(`window.originalBookmark === $(${JSON.stringify(nestedBookmark)}) && window.originalBookmark.checkVisibility()`));
@@ -2630,6 +2774,7 @@ async function selftest() {
       ok("bookmark sidebar: the labeled top-layout button opens a visible side panel", await until(() => js('$("#bookmarks-top").checkVisibility() && $("#page-row > #bookmark-panel")?.checkVisibility() && $("#bookmarks-top").getAttribute("aria-expanded") === "true"')));
       await js('$("#bookmarks-top").click(); applyConfig({ settings: { ...currentSettings, tab_layout: "arc" } })');
     }
+    await bookmarkAppearanceChecks();
     const blockedBookmarkWrite = BOOKMARKS_FILE() + ".tmp", beforeFailedImport = fs.readFileSync(BOOKMARKS_FILE(), "utf8");
     fs.mkdirSync(blockedBookmarkWrite);
     try {

@@ -1211,3 +1211,42 @@ test("bookmark sidebar moves mixed siblings and preserves v2 order on disk", () 
   assert.deepEqual(BM.moveEntry(reopened.folders, reopened.items, b, "f2", null).items.find(m => m.url === b),
     { url: b, title: "B", t: 2, folder: "f2", order: 0 });
 });
+
+test("bookmark appearance is optional v2 data and keeps import provenance and order", () => {
+  const BM = require("../src/main/bookmarks.js");
+  const url = "https://www.example.test/saved";
+  const adopted = BM.fromPaths([], [{ url, title: url, t: 1, folder: "Imported / Nested", order: 3 }], true);
+  const [root, nested] = adopted.folders;
+  assert.equal(root.imported, true);
+  assert.equal(nested.imported, true);
+  assert.equal(BM.ensurePath([], "Imported").folders[0].imported, undefined);
+  assert.equal(BM.fromPaths(BM.ensurePath([], "Imported").folders, [{ folder: "Imported" }], true).folders[0].imported, undefined);
+  assert.equal(BM.bookmarkLabel(adopted.items[0]), "example.test");
+  assert.equal(BM.bookmarkLabel({ url, title: "  A title  " }), "A title");
+  assert.equal(BM.bookmarkLabel({ url, title: "example.test/path" }), "example.test");
+  assert.equal(BM.editAppearance(adopted.items, url, "name", "<svg/>"), null);
+  assert.equal(BM.editAppearance(adopted.items, url, "a".repeat(201), ""), null);
+  assert.equal(BM.editAppearance(adopted.items, url, "a\nb", ""), null);
+  assert.equal(BM.renameFolder(adopted.folders, nested.id, " "), null);
+  assert.equal(BM.editAppearance(adopted.items, url + "missing", "Title", ""), null);
+  const folders = BM.renameFolder(adopted.folders, nested.id, "Renamed");
+  const items = BM.editAppearance(adopted.items, url, "My link", "star");
+  assert.deepEqual(BM.cleanBookmarks({ version: 2, folders, items }), { folders, items });
+  assert.deepEqual(folders[1], { ...nested, name: "Renamed" });
+  assert.deepEqual(items[0], { ...adopted.items[0], title: "My link", customTitle: true, icon: "star" });
+  const iconOnly = BM.editAppearance(adopted.items, url, null, "star")[0];
+  assert.deepEqual(iconOnly, { ...adopted.items[0], icon: "star" });
+  const literal = BM.editAppearance(items, url, "https://manual.test/a", "")[0];
+  assert.equal(literal.icon, undefined);
+  assert.equal(BM.bookmarkLabel(literal), "https://manual.test/a");
+  assert.equal(BM.editAppearance(items, url, "", "")[0].customTitle, undefined);
+  assert.equal(BM.cleanBookmarks({ version: 2, folders, items: [{ ...items[0], icon: "constructor" }] }).items[0].icon, undefined);
+});
+
+test("favorite favicon associations use exact web origins, not icon hosts or page paths", () => {
+  const { siteOrigin } = require("../src/main/favicon.js");
+  assert.equal(siteOrigin("http://example.test:8080/a?q=1"), "http://example.test:8080");
+  assert.equal(siteOrigin("https://example.test/a"), "https://example.test");
+  assert.equal(siteOrigin("file:///profile/icon.png"), "");
+  assert.equal(siteOrigin("https://secret@example.test/a"), "");
+});

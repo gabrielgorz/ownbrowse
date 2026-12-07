@@ -8,4 +8,8 @@ const toDataUrl = (mime, bytes) => `data:${mime};base64,${Buffer.from(bytes).toS
 const key = url => crypto.createHash("sha1").update(String(url)).digest("hex");
 // Only an image data: URL of reasonable size will do for the interface (it reads from the disk cache, which may have been altered).
 const isDataUrlOk = d => typeof d === "string" && /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+$/i.test(d) && d.length <= LIMIT * 1.4 + 64;
-module.exports = { LIMIT, isValidMime, toDataUrl, key, isDataUrlOk };
+const siteOrigin = url => {
+  try { const u = new URL(url); return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.origin : ""; }
+  catch { return ""; }
+};
+module.exports = { siteOrigin, LIMIT, isValidMime, toDataUrl, key, isDataUrlOk };

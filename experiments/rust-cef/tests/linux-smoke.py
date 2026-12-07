@@ -70,9 +70,18 @@ def probe(pid):
             # Zygote children can rewrite argv into a single padded process title.
             args = (proc / "cmdline").read_bytes().replace(b"\0", b" ").split()
             renderer = status(proc.name)
-            # Some forked renderers retain zygote argv; Chromium names their
-            # main thread CrRendererMain in content/renderer/renderer_main.cc.
-            if b"--type=renderer" not in args and renderer.get("Name") != "CrRendererMain":
+            role = "renderer" if b"--type=renderer" in args or renderer.get("Name") == "CrRendererMain" else None
+            if role is None and b"--type=zygote" in args:
+                # Forked workers can retain zygote argv and comm. Select children
+                # in a new namespace below a zygote that is itself namespaced.
+                parent = Path("/proc") / renderer["PPid"]
+                parent_args = (parent / "cmdline").read_bytes().replace(b"\0", b" ").split()
+                parent_depth = len(status(parent.name).get("NSpid", "").split())
+                if (b"--type=zygote" in parent_args
+                        and parent_depth > len(browser.get("NSpid", "").split())
+                        and len(renderer.get("NSpid", "").split()) > parent_depth):
+                    role = "nested-zygote-worker"
+            if role is None:
                 continue
             # Chromium can make the renderer non-dumpable, hiding ns symlinks.
             # NSpid still exposes nesting relative to the same procfs mount.
@@ -81,7 +90,7 @@ def probe(pid):
             except PermissionError:
                 distinct = None
             evidence.append({
-                "pid": proc.name, "NSpid": renderer.get("NSpid"),
+                "pid": proc.name, "role": role, "NSpid": renderer.get("NSpid"),
                 "NoNewPrivs": renderer.get("NoNewPrivs"), "Seccomp": renderer.get("Seccomp"),
                 "distinct_pid_namespace": distinct,
                 "ok": isolated(renderer, browser) and distinct is not False
@@ -181,10 +190,10 @@ if (typeof ownbrowse === 'undefined' && typeof cefQuery === 'undefined') {
                         if time.monotonic() >= deadline:
                             raise RuntimeError(f"fixture did not signal readiness within {TIMEOUT}s")
                     browser_ns, renderers = probe(proc.pid)
-                    print(f"browser NSpid={browser_ns}, renderers={renderers}", flush=True)
+                    print(f"browser NSpid={browser_ns}, sandbox workers={renderers}", flush=True)
                     if not renderers or not all(renderer["ok"] for renderer in renderers):
                         process_summary(proc.pid)
-                        raise RuntimeError("renderer sandbox evidence missing or insufficient")
+                        raise RuntimeError("sandbox worker evidence missing or insufficient")
                 finally:
                     try:
                         stop(proc)
@@ -215,7 +224,7 @@ def main():
         raise SystemExit("Run under xvfb-run -a or a disposable X11 session")
     with tempfile.TemporaryDirectory(prefix="ownbrowse-linux-smoke-") as tmp:
         smoke(Path(tmp))
-    print("PASS: installed DEB, localhost fixture, renderer sandbox, and cleanup")
+    print("PASS: installed DEB, localhost fixture, sandboxed Chromium workers, and cleanup")
 
 
 if __name__ == "__main__":

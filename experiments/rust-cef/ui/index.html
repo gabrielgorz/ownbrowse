@@ -16,6 +16,8 @@
         <button id="first" type="button" aria-pressed="false" aria-disabled="true" data-tr>Tab 1</button>
         <button id="second" type="button" aria-pressed="false" aria-disabled="true" data-tr>Tab 2</button>
         <button id="split" type="button" aria-pressed="false" aria-disabled="true" data-tr>Split</button>
+        <button id="favorites" type="button" aria-expanded="false" aria-controls="favorites-panel" disabled data-tr>Favorites</button>
+        <button id="sessions" type="button" aria-expanded="false" aria-controls="sessions-panel" disabled data-tr>Saved spaces</button>
       </div>
     </div>
     <form id="navigation" novalidate>
@@ -26,19 +28,31 @@
       <span id="status" role="status" data-tr>Connecting to CEF…</span>
     </form>
   </header>
-  <main aria-label="Page area">
-    <section id="pane-first" class="pane" hidden>
-      <h1 data-tr>Tab 1 is empty</h1>
-      <p data-tr>Enter an HTTP(S) URL to open a page.</p>
-    </section>
-    <section id="pane-second" class="pane" hidden>
-      <h1 data-tr>Tab 2 is empty</h1>
-      <p data-tr>Select this tab to open a page here.</p>
-    </section>
-    <section id="offline" class="pane">
-      <h1 data-tr>Ownbrowse Runtime Lab</h1>
-      <p data-tr>Page views require the experimental CEF host.</p>
-    </section>
-  </main>
+  <div class="workspace">
+    <aside id="favorites-panel" class="workspace-panel" aria-labelledby="favorites-heading" tabindex="-1" hidden>
+      <h2 id="favorites-heading" data-tr>Favorites</h2>
+      <p id="favorites-status" role="status"></p>
+      <div id="favorites-content"></div>
+    </aside>
+    <aside id="sessions-panel" class="workspace-panel" aria-labelledby="sessions-heading" tabindex="-1" hidden>
+      <h2 id="sessions-heading" data-tr>Saved spaces</h2>
+      <p id="sessions-status" role="status"></p>
+      <div id="sessions-content"></div>
+    </aside>
+    <main aria-label="Page area">
+      <section id="pane-first" class="pane" hidden>
+        <h1 data-tr>Tab 1 is empty</h1>
+        <p data-tr>Enter an HTTP(S) URL to open a page.</p>
+      </section>
+      <section id="pane-second" class="pane" hidden>
+        <h1 data-tr>Tab 2 is empty</h1>
+        <p data-tr>Select this tab to open a page here.</p>
+      </section>
+      <section id="offline" class="pane">
+        <h1 data-tr>Ownbrowse Runtime Lab</h1>
+        <p data-tr>Page views require the experimental CEF host.</p>
+      </section>
+    </main>
+  </div>
 </body>
 </html>

@@ -1,0 +1,179 @@
+"""Smoke an already installed amd64 DEB in a disposable Linux VM.
+
+Install the candidate DEB and its dependencies first, then as an unprivileged
+user run: xvfb-run -a python3 experiments/rust-cef/tests/linux-smoke.py
+The VM must allow Chromium's namespace sandbox. No package installation or
+sandbox fallback is attempted here. This samples renderer isolation, not
+individual syscall policy or the mapping of pages to renderer PIDs.
+"""
+
+import http.server
+import os
+from pathlib import Path
+import platform
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+
+PACKAGE = "ownbrowse-cef-experiment"
+LAUNCHER = Path("/usr/bin/ownbrowse-cef")
+BINARY = Path("/opt/ownbrowse-cef/ownbrowse-cef")
+TIMEOUT = 30
+
+
+def status(pid):
+    return dict(line.split(":\t", 1) for line in
+                (Path("/proc") / str(pid) / "status").read_text().splitlines()
+                if ":\t" in line)
+
+
+def isolated(renderer, browser):
+    return (renderer.get("NoNewPrivs") == "1"
+            and renderer.get("Seccomp") == "2"
+            and bool(browser.get("NSpid", "").split())
+            and len(renderer.get("NSpid", "").split()) > len(browser["NSpid"].split()))
+
+
+def session_processes(session):
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdecimal():
+            continue
+        try:
+            state, _, _, sid, *_ = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+            if int(sid) == session and state not in {"Z", "X"}:
+                yield proc
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+
+
+def probe(pid):
+    browser = status(pid)
+    evidence = []
+    for proc in session_processes(pid):
+        try:
+            args = (proc / "cmdline").read_bytes().split(b"\0")
+            if b"--type=renderer" not in args:
+                continue
+            renderer = status(proc.name)
+            # Chromium can make the renderer non-dumpable, hiding ns symlinks.
+            # NSpid still exposes nesting relative to the same procfs mount.
+            try:
+                distinct = proc.joinpath("ns/pid").readlink() != Path(f"/proc/{pid}/ns/pid").readlink()
+            except PermissionError:
+                distinct = None
+            evidence.append({
+                "pid": proc.name, "NSpid": renderer.get("NSpid"),
+                "NoNewPrivs": renderer.get("NoNewPrivs"), "Seccomp": renderer.get("Seccomp"),
+                "distinct_pid_namespace": distinct,
+                "ok": isolated(renderer, browser) and distinct is not False
+                and not any(arg.split(b"=", 1)[0].lower() == b"--no-sandbox" for arg in args),
+            })
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return browser.get("NSpid"), evidence
+
+
+def stop(proc):
+    # The dedicated session also catches helpers that make a new process group.
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for child in session_processes(proc.pid):
+            try:
+                os.kill(int(child.name), sig)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            proc.poll()
+            if not any(session_processes(proc.pid)):
+                proc.wait(timeout=2)
+                return
+            time.sleep(0.05)
+    raise RuntimeError("live smoke processes remain in the browser session")
+
+
+def smoke(root):
+    ready = threading.Event()
+
+    class Fixture(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path not in {"/site", "/ready"}:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            if self.path == "/site":
+                self.wfile.write(b"""<!doctype html><title>Ownbrowse Linux smoke</title>
+<script>
+if (typeof ownbrowse === 'undefined' && typeof cefQuery === 'undefined') {
+    fetch('/ready');
+}
+</script>""")
+            else:
+                ready.set()
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        ui = root / "ui"
+        ui.mkdir()
+        (ui / "index.html").write_text('<!doctype html><script src="fixture.js" defer></script>')
+        (ui / "fixture.js").write_text(
+            "window.ownbrowse.request('navigate', "
+            f"{{url: 'http://127.0.0.1:{server.server_port}/site'}});"
+        )
+        env = {name: os.environ[name] for name in ("DISPLAY", "XAUTHORITY") if name in os.environ}
+        env.update(HOME=str(root), TMPDIR=str(root), OWNBROWSE_CEF_UI_DIR=str(ui),
+                   XDG_CONFIG_HOME=str(root / "config"), XDG_DATA_HOME=str(root / "data"),
+                   XDG_CACHE_HOME=str(root / "cache"), XDG_STATE_HOME=str(root / "state"),
+                   PATH="/usr/bin:/bin")
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with (root / "host.log").open("w+b") as log:
+                proc = subprocess.Popen([LAUNCHER], cwd=root, env=env, start_new_session=True,
+                                        stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+                try:
+                    deadline = time.monotonic() + TIMEOUT
+                    while not ready.wait(0.1):
+                        if proc.poll() is not None:
+                            raise RuntimeError(f"browser exited before fixture ran ({proc.returncode})")
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError(f"fixture did not signal readiness within {TIMEOUT}s")
+                    browser_ns, renderers = probe(proc.pid)
+                    print(f"browser NSpid={browser_ns}, renderers={renderers}", flush=True)
+                    if not renderers or not all(renderer["ok"] for renderer in renderers):
+                        raise RuntimeError("renderer sandbox evidence missing or insufficient")
+                finally:
+                    try:
+                        stop(proc)
+                    finally:
+                        log.seek(max(0, log.seek(0, os.SEEK_END) - 4096))
+                        print(log.read().decode(errors="replace"), file=sys.stderr, end="")
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def main():
+    if sys.argv[1:]:
+        raise SystemExit(__doc__)
+    if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
+        raise SystemExit("Run as an unprivileged user on native Linux x86_64")
+    package = subprocess.check_output(
+        ["/usr/bin/dpkg-query", "-W", "-f=${Status} ${Architecture}", PACKAGE],
+        text=True, timeout=5,
+    )
+    if package != "install ok installed amd64" or LAUNCHER.resolve() != BINARY or not BINARY.is_file():
+        raise SystemExit("Install the candidate amd64 experiment DEB before running the smoke")
+    if not os.environ.get("DISPLAY"):
+        raise SystemExit("Run under xvfb-run -a or a disposable X11 session")
+    with tempfile.TemporaryDirectory(prefix="ownbrowse-linux-smoke-") as tmp:
+        smoke(Path(tmp))
+    print("PASS: installed DEB, localhost fixture, renderer sandbox, and cleanup")
+
+
+if __name__ == "__main__":
+    main()

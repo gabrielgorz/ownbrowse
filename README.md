@@ -1,4 +1,8 @@
-# Ownbrowse (prototype)
+# Ownbrowse
+
+The default application on `main` runs on **Rust + CEF** (Chromium). It does not open the existing Electron profile or replace the installed Electron release. On the supported targets, run `npm start` with Node, Python, Rust and the platform build tools available. The [Rust + CEF documentation](experiments/rust-cef/README.md) describes the current features, limitations and optional imports. Builds for macOS ARM64, Windows x64 and Linux x64 are produced by the [Rust + CEF Actions workflow](https://github.com/gabrielgorz/ownbrowse/actions/workflows/experimental-rust-cef.yml).
+
+## Legacy Electron release
 
 A browser on **Electron** (Chromium) for macOS, Windows and Linux, whose interface is made of files that an AI agent edits: style, layout and keys.
 
@@ -6,7 +10,7 @@ A browser on **Electron** (Chromium) for macOS, Windows and Linux, whose interfa
 
 ```
 npm install
-npm start          # opens the browser
+npm run start:electron # opens the legacy development browser on main
 npm test           # URL logic and config validation
 npm run measure    # measures disk and memory (1 tab, 6 tabs, 6 with 5 sleeping) and checks that a sleeping tab wakes up; `-- --limit-mb 600` blocks regressions in CI
 npm run package    # app without an installer, in dist/ (only the pt-BR and en-US languages)

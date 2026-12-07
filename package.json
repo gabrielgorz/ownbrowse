@@ -8,7 +8,8 @@
   "description": "An Electron browser whose interface (layout, style, keys) is made of files that an AI agent edits",
   "main": "src/boot.js",
   "scripts": {
-    "start": "node scripts/dev-app-name.js && electron .",
+    "start": "node scripts/start-rust-cef.cjs",
+    "start:electron": "node scripts/dev-app-name.js && electron .",
     "test": "node --test test/arc-import.test.js test/url.test.js test/copilot-provider.test.mjs",
     "selftest": "electron . --test",
     "measure": "electron . --measure",

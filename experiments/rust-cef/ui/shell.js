@@ -7,6 +7,21 @@ const ptBR = {
   "Tab 1": "Aba 1",
   "Tab 2": "Aba 2",
   "Split": "Dividir",
+  "Favorites": "Favoritos",
+  "Saved spaces": "Espaços salvos",
+  "Loading spaces…": "Carregando espaços…",
+  "No imported spaces.": "Nenhum espaço importado.",
+  "Could not load spaces.": "Não foi possível carregar os espaços.",
+  "Pinned tabs": "Abas fixadas",
+  "Loading favorites…": "Carregando favoritos…",
+  "No imported favorites.": "Nenhum favorito importado.",
+  "Could not load favorites.": "Não foi possível carregar os favoritos.",
+  "Edit favorite": "Editar favorito",
+  "Favorite title": "Título do favorito",
+  "Favorite icon": "Ícone do favorito",
+  "Default icon": "Ícone padrão",
+  "Save favorite": "Salvar favorito",
+  "Could not save the favorite.": "Não foi possível salvar o favorito.",
   "Page address": "Endereço da página",
   "Enter an HTTP(S) URL": "Digite uma URL HTTP(S)",
   "Go": "Abrir",
@@ -42,6 +57,12 @@ const first = $("#first");
 const second = $("#second");
 const split = $("#split");
 const go = $("#go");
+const favorites = $("#favorites");
+const favoritesPanel = $("#favorites-panel");
+const favoritesStatus = $("#favorites-status");
+const favoritesContent = $("#favorites-content");
+const sessions = $("#sessions");
+const sessionsPanel = $("#sessions-panel");
 const status = $("#status");
 const bridge = window.ownbrowse;
 let state;
@@ -61,6 +82,8 @@ function render(next) {
     throw new Error("Invalid host state");
   }
   state = next;
+  favorites.disabled = false;
+  sessions.disabled = false;
   address.value = state.urls[state.tab] ?? "";
   address.removeAttribute("aria-invalid");
   first.setAttribute("aria-pressed", state.tab === 0);
@@ -109,18 +132,225 @@ address.addEventListener("input", () => {
 form.addEventListener("submit", event => {
   event.preventDefault();
   if (!state || busy) return;
-  const input = address.value.trim();
-  let url;
-  try {
-    url = new URL(input);
-  } catch {}
-  if (!/^https?:\/\//i.test(input) || !url || url.username || url.password) {
+  const url = webUrl(address.value.trim());
+  if (!url) {
     address.setAttribute("aria-invalid", true);
     status.textContent = tr("Enter a full HTTP(S) URL without credentials.");
     address.focus();
     return;
   }
-  return request("navigate", { url: url.href });
+  return request("navigate", { url });
 });
 
-request("state", {});
+function webUrl(input) {
+  if (typeof input !== "string" || !/^https?:\/\//i.test(input)) return;
+  try {
+    const url = new URL(input);
+    if (!url.username && !url.password) return url.href;
+  } catch {}
+}
+
+function favoritesTree(snapshot) {
+  if (snapshot?.format !== "ownbrowse-cef-favorites-v1"
+      || !Array.isArray(snapshot.folders) || !Array.isArray(snapshot.items)) {
+    throw new Error("Invalid favorites snapshot");
+  }
+  const groups = new Map();
+  function add(parent, entry) {
+    if (!groups.has(parent)) groups.set(parent, []);
+    groups.get(parent).push(entry);
+  }
+  for (const folder of snapshot.folders) {
+    if (typeof folder?.id === "string" && typeof folder.name === "string") {
+      add(folder.parent, folder);
+    }
+  }
+  for (const item of snapshot.items) {
+    const url = webUrl(item?.url);
+    if (url) add(item.folder ?? "", { url, key: item.url, title: item.title, order: item.order, icon: item.icon });
+  }
+  function list(parent, depth) {
+    const ul = document.createElement("ul");
+    for (const entry of (groups.get(parent) ?? []).sort(
+      (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity),
+    )) {
+      const li = document.createElement("li");
+      if (entry.id) {
+        if (depth === 8) continue; // Matches the importer's maximum folder depth.
+        const folder = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = entry.name;
+        folder.append(summary, list(entry.id, depth + 1));
+        li.append(folder);
+      } else {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = (typeof entry.title === "string" && entry.title.trim()) || new URL(entry.url).hostname;
+        if (["bookmark", "star", "spark", "note"].includes(entry.icon)) button.dataset.icon = entry.icon;
+        button.addEventListener("click", () => request("navigate", { url: entry.url }));
+        li.append(button);
+        if (state.favorites_writable === true) li.append(favoriteEditor(entry));
+      }
+      ul.append(li);
+    }
+    return ul;
+  }
+  return list("", 0);
+}
+
+function favoriteEditor(entry) {
+  const edit = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = tr("Edit favorite");
+  const form = document.createElement("form");
+  const title = document.createElement("input");
+  title.value = entry.title ?? "";
+  title.setAttribute("aria-label", tr("Favorite title"));
+  const icon = document.createElement("select");
+  icon.setAttribute("aria-label", tr("Favorite icon"));
+  for (const name of ["", "bookmark", "star", "spark", "note"]) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name || tr("Default icon");
+    icon.append(option);
+  }
+  icon.value = entry.icon ?? "";
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.textContent = tr("Save favorite");
+  form.append(title, icon, save);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (save.disabled) return;
+    save.disabled = true;
+    try {
+      const next = await bridge.request("favorite_edit", {
+        op: "updateItem", url: entry.key, title: title.value, icon: icon.value || null,
+      });
+      favoritesContent.replaceChildren(favoritesTree(next));
+      favoritesPanel.focus();
+      favoritesStatus.textContent = "";
+    } catch {
+      favoritesStatus.textContent = tr("Could not save the favorite.");
+    } finally {
+      save.disabled = false;
+    }
+  });
+  edit.append(summary, form);
+  return edit;
+}
+
+function closeFavorites(restoreFocus = true) {
+  favoritesPanel.hidden = true;
+  favorites.setAttribute("aria-expanded", false);
+  if (restoreFocus) favorites.focus();
+}
+
+favorites.addEventListener("click", async () => {
+  if (!state) return;
+  if (!favoritesPanel.hidden) return closeFavorites();
+  closeSessions(false);
+  favoritesPanel.hidden = false;
+  favorites.setAttribute("aria-expanded", true);
+  favoritesPanel.focus();
+  if (favoritesContent.firstChild) return;
+  favoritesStatus.textContent = tr("Loading favorites…");
+  try {
+    const snapshot = await bridge.request("favorites", {});
+    if (snapshot === null) {
+      favoritesStatus.textContent = tr("No imported favorites.");
+      return;
+    }
+    const tree = favoritesTree(snapshot);
+    favoritesContent.replaceChildren(tree);
+    favoritesStatus.textContent = tree.firstChild ? "" : tr("No imported favorites.");
+  } catch {
+    favoritesStatus.textContent = tr("Could not load favorites.");
+  }
+});
+
+favoritesPanel.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeFavorites();
+  }
+});
+
+function closeSessions(restoreFocus = true) {
+  sessionsPanel.hidden = true;
+  sessions.setAttribute("aria-expanded", false);
+  if (restoreFocus) sessions.focus();
+}
+
+sessions.addEventListener("click", async () => {
+  if (!state) return;
+  if (!sessionsPanel.hidden) return closeSessions();
+  closeFavorites(false);
+  sessionsPanel.hidden = false;
+  sessions.setAttribute("aria-expanded", true);
+  sessionsPanel.focus();
+  const content = $("#sessions-content");
+  if (content.firstChild) return;
+  const notice = $("#sessions-status");
+  notice.textContent = tr("Loading spaces…");
+  try {
+    const snapshot = await bridge.request("sessions", {});
+    if (snapshot === null) {
+      notice.textContent = tr("No imported spaces.");
+      return;
+    }
+    if (snapshot?.format !== "ownbrowse-cef-session-v1" || !Array.isArray(snapshot.spaces)) throw new Error("Invalid session");
+    const spaces = snapshot.spaces.map(space => {
+      const details = document.createElement("details");
+      const name = document.createElement("summary");
+      name.textContent = space.name;
+      details.open = space.id === snapshot.activeSpace;
+      details.append(name);
+      for (const [tabs, pinned] of [[space.pinnedTabs, true], [space.tabs, false]]) {
+        if (pinned && tabs.length) {
+          const label = document.createElement("p");
+          label.textContent = tr("Pinned tabs");
+          details.append(label);
+        }
+        for (const tab of tabs) {
+          const url = webUrl(tab.url);
+          if (!url) continue;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = tab.title?.trim() || new URL(url).hostname;
+          button.addEventListener("click", () => request("navigate", { url }));
+          details.append(button);
+        }
+      }
+      return details;
+    });
+    content.replaceChildren(...spaces);
+    notice.textContent = spaces.length ? "" : tr("No imported spaces.");
+  } catch {
+    notice.textContent = tr("Could not load spaces.");
+  }
+});
+
+sessionsPanel.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeSessions();
+  }
+});
+
+request("state", {}).then(() => {
+  if (!state || typeof ResizeObserver !== "function") return;
+  const page = $("main");
+  let previous;
+  new ResizeObserver(() => {
+    const { x, y, width, height } = page.getBoundingClientRect();
+    const area = { x, y, width, height };
+    const key = JSON.stringify(area);
+    if (key === previous) return;
+    previous = key;
+    // Geometry reports must not replace a pending address draft or tab response.
+    bridge.request("area", area).catch(() => {
+      if (previous === key) previous = undefined;
+    });
+  }).observe(page);
+});

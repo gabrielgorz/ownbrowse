@@ -48,6 +48,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Verify this is a legacy Electron release
+        run: node -e "if (require('./package.json').scripts.start.includes('start-rust-cef')) throw Error('Use the Rust CEF packaging workflow for this revision')"
       - run: npm ci
       - run: npm test
       - name: Installer

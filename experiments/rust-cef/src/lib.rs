@@ -4,8 +4,10 @@ use std::{path::PathBuf, process::ExitCode};
 use std::ptr;
 
 mod assets;
+mod favorites;
 mod host;
 mod policy;
+mod session;
 #[cfg(target_os = "macos")]
 mod mac;
 
@@ -79,6 +81,33 @@ fn run(args: &MainArgs, sandbox_info: *mut u8) -> i32 {
     if assets::asset_path(&ui, policy::SHELL_URL).is_none() {
         eprintln!("Ownbrowse CEF UI index.html not found");
         return 1;
+    }
+    if let Some(path) = std::env::var_os("OWNBROWSE_CEF_FAVORITES") {
+        let source = PathBuf::from(path);
+        let Ok(mut snapshot) = favorites::load(&source) else {
+            eprintln!("Cannot load the selected Ownbrowse favorites snapshot");
+            return 1;
+        };
+        if let Some(dir) = std::env::var_os("OWNBROWSE_CEF_FAVORITES_COPY_DIR") {
+            let dir = PathBuf::from(dir);
+            match favorites::load_copy(&source, &dir) {
+                Ok(Some(edited)) => snapshot = edited,
+                Ok(None) => {}
+                Err(_) => {
+                    eprintln!("Cannot load the selected Ownbrowse favorites editing copy");
+                    return 1;
+                }
+            }
+            host::FAVORITES_COPY.with(|slot| slot.replace(Some((source, dir))));
+        }
+        host::FAVORITES.with(|slot| slot.replace(Some(snapshot)));
+    }
+    if let Some(path) = std::env::var_os("OWNBROWSE_CEF_SESSION") {
+        let Ok(snapshot) = session::load(std::path::Path::new(&path)) else {
+            eprintln!("Cannot load the selected Ownbrowse session snapshot");
+            return 1;
+        };
+        host::SESSION.with(|slot| slot.replace(Some(snapshot)));
     }
     let Ok(profile) = tempfile::Builder::new().prefix("ownbrowse-cef-").tempdir() else {
         eprintln!("Cannot create isolated Ownbrowse CEF profile");

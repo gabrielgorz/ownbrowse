@@ -47,7 +47,33 @@ button[aria-disabled="true"] { cursor: default; opacity: .58; }
 :focus-visible { outline: 2px solid #c4c4ff; outline-offset: 2px; }
 input[aria-invalid="true"] { border-color: #ffb8c4; }
 #status { color: var(--text-soft); flex: 0 1 33%; font-size: 12px; }
-main { position: absolute; inset: var(--header-height) 0 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+/* The native page views occupy only the measured main rectangle. */
+.workspace { position: absolute; inset: var(--header-height) 0 0; display: flex; }
+main { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.workspace-panel {
+  flex: 0 0 min(240px, 45%);
+  min-width: 0;
+  overflow: auto;
+  padding: 8px;
+  border-right: 1px solid var(--border);
+  background: var(--page-bg);
+}
+.workspace-panel h2 { margin: 0; font-size: 15px; }
+#sessions-content button { display: block; width: 100%; margin: 4px 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+#sessions-content summary { cursor: pointer; }
+#favorites-status { margin: 4px 0; color: var(--text-soft); }
+#favorites-status:empty { margin: 0; }
+#favorites-content ul { list-style: none; margin: 4px 0; padding: 0; }
+#favorites-content ul ul { padding-left: 10px; }
+#favorites-content summary { cursor: pointer; }
+#favorites-content summary::before { content: "📁 " / ""; }
+#favorites-content details[open] > summary::before { content: "📂 " / ""; }
+#favorites-content button { max-width: 100%; white-space: normal; text-align: left; }
+#favorites-content button[data-icon="bookmark"]::before { content: "🔖 " / ""; }
+#favorites-content button[data-icon="star"]::before { content: "★ " / ""; }
+#favorites-content button[data-icon="spark"]::before { content: "✦ " / ""; }
+#favorites-content button[data-icon="note"]::before { content: "▤ " / ""; }
+#favorites-content li { margin: 2px 0; overflow-wrap: anywhere; }
 .pane {
   grid-row: 1;
   margin: 8px;
@@ -66,6 +92,6 @@ main { position: absolute; inset: var(--header-height) 0 0; display: grid; grid-
 main[data-split="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 main[data-split="true"] #pane-second { grid-column: 2; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
-@media (max-width: 365px) {
+@media (max-width: 470px) {
   .brand small { display: none; }
 }

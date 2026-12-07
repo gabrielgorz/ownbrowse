@@ -5,6 +5,9 @@ use std::{cell::{Cell, RefCell}, path::PathBuf, sync::{Arc, Mutex}};
 
 thread_local! {
     pub static UI_DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    pub static FAVORITES: RefCell<Option<serde_json::Value>> = const { RefCell::new(None) };
+    pub static FAVORITES_COPY: RefCell<Option<(PathBuf, PathBuf)>> = const { RefCell::new(None) };
+    pub static SESSION: RefCell<Option<serde_json::Value>> = const { RefCell::new(None) };
     static LAB: RefCell<Option<Lab>> = const { RefCell::new(None) };
     static BROWSERS: Cell<usize> = const { Cell::new(0) };
     static DESTROYED: Cell<bool> = const { Cell::new(false) };
@@ -16,35 +19,77 @@ struct State {
     tab: usize,
     split: bool,
     urls: [String; 2],
+    favorites_writable: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "action", content = "payload", rename_all = "snake_case", deny_unknown_fields)]
 enum Action {
     State {},
+    Favorites {},
+    FavoriteEdit(crate::favorites::Edit),
+    Sessions {},
     Navigate { url: String },
     Select { tab: usize },
     Split { enabled: bool },
+    Area(ContentArea),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContentArea {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl ContentArea {
+    fn valid(&self) -> bool {
+        let signed = f64::from(i32::MIN)..=f64::from(i32::MAX);
+        self.width >= 0.0 && self.height >= 0.0
+            && [self.x, self.y, self.width, self.height].into_iter().all(|v| signed.contains(&v))
+    }
+
+    fn clipped(&self, width: i32, height: i32) -> Rect {
+        let edge = |value: f64, limit| value.clamp(0.0, f64::from(limit)).round() as i32;
+        let x = edge(self.x, width);
+        let y = edge(self.y, height);
+        // Add edges before narrowing to CEF's integer coordinates.
+        Rect { x, y, width: edge(self.x + self.width, width) - x,
+            height: edge(self.y + self.height, height) - y }
+    }
 }
 
 struct Lab {
     views: [BrowserView; 3],
+    panes: Option<[OverlayController; 2]>,
+    area: Option<ContentArea>,
+    favorites: Option<serde_json::Value>,
+    favorites_copy: Option<(PathBuf, PathBuf)>,
+    session: Option<serde_json::Value>,
     state: State,
 }
 
 impl Lab {
     fn layout(&self, window: &Window) {
+        let Some(panes) = &self.panes else { return };
         let bounds = window.client_area_bounds_in_screen();
-        let header = 88.min(bounds.height);
-        View::from(&self.views[0]).set_bounds(Some(&Rect {
-            x: 0, y: 0, width: bounds.width, height: bounds.height,
-        }));
-        let left = if self.state.split { bounds.width / 2 } else { bounds.width };
-        for tab in 0..2 {
-            let view = View::from(&self.views[tab+1]);
-            let x = if self.state.split && tab == 1 { left } else { 0 };
-            view.set_bounds(Some(&Rect { x, y: header, width: if self.state.split && tab == 1 { bounds.width - left } else { left }, height: bounds.height - header }));
-            view.set_visible(i32::from(!self.state.urls[tab].is_empty() && (self.state.split || self.state.tab == tab)));
+        let (width, height) = (bounds.width.max(0), bounds.height.max(0));
+        let header = 88.min(height);
+        let area = self.area.as_ref().map_or(
+            Rect { x: 0, y: header, width, height: height - header },
+            |area| area.clipped(width, height),
+        );
+        let left = if self.state.split { area.width / 2 } else { area.width };
+        for (tab, pane) in panes.iter().enumerate() {
+            let offset = if self.state.split && tab == 1 { left } else { 0 };
+            let width = if self.state.split && tab == 1 { area.width - left } else { left };
+            let has_area = width > 0 && area.height > 0;
+            if has_area {
+                pane.set_bounds(Some(&Rect { x: area.x + offset, y: area.y, width, height: area.height }));
+            }
+            pane.set_visible(i32::from(has_area && !self.state.urls[tab].is_empty() && (self.state.split || self.state.tab == tab)));
         }
     }
 }
@@ -69,9 +114,25 @@ fn command(browser: Option<Browser>, frame: Option<Frame>, request: &str) -> Res
         let action = serde_json::from_str::<Action>(request).map_err(|_| "Unknown action or invalid payload")?;
         match action {
             Action::State {} => {}
+            Action::Favorites {} => {
+                return serde_json::to_string(&lab.favorites).map_err(|_| "Cannot encode favorites");
+            }
+            Action::FavoriteEdit(edit) => {
+                let (source, target) = lab.favorites_copy.as_ref().ok_or("Favorites are read-only")?;
+                let current = lab.favorites.as_ref().ok_or("No favorites snapshot")?;
+                let next = crate::favorites::apply(current, edit).map_err(|_| "Invalid favorite edit")?;
+                crate::favorites::save_copy(source, target, &next).map_err(|_| "Cannot save favorite edit")?;
+                lab.favorites = Some(next);
+                return serde_json::to_string(&lab.favorites).map_err(|_| "Cannot encode favorites");
+            }
+            Action::Sessions {} => {
+                return serde_json::to_string(&lab.session).map_err(|_| "Cannot encode session");
+            }
             Action::Select { tab } if tab < 2 => lab.state.tab = tab,
             Action::Select { .. } => return Err("Invalid tab"),
             Action::Split { enabled } => lab.state.split = enabled,
+            Action::Area(area) if area.valid() => lab.area = Some(area),
+            Action::Area(_) => return Err("Invalid content area"),
             Action::Navigate { url } => {
                 let url = web_url(&url).ok_or("An HTTP(S) URL without credentials is required")?;
                 let frame = lab.views[lab.state.tab + 1].browser().and_then(|b| b.main_frame()).ok_or("Page view unavailable")?;
@@ -262,7 +323,12 @@ wrap_window_delegate! {
             let Some(window) = window else { return };
             let views = LAB.with_borrow(|lab| lab.as_ref().map(|lab| lab.views.clone())).expect("window views");
             window.set_title(Some(&"Ownbrowse CEF".into()));
-            for view in &views { window.add_child_view(Some(&mut View::from(view))); }
+            window.add_child_view(Some(&mut View::from(&views[0])));
+            // Only the shell participates in the window's default FillLayout.
+            let panes = [1, 2].map(|index| window
+                .add_overlay_view(Some(&mut View::from(&views[index])), DockingMode::CUSTOM, 1)
+                .expect("site overlay"));
+            LAB.with_borrow_mut(|lab| lab.as_mut().expect("window lab").panes = Some(panes));
             window.show();
             LAB.with_borrow(|lab| { if let Some(lab) = lab { lab.layout(window); } });
         }
@@ -295,7 +361,11 @@ fn open_window() -> Option<()> {
         browser_view_create(Some(&mut sites), Some(&"about:blank".into()), Some(&settings), None, Some(&mut content_context), Some(&mut AlloyView::new()))?,
         browser_view_create(Some(&mut sites), Some(&"about:blank".into()), Some(&settings), None, Some(&mut content_context), Some(&mut AlloyView::new()))?,
     ];
-    LAB.with(|lab| lab.replace(Some(Lab { views, state: State::default() })));
+    let favorites = FAVORITES.with_borrow_mut(Option::take);
+    let favorites_copy = FAVORITES_COPY.with_borrow_mut(Option::take);
+    let session = SESSION.with_borrow_mut(Option::take);
+    let state = State { favorites_writable: favorites_copy.is_some(), ..State::default() };
+    LAB.with(|lab| lab.replace(Some(Lab { views, panes: None, area: None, favorites, favorites_copy, session, state })));
     window_create_top_level(Some(&mut LabWindow::new()))?;
     Some(())
 }
@@ -309,6 +379,26 @@ wrap_browser_process_handler! {
                 STATUS.set(1);
                 quit_message_loop();
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_area_clips_signed_and_extreme_edges() {
+        let max = f64::from(i32::MAX);
+        for (area, expected) in [
+            (ContentArea { x: -20.25, y: 120.25, width: 620.5, height: 400.25 }, (0, 120, 600, 401)),
+            (ContentArea { x: -200.0, y: 999.0, width: 100.0, height: 100.0 }, (0, 720, 0, 0)),
+            (ContentArea { x: 100.0, y: 100.0, width: max, height: max }, (100, 100, 980, 620)),
+            (ContentArea { x: 1080.0, y: 1.0, width: max, height: 0.0 }, (1080, 1, 0, 0)),
+        ] {
+            assert!(area.valid());
+            let r = area.clipped(1080, 720);
+            assert_eq!((r.x, r.y, r.width, r.height), expected);
         }
     }
 }

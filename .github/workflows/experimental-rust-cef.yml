@@ -1,7 +1,7 @@
-name: Experimental Rust CEF packages
+name: Ownbrowse Rust CEF packages
 on:
   push:
-    branches: [experimental/rust-cef]
+    branches: [main, experimental/rust-cef]
     tags: [experimental-rust-cef-*]
 
 permissions:
@@ -47,6 +47,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Test the default launcher contract
+        run: python -B ../../scripts/test-start-rust-cef.py
+      - name: Verify the isolated bookmarks import
+        if: runner.os != 'Windows'
+        run: python -B -m unittest discover -s migration -v
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         if: runner.os == 'Windows'
         with:
@@ -105,6 +110,21 @@ jobs:
         env:
           APPIMAGETOOL: ${{ runner.temp }}/appimagetool
           APPIMAGE_RUNTIME: ${{ runner.temp }}/appimage-runtime
+      - name: Smoke test the app from the macOS disk image
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          mount=$(mktemp -d)
+          trap 'rmdir "$mount"' EXIT
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$PACKAGE_OUT/ownbrowse-rust-cef-experiment-macos-arm64.dmg"
+          trap 'hdiutil detach "$mount" && rmdir "$mount"' EXIT
+          codesign --verify --deep --strict "$mount/ownbrowse-cef.app"
+          python tests/macos-smoke.py "$mount/ownbrowse-cef.app"
+      - name: Smoke test the installed Linux DEB with sandbox
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb xauth "$PACKAGE_OUT/ownbrowse-rust-cef-experiment-linux-x64.deb"
+          xvfb-run -a python tests/linux-smoke.py
       - name: Build and verify the NSIS installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -121,6 +141,21 @@ jobs:
           $nsis = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'NSIS/makensis.exe'
           & $nsis "/DSTAGE=$env:STAGE" "/DPACKAGE_OUT=$installer" 'packaging/experiment.nsi'
           if ($LASTEXITCODE -ne 0 -or !(Test-Path $installer -PathType Leaf)) { throw 'NSIS packaging failed' }
+          $instDir = Join-Path $env:RUNNER_TEMP 'experimental-cef-installed'
+          if (Test-Path $instDir) { throw 'Expected a clean installer test directory' }
+          $install = Start-Process -FilePath $installer -ArgumentList '/S', "/D=$instDir" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "NSIS installer failed ($($install.ExitCode))" }
+          $payload = Join-Path $instDir 'ownbrowse-rust-cef-payload'
+          foreach ($file in (Get-ChildItem -LiteralPath $env:STAGE -File -Recurse)) {
+            $relative = [IO.Path]::GetRelativePath($env:STAGE, $file.FullName)
+            if ((Get-FileHash -LiteralPath (Join-Path $payload $relative)).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+              throw "Installed file differs from staging: $relative"
+            }
+          }
+          python tests/windows-smoke.py (Join-Path $payload 'ownbrowse-cef.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'Installed CEF launch smoke failed' }
+          $uninstall = Start-Process -FilePath (Join-Path $instDir 'Uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path $payload)) { throw 'NSIS uninstall failed' }
           Copy-Item packaging/README.md $env:PACKAGE_OUT
       - name: Generate and verify SHA-256 manifest
         run: |

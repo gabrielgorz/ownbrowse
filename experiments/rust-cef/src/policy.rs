@@ -1,0 +1,41 @@
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn navigation_is_http_only_without_credentials() {
+        assert_eq!(web_url("https://example.test").as_deref(), Some("https://example.test/"));
+        for url in ["file:///tmp/a", "javascript:alert(1)", "ownbrowse://shell/index.html", "https://user@example.test", "http://", "https://example.test/\n"] {
+            assert!(web_url(url).is_none(), "{url}");
+        }
+    }
+
+    #[test]
+    fn bridge_requires_the_shell_browser_main_frame_and_document() {
+        assert!(shell_sender(true, true, SHELL_URL));
+        assert!(!shell_sender(false, true, SHELL_URL));
+        assert!(!shell_sender(true, false, SHELL_URL));
+        assert!(!shell_sender(true, true, "https://example.test/"));
+        assert!(!shell_sender(true, true, "ownbrowse://shell/other.html"));
+    }
+}
+
+pub const SHELL_URL: &str = "ownbrowse://shell/index.html";
+
+pub fn shell_sender(shell_browser: bool, main_frame: bool, url: &str) -> bool {
+    shell_browser && main_frame && url == SHELL_URL
+}
+
+pub fn web_url(input: &str) -> Option<String> {
+    if input.len() > 4096 || input.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\\') {
+        return None;
+    }
+    let (scheme, rest) = input.split_once("://")?;
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        || rest.split(['/', '?', '#']).next().is_none_or(|host| host.is_empty() || host.contains('@'))
+    {
+        return None;
+    }
+    let url = url::Url::parse(input).ok()?;
+    (url.has_host() && url.username().is_empty() && url.password().is_none()).then(|| url.into())
+}

@@ -47,6 +47,12 @@ the browser sandbox to work around host restrictions. The Windows installer
 requires the CEF bootstrap and refuses to package a DLL without `RunWinMain`.
 See the workflow for the native Windows and Linux build commands.
 
+The workflow runs the UI unit suite on every runner. It runs
+`cargo test --locked --lib` only on native macOS arm64, where this invocation
+was validated. Linux and Windows tests would need a validated CEF dynamic
+loader setup for the test binary. Their release host builds and payload checks
+still run independently.
+
 Packaging checks signatures/layout on macOS, payload extraction on Linux, and
 the bootstrap architecture and entry point on Windows. These checks do not
 establish renderer sandbox enforcement, native launch parity, or parity with

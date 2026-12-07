@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ownbrowse runtime lab</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: dark; background:#121826; color:#e7edf7; font:16px monospace }
+body { margin:0; display:grid; grid-template-columns:220px 1fr; min-height:100vh }
+body.narrow { grid-template-columns:150px 1fr }
+nav { background:#202c43; padding:20px } main { padding:20px }
+h1 { color:#83c8ff } p { margin:8px 0 } li { margin:4px 0 }
+</style>
+<nav><h1>Ownbrowse</h1><p>Favorites</p><p>Projects</p><p>Documentation</p></nav>
+<main><h1>Runtime benchmark</h1><p>A local page with a sidebar and a fixed list of links.</p>
+<p>Same fixture for Electron, CEF, Servo and the Rust subset.</p><ul>
+<li>Browser engine</li><li>Layout and paint</li><li>Memory and package size</li>
+<li>Profiles and sessions</li><li>Keyboard navigation</li><li>Bookmarks and folders</li>
+<li>Permissions</li><li>Downloads</li><li>Media and compatibility</li>
+</ul></main>
+<script>
+const params = new URLSearchParams(location.search);
+const id = params.get("id");
+if (id) {
+  const afterFrame = fn => requestAnimationFrame(() => requestAnimationFrame(fn));
+  afterFrame(() => {
+    fetch("/ready?id=" + encodeURIComponent(id), {cache:"no-store"}).then(() => {
+      const samples = [], positions = new Set();
+      function step() {
+        const start = performance.now();
+        document.body.classList.toggle("narrow");
+        const position = document.querySelector("main").offsetLeft;
+        samples.push(performance.now() - start);
+        positions.add(position);
+        if (samples.length < 30) requestAnimationFrame(step);
+        else fetch("/layout?id=" + encodeURIComponent(id), {method:"POST", body:JSON.stringify({ samples, positions: [...positions] })});
+      }
+      requestAnimationFrame(step);
+    });
+  });
+}
+</script>
+</html>

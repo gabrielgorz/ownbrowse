@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title data-tr>Ownbrowse Runtime Lab</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="shell.js"></script>
+</head>
+<body>
+  <header>
+    <div class="toolbar">
+      <strong class="brand"><span aria-hidden="true"></span>Ownbrowse <small data-tr>CEF Lab</small></strong>
+      <div class="controls" role="group" aria-label="Browser views">
+        <button id="first" type="button" aria-pressed="false" aria-disabled="true" data-tr>Tab 1</button>
+        <button id="second" type="button" aria-pressed="false" aria-disabled="true" data-tr>Tab 2</button>
+        <button id="split" type="button" aria-pressed="false" aria-disabled="true" data-tr>Split</button>
+      </div>
+    </div>
+    <form id="navigation" novalidate>
+      <label for="address" class="visually-hidden" data-tr>Page address</label>
+      <input id="address" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+        placeholder="Enter an HTTP(S) URL" aria-describedby="status" readonly>
+      <button id="go" type="submit" aria-disabled="true" data-tr>Go</button>
+      <span id="status" role="status" data-tr>Connecting to CEF…</span>
+    </form>
+  </header>
+  <main aria-label="Page area">
+    <section id="pane-first" class="pane" hidden>
+      <h1 data-tr>Tab 1 is empty</h1>
+      <p data-tr>Enter an HTTP(S) URL to open a page.</p>
+    </section>
+    <section id="pane-second" class="pane" hidden>
+      <h1 data-tr>Tab 2 is empty</h1>
+      <p data-tr>Select this tab to open a page here.</p>
+    </section>
+    <section id="offline" class="pane">
+      <h1 data-tr>Ownbrowse Runtime Lab</h1>
+      <p data-tr>Page views require the experimental CEF host.</p>
+    </section>
+  </main>
+</body>
+</html>

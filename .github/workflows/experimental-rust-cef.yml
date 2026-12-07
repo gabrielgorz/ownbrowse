@@ -39,6 +39,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test the shell
+        run: node --test ui/ui.test.cjs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -56,6 +61,11 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Get pinned CEF SDK
         run: python packaging/cef-sdk.py "$CEF_SDK" "$CEF_PATH"
+      - name: Test the host library
+        if: runner.os == 'macOS'
+        run: |
+          test "$(rustc -vV | sed -n 's/^host: //p')" = "$RUST_TARGET"
+          cargo test --locked --lib
       - name: Build the host and stage its runtime
         run: |
           rustup target add "$RUST_TARGET"

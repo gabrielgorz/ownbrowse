@@ -1,0 +1,71 @@
+:root {
+  color-scheme: dark;
+  --space-color: #7c7cf5;
+  --background: #101015;
+  --text: #f2f2f6;
+  --text-soft: #bcbccc;
+  --glass: #ffffff14;
+  --border: #ffffff22;
+  --page-bg: #14141a;
+  --radius: 10px;
+  /* Native CEF views start at this offset in CSS pixels. */
+  --header-height: 88px;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: linear-gradient(165deg, #25254c, var(--background) 70%);
+  color: var(--text);
+  font: 13px/1.4 system-ui, sans-serif;
+}
+header { height: var(--header-height); padding: 8px; display: grid; gap: 6px; }
+.toolbar, .controls, form { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.toolbar { justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.brand span {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, transparent 22%, white 24% 36%, transparent 38%), var(--space-color);
+}
+small { color: var(--text-soft); }
+input, button {
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--glass);
+  color: inherit;
+  font: inherit;
+}
+input { flex: 1; min-width: 0; }
+input::placeholder { color: var(--text-soft); }
+button { white-space: nowrap; cursor: pointer; }
+button[aria-pressed="true"] { background: #4c4c92; border-color: var(--space-color); }
+button[aria-disabled="true"] { cursor: default; opacity: .58; }
+:focus-visible { outline: 2px solid #c4c4ff; outline-offset: 2px; }
+input[aria-invalid="true"] { border-color: #ffb8c4; }
+#status { color: var(--text-soft); flex: 0 1 33%; font-size: 12px; }
+main { position: absolute; inset: var(--header-height) 0 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.pane {
+  grid-row: 1;
+  margin: 8px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--page-bg);
+  text-align: center;
+  align-content: center;
+  padding: 12px;
+}
+.pane h1 { font-size: 17px; margin: 0; }
+.pane p { color: var(--text-soft); margin: 6px 0 0; }
+main[data-split="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+main[data-split="true"] #pane-second { grid-column: 2; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+@media (max-width: 365px) {
+  .brand small { display: none; }
+}

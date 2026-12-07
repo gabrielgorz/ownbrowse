@@ -1,0 +1,9 @@
+Ownbrowse CEF experiment uses cef-rs revision
+7b6bf84e76e919790bd61df077e29dc4132eb5e2 (MIT OR Apache-2.0)
+and Chromium Embedded Framework 156.0.31. The CEF distribution's
+license and Chromium third-party notices must accompany packaged builds.
+The macOS application integration follows the cef-rs cefsimple example.
+
+OWNBROWSE_CEF_UI_DIR is a trusted development/fixture override for
+the bundled UI. Point it only at trusted local files. Shell edits
+take effect after restart, with no automatic hot reload.

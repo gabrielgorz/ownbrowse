@@ -38,6 +38,8 @@ class LauncherTest(unittest.TestCase):
                 self.assertEqual(build.args[0][:5], ["cargo", "build", "--locked", "--release", "--target"])
                 if system == "Linux":
                     self.assertEqual(build.kwargs["env"]["RUSTFLAGS"], "-C link-arg=-Wl,-rpath,$ORIGIN")
+                    linker = Path(build.kwargs["env"]["CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"])
+                    self.assertEqual(linker.name, "link-linux.sh")
                 if system == "Windows":
                     self.assertEqual(build.args[0][-1], "--lib")
                 self.assertEqual(stage.args[0][2], sdk)

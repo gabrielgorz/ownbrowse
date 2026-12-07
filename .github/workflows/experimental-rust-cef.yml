@@ -86,6 +86,7 @@ jobs:
             windows-x64) set -- --lib ;;
             linux-x64)
               export RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN'
+              export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/packaging/link-linux.sh"
               set -- --bin ownbrowse-cef
               ;;
           esac

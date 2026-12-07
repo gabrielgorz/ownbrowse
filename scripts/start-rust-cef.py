@@ -42,6 +42,8 @@ def main():
 
     root = Path(__file__).resolve().parents[1] / "experiments/rust-cef"
     packaging = root / "packaging"
+    if sdk_platform == "linux64":
+        env["CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"] = str(packaging / "link-linux.sh")
     local_sdk = env.get("CEF_PATH")
     local_notices = env.get("CEF_NOTICES")
     if local_notices and not local_sdk:

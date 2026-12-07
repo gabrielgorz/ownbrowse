@@ -21,6 +21,8 @@ case "$platform" in
     test "$(dpkg --print-architecture)" = amd64
     readelf -h "$stage/$name" | grep -q 'Advanced Micro Devices X86-64'
     readelf -d "$stage/$name" | grep -F '[$ORIGIN]'
+    first_needed=$(readelf -d "$stage/$name" | awk '/\(NEEDED\)/ && !seen++ {print $NF}')
+    test "$first_needed" = '[libcef.so]'
     deb="$work/deb"
     mkdir -p "$deb/DEBIAN" "$deb/usr/bin" "$deb/opt" "$deb/usr/share/applications"
     cp -a "$stage" "$deb/opt/$name"

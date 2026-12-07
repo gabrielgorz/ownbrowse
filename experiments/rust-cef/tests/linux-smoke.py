@@ -67,7 +67,8 @@ def probe(pid):
     evidence = []
     for proc in browser_processes(pid):
         try:
-            args = (proc / "cmdline").read_bytes().split(b"\0")
+            # Zygote children can rewrite argv into a single padded process title.
+            args = (proc / "cmdline").read_bytes().replace(b"\0", b" ").split()
             if b"--type=renderer" not in args:
                 continue
             renderer = status(proc.name)
@@ -87,6 +88,18 @@ def probe(pid):
         except (FileNotFoundError, ProcessLookupError):
             continue
     return browser.get("NSpid"), evidence
+
+
+def process_summary(pid):
+    for proc in browser_processes(pid):
+        try:
+            p = status(proc.name)
+            args = (proc / "cmdline").read_bytes().replace(b"\0", b" ").split()
+            kinds = [arg.decode(errors="replace") for arg in args if arg.startswith(b"--type=")]
+            print(f"candidate PID={proc.name} PPid={p.get('PPid')} NSpid={p.get('NSpid')} "
+                  f"Seccomp={p.get('Seccomp')} NoNewPrivs={p.get('NoNewPrivs')} types={kinds}", flush=True)
+        except OSError as error:
+            print(f"candidate PID={proc.name} could not be inspected ({error.strerror})", flush=True)
 
 
 def stop(proc):
@@ -168,6 +181,7 @@ if (typeof ownbrowse === 'undefined' && typeof cefQuery === 'undefined') {
                     browser_ns, renderers = probe(proc.pid)
                     print(f"browser NSpid={browser_ns}, renderers={renderers}", flush=True)
                     if not renderers or not all(renderer["ok"] for renderer in renderers):
+                        process_summary(proc.pid)
                         raise RuntimeError("renderer sandbox evidence missing or insufficient")
                 finally:
                     try:

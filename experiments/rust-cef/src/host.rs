@@ -12,6 +12,8 @@ thread_local! {
     pub static HISTORY: RefCell<Option<crate::history::History>> = const { RefCell::new(None) };
     pub static DATA_DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     pub static PREFERENCES: RefCell<crate::preferences::Preferences> = RefCell::new(crate::preferences::Preferences::default());
+    pub static NOTES: RefCell<crate::notes::Notes> = RefCell::new(crate::notes::Notes::default());
+    pub static ARCHIVE: RefCell<crate::archive::Archive> = RefCell::new(crate::archive::Archive::default());
     static DOWNLOADS: crate::downloads::Downloads = crate::downloads::Downloads::default();
     static TERMINAL: RefCell<Option<crate::terminal::Terminal>> = const { RefCell::new(None) };
     static TERMINAL_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
@@ -135,6 +137,9 @@ enum Action {
     AnswerPermission(crate::permissions::Answer),
     Preferences {},
     SetPreferences(crate::preferences::Preferences),
+    Note {},
+    SetNote { url: String, text: String },
+    ReopenTab {},
     Navigate { url: String },
     Search { query: String },
     Back {},
@@ -196,6 +201,38 @@ struct Lab {
 impl Lab {
     fn content_browser(&self, tab: usize) -> Option<Browser> {
         self.views.get(tab.checked_add(1)?)?.browser()
+    }
+
+    fn live_url(&self, tab: usize) -> Option<String> {
+        let frame = self.content_browser(tab)?.main_frame()?;
+        web_url(&CefString::from(&frame.url()).to_string())
+    }
+
+    fn new_tab(&mut self, private: bool) -> Result<(), &'static str> {
+        if self.state.urls.len() >= MAX_TABS { return Err("Tab limit reached"); }
+        let window = View::from(&self.views[0]).window().ok_or("Window unavailable")?;
+        let downloads = if private { crate::downloads::Downloads::default() } else { DOWNLOADS.with(Clone::clone) };
+        let (view, broker) = if private {
+            let mut context = request_context_create_context(Some(&RequestContextSettings::default()), None)
+                .ok_or("Cannot create private context")?;
+            let route = crate::permissions::State::for_context(context.clone(), true);
+            (site_view(&mut context, true, &route, downloads.clone()), route.0)
+        } else {
+            (site_view(&mut self.content_context, false, &self.normal_permissions, downloads.clone()), self.normal_permissions.0.clone())
+        };
+        let view = view.ok_or("Cannot create tab view")?;
+        let pane = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1)
+            .ok_or("Cannot attach tab view")?;
+        self.views.push(view);
+        self.panes.push(pane);
+        self.state.tab = self.state.urls.len();
+        self.state.urls.push(String::new());
+        self.state.private_tabs.push(private);
+        self.tab_permissions.push(broker);
+        self.tab_downloads.push(downloads);
+        self.suspended.push(None);
+        self.state.split = false;
+        Ok(())
     }
 
     fn save_session(&mut self) -> Result<String, &'static str> {
@@ -325,8 +362,11 @@ fn command(browser: Option<Browser>, frame: Option<Frame>, request: &str) -> Res
     let mut answer = None;
     let response = LAB.with_borrow_mut(|lab| {
         let lab = lab.as_mut().ok_or("Window unavailable")?;
-        if request.len() > 8192 { return Err("Request too large"); }
+        if request.len() > 128 * 1024 { return Err("Request too large"); }
         let action = serde_json::from_str::<Action>(request).map_err(|_| "Unknown action or invalid payload")?;
+        if request.len() > 8192 && !matches!(action, Action::SetNote { .. }) {
+            return Err("Request too large");
+        }
         match action {
             Action::State {} => return lab.shell_state(),
             Action::Favorites {} => {
@@ -399,38 +439,46 @@ fn command(browser: Option<Browser>, frame: Option<Frame>, request: &str) -> Res
                 PREFERENCES.with(|slot| slot.replace(preferences));
                 return Ok(reply);
             }
-            Action::NewTab {} | Action::NewPrivateTab {} => {
+            Action::Note {} | Action::SetNote { .. } => {
+                if lab.state.private_tabs[lab.state.tab] { return Err("Notes unavailable in private tabs"); }
+                let url = lab.live_url(lab.state.tab).ok_or("No page for a note")?;
+                return NOTES.with_borrow_mut(|notes| {
+                    if let Action::SetNote { url: expected, text } = action {
+                        if url != expected { return Err("The page changed before saving the note"); }
+                        notes.set(&url,&text).map_err(|_| "Cannot save note")?;
+                    }
+                    serde_json::to_string(&serde_json::json!({"url":url,"text":notes.get(&url).unwrap_or_default()}))
+                        .map_err(|_| "Cannot encode note")
+                });
+            }
+            Action::ReopenTab {} => {
+                if lab.state.private_tabs[lab.state.tab] { return Err("Archive unavailable in private tabs"); }
                 if lab.state.urls.len() >= MAX_TABS { return Err("Tab limit reached"); }
-                let window = View::from(&lab.views[0]).window().ok_or("Window unavailable")?;
-                let private = matches!(action, Action::NewPrivateTab {});
-                let downloads = if private { crate::downloads::Downloads::default() } else { DOWNLOADS.with(Clone::clone) };
-                let (view, broker) = if private {
-                    let mut context = request_context_create_context(Some(&RequestContextSettings::default()), None)
-                        .ok_or("Cannot create private context")?;
-                    let route = crate::permissions::State::for_context(context.clone(), true);
-                    (site_view(&mut context, true, &route, downloads.clone()), route.0)
-                } else {
-                    (site_view(&mut lab.content_context, false, &lab.normal_permissions, downloads.clone()), lab.normal_permissions.0.clone())
-                };
-                let view = view.ok_or("Cannot create tab view")?;
-                let pane = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1)
-                    .ok_or("Cannot attach tab view")?;
-                lab.views.push(view);
-                lab.panes.push(pane);
-                lab.state.tab = lab.state.urls.len();
-                lab.state.urls.push(String::new());
-                lab.state.private_tabs.push(private);
-                lab.tab_permissions.push(broker);
-                lab.tab_downloads.push(downloads);
-                lab.suspended.push(None);
-                lab.state.split = false;
+                let tab = ARCHIVE.with_borrow_mut(|archive| archive.reopen()).map_err(|_| "Cannot read closed tabs")?
+                    .ok_or("No closed tab")?;
+                if let Err(error) = lab.new_tab(false) {
+                    let _ = ARCHIVE.with_borrow_mut(|archive| archive.record(&tab.url, &tab.title, tab.space, false));
+                    return Err(error);
+                }
+                lab.state.urls[lab.state.tab] = tab.url.clone();
+                lab.suspended[lab.state.tab] = Some(tab.url);
+                navigation = lab.wake(lab.state.tab)?;
+            }
+            Action::NewTab {} | Action::NewPrivateTab {} => {
+                lab.new_tab(matches!(action, Action::NewPrivateTab {}))?;
             }
             Action::CloseTab { tab } => {
+                let save = lab.state.private_tabs.get(tab) == Some(&false)
+                    && lab.state.urls.len() > 1;
+                let url = save.then(|| lab.live_url(tab).or_else(|| lab.suspended[tab].clone())).flatten();
                 lab.state.close_tab(tab)?;
                 lab.tab_permissions.remove(tab);
                 lab.tab_downloads.remove(tab);
                 lab.suspended.remove(tab);
                 closed = Some((lab.panes.remove(tab), lab.views.remove(tab + 1)));
+                if let Some(url) = url {
+                    let _ = ARCHIVE.with_borrow_mut(|archive| archive.record(&url, "", crate::spaces::NormalSpaceId(1), false));
+                }
             }
             Action::Select { tab } => {
                 lab.state.select(tab)?;

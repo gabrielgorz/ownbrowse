@@ -46,6 +46,12 @@ const ptBR = {
   "Clipboard": "Área de transferência",
   "MIDI system exclusive": "Mensagens MIDI exclusivas de sistema",
   "Close active tab": "Fechar aba ativa",
+  "Reopen closed tab": "Reabrir aba fechada",
+  "Page note": "Nota da página",
+  "Load note for this page": "Carregar nota desta página",
+  "Save note": "Salvar nota",
+  "Note saved.": "Nota salva.",
+  "Note action failed.": "Não foi possível concluir a ação na nota.",
   "Split": "Dividir",
   "Favorites": "Favoritos",
   "Saved spaces": "Espaços salvos",
@@ -168,6 +174,8 @@ const downloadsButton = $("#downloads");
 const downloadsPanel = $("#downloads-panel");
 const permissionsPanel = $("#permissions-panel");
 const closeTab = $("#close-tab");
+const reopenTab = $("#reopen-tab");
+let noteUrl;
 const maxTabs = 16;
 let tabButtons = [];
 const split = $("#split");
@@ -213,6 +221,10 @@ function updateNavigation() {
   downloadsButton.disabled = !state;
   $("#private-indicator").hidden = !isPrivate();
   $("#history-clear").disabled = isPrivate();
+  reopenTab.disabled = !state || isPrivate() || state.urls.length >= maxTabs || busy;
+  $("#note-open").disabled = !current?.url || isPrivate();
+  $("#note-text").disabled = !noteUrl || noteUrl !== current?.url || isPrivate();
+  $("#note-save").disabled = $("#note-text").disabled;
   $("#favorite-actions").hidden = !canEditFavorites();
   $("#save-current-page").disabled = !canEditFavorites() || !current?.url || !favoritesSnapshot;
   for (const editor of document.querySelectorAll("#favorites-content .favorite-editor")) {
@@ -366,6 +378,9 @@ function tabAction(action, event) {
   return request(action, closing ? { tab: state.tab } : {});
 }
 newTab.addEventListener("click", () => tabAction("new_tab"));
+reopenTab.addEventListener("click", () => {
+  if (!reopenTab.disabled) return request("reopen_tab", {});
+});
 newPrivateTab.addEventListener("click", () => tabAction("new_private_tab"));
 closeTab.addEventListener("click", () => tabAction("close_tab"));
 split.addEventListener("click", () => {
@@ -736,6 +751,10 @@ toolsPanel.addEventListener("keydown", event => {
 document.addEventListener("keydown", event => {
   if (!(event.metaKey || event.ctrlKey) || event.altKey || event.defaultPrevented) return;
   const key = event.key.toLowerCase();
+  if (event.shiftKey && key === "t" && !reopenTab.disabled) {
+    event.preventDefault();
+    return request("reopen_tab", {});
+  }
   if (!event.shiftKey && key === "t") return tabAction("new_tab", event);
   if (!event.shiftKey && key === "w") return tabAction("close_tab", event);
   if (key === "f" && !findText.disabled) {
@@ -776,6 +795,32 @@ $("#history-search").addEventListener("submit", event => {
 });
 $("#history-clear").addEventListener("click", () => {
   if (state && !busy && !isPrivate()) return history("clear_history", {});
+});
+
+$("#note-open").addEventListener("click", async () => {
+  if ($("#note-open").disabled) return;
+  const tab = state.tab;
+  const url = state.navigation[tab].url;
+  try {
+    const note = await bridge.request("note", {});
+    if (state.tab !== tab || state.navigation[tab].url !== url || note.url !== url || isPrivate()) return;
+    noteUrl = url;
+    $("#note-text").value = note.text;
+    $("#note-status").textContent = "";
+    updateNavigation();
+    $("#note-text").focus();
+  } catch {
+    $("#note-status").textContent = tr("Note action failed.");
+  }
+});
+$("#note-save").addEventListener("click", async () => {
+  if ($("#note-save").disabled) return;
+  try {
+    await bridge.request("set_note", { url: noteUrl, text: $("#note-text").value });
+    $("#note-status").textContent = tr("Note saved.");
+  } catch {
+    $("#note-status").textContent = tr("Note action failed.");
+  }
 });
 
 const permissionLabels = {

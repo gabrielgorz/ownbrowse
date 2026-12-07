@@ -437,7 +437,8 @@ test("tab shortcuts respect capacity, the last tab, and extra modifiers", async 
   await get("#split").events.click();
   assert.deepEqual(calls, [["state", {}]]);
   assert.equal(await key("w", { metaKey: true }), false);
-  assert.equal(await key("T", { ctrlKey: true, shiftKey: true }), false);
+  assert.equal(await key("T", { ctrlKey: true, shiftKey: true }), true);
+  assert.deepEqual(calls.at(-1), ["reopen_tab", {}]);
   assert.equal(await key("t", { ctrlKey: true }), true);
   assert.deepEqual(calls.at(-1), ["new_tab", {}]);
   assert.equal(await key("w", { metaKey: true }), true);

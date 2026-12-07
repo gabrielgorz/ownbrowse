@@ -63,12 +63,12 @@ trait IntoMask {
 }
 impl IntoMask for MediaAccessPermissionTypes {
     fn mask(self) -> u32 {
-        self.get_raw()
+        self.get_raw() as u32
     }
 }
 impl IntoMask for PermissionRequestTypes {
     fn mask(self) -> u32 {
-        self.get_raw()
+        self.get_raw() as u32
     }
 }
 
@@ -441,14 +441,14 @@ mod tests {
         assert!(kinds(0, MEDIA).is_none());
         assert!(
             kinds(
-                MediaAccessPermissionTypes::DEVICE_AUDIO_CAPTURE.get_raw() | (1 << 31),
+                MediaAccessPermissionTypes::DEVICE_AUDIO_CAPTURE.mask() | (1 << 31),
                 MEDIA
             )
             .is_none()
         );
         assert!(
             kinds(
-                MediaAccessPermissionTypes::DESKTOP_VIDEO_CAPTURE.get_raw(),
+                MediaAccessPermissionTypes::DESKTOP_VIDEO_CAPTURE.mask(),
                 MEDIA
             )
             .is_none()

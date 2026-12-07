@@ -4,12 +4,14 @@ use std::{path::PathBuf, process::ExitCode};
 use std::ptr;
 
 mod assets;
+mod archive;
 #[cfg_attr(windows, path = "agent_bridge_windows.rs")]
 mod agent_bridge;
 mod downloads;
 mod favorites;
 mod history;
 mod host;
+mod notes;
 mod page_tools;
 mod permissions;
 mod preferences;
@@ -20,6 +22,8 @@ mod spaces;
 mod vault;
 #[cfg(all(test, feature = "native-vault"))]
 mod vault_native;
+#[cfg(all(test, feature = "native-vault"))]
+mod vault_worker;
 #[cfg_attr(windows, path = "terminal_windows.rs")]
 mod terminal;
 #[cfg(target_os = "macos")]
@@ -129,6 +133,12 @@ fn run(args: &MainArgs, sandbox_info: *mut u8) -> i32 {
             return 1;
         };
         host::PREFERENCES.with(|slot| slot.replace(preferences));
+        let (Ok(notes), Ok(archive)) = (notes::Notes::open(&dir), archive::Archive::open(&dir)) else {
+            eprintln!("Cannot read Ownbrowse CEF notes or archive");
+            return 1;
+        };
+        host::NOTES.with(|slot| slot.replace(notes));
+        host::ARCHIVE.with(|slot| slot.replace(archive));
         match spaces::load(&dir) {
             Ok(saved) => { host::SESSION.with(|slot| slot.replace(Some(spaces::snapshot(&saved)))); }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

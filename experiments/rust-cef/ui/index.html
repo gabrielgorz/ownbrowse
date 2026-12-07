@@ -18,6 +18,7 @@
         <button id="new-private-tab" type="button" aria-disabled="true" data-tr>New private tab</button>
         <button id="downloads" type="button" aria-expanded="false" aria-controls="downloads-panel" disabled data-tr>Downloads</button>
         <button id="close-tab" type="button" aria-disabled="true" aria-label="Close active tab" title="Close active tab">×</button>
+        <button id="reopen-tab" type="button" aria-label="Reopen closed tab" title="Reopen closed tab" disabled>↶</button>
         <button id="split" type="button" aria-pressed="false" aria-disabled="true" data-tr>Split</button>
         <button id="favorites" type="button" aria-expanded="false" aria-controls="favorites-panel" disabled data-tr>Favorites</button>
         <button id="sessions" type="button" aria-expanded="false" aria-controls="sessions-panel" disabled data-tr>Saved spaces</button>
@@ -114,6 +115,13 @@
     </aside>
     <aside id="page-tools-panel" class="workspace-panel" aria-labelledby="page-tools-heading" hidden>
       <h2 id="page-tools-heading" data-tr>Page tools</h2>
+      <details>
+        <summary data-tr>Page note</summary>
+        <button id="note-open" type="button" data-tr>Load note for this page</button>
+        <textarea id="note-text" rows="4" maxlength="20000" aria-label="Page note" disabled></textarea>
+        <button id="note-save" type="button" disabled data-tr>Save note</button>
+        <p id="note-status" role="status"></p>
+      </details>
       <form id="page-find">
         <input id="page-find-text" type="search" maxlength="200" aria-label="Find in page" placeholder="Find in page">
         <button id="page-find-back" type="button" title="Previous match" aria-label="Previous match">↑</button>

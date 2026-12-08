@@ -1,5 +1,6 @@
 """Exercise lazy restore, split recovery, idle tabs and private renderer death in a temporary profile."""
 from macos_bundle import app_executable
+from macos_page_click import build_click
 import http.server
 import json
 import os
@@ -119,9 +120,25 @@ def renderers(parent):
     return result
 
 
+def renderer_times(parent):
+    pids = renderers(parent)
+    if not pids:
+        return {}
+    rows = subprocess.run(["ps", "-p", ",".join(map(str, pids)), "-o", "pid=,time="],
+                          text=True, capture_output=True, check=True).stdout.splitlines()
+    result = {}
+    for row in rows:
+        pid, cpu_time = row.split()
+        seconds = 0.0
+        for unit in cpu_time.split(":"):
+            seconds = 60 * seconds + float(unit)
+        result[int(pid)] = seconds
+    return result
+
+
 def run(app):
-    hits, errors, baseline = [], [], set()
-    done, killed = threading.Event(), threading.Event()
+    hits, errors = [], []
+    done, killed, click_ready = threading.Event(), threading.Event(), threading.Event()
     private_cookie = []
     relaunches = []
 
@@ -132,22 +149,18 @@ def run(app):
             if url.path == "/failed" and "/allow" not in hits:
                 self.connection.shutdown(socket.SHUT_RDWR)
                 return
-            if url.path == "/before-crash":
-                baseline.update(renderers(proc.pid))
-            if url.path == "/crash" and not killed.is_set():
-                victims = renderers(proc.pid) - baseline
-                # Chromium can start a spare renderer alongside the new private context.
-                # Only signal renderer children created by this fixture after its shell and normal tabs existed.
-                if not 1 <= len(victims) <= 2:
-                    errors.append(f"could not identify the fixture private renderer: {victims}")
+            if url.path == "/kill-private" and not killed.is_set():
+                # Only the private document runs the bounded CPU loop below. Select that renderer by CPU time.
+                before = renderer_times(proc.pid)
+                time.sleep(.45)
+                after = renderer_times(proc.pid)
+                busy = [pid for pid in before.keys() & after.keys() if after[pid] - before[pid] > .20]
+                if len(busy) != 1:
+                    errors.append(f"could not identify the fixture private renderer: {busy}")
                     done.set()
                     return
                 killed.set()
-                for pid in victims:
-                    try:
-                        os.kill(pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                os.kill(busy[0], signal.SIGKILL)
                 return
             if url.path in {"/check-cookie", "/popup"}:
                 private_cookie.append(self.headers.get("Cookie"))
@@ -158,16 +171,23 @@ def run(app):
                 self.send_header("Set-Cookie", "private=fixture; Path=/")
             self.end_headers()
             self.wfile.write(f"<title>{url.path}</title>".encode())
+            if url.path == "/crash" and not killed.is_set():
+                self.wfile.write(b"""<script>setTimeout(() => {
+                    fetch('/kill-private'); const end = performance.now() + 3000;
+                    while (performance.now() < end) {}
+                }, 100)</script>""")
             if url.path == "/relaunch-source" and not relaunches:
                 relaunches.append(subprocess.Popen([app_executable(app), origin + "/external-second"],
                     env=fixture_env, stdout=log, stderr=log))
             if url.path == "/external-second" and self.headers.get("Cookie"):
                 errors.append("External URL received a private cookie")
             if url.path == "/popup-source":
-                self.wfile.write(b"""<a target="_blank" href="/popup" id="open">Open fixture</a><script>
+                self.wfile.write(b"""<a target="_blank" href="/popup" style="position:fixed;inset:0">Open fixture</a><script>
                     window.open("file:///not-a-page");
-                    document.getElementById("open").click();
+                    window.onload = () => requestAnimationFrame(() => requestAnimationFrame(() => fetch('/click-ready')));
                 </script>""")
+            if url.path == "/click-ready":
+                click_ready.set()
             if url.path.startswith("/done/"):
                 done.set()
             elif url.path == "/error":
@@ -180,6 +200,7 @@ def run(app):
     with tempfile.TemporaryDirectory(prefix="ownbrowse-tab-lifecycle-") as tmp, \
             http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site) as server:
         root = Path(tmp).resolve()
+        click = build_click(root)
         profile, home, ui = (root / name for name in ("profile", "home", "ui"))
         profile.mkdir(mode=0o700)
         home.mkdir(mode=0o700)
@@ -207,7 +228,9 @@ def run(app):
                 try:
                     deadline = time.monotonic() + 65
                     while not done.wait(.1) and proc.poll() is None and time.monotonic() < deadline:
-                        pass
+                        if click_ready.is_set():
+                            click_ready.clear()
+                            subprocess.run([click, str(proc.pid)], check=True, timeout=6)
                     log.flush()
                     assert done.is_set() and not errors, (phase, errors, hits[-25:], (root/"log").read_text(errors="replace")[-3000:])
                 finally:

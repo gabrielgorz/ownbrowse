@@ -48,6 +48,24 @@ mod platform {
         unsafe { msg_send![class, stringWithUTF8String: text.as_ptr()] }
     }
 
+    pub fn window_active(window: &cef::Window, content: &cef::Browser) -> bool {
+        use cef::{ImplBrowser, ImplBrowserHost, ImplWindow};
+        let Some(class) = AnyClass::get(c"NSApplication") else { return false };
+        unsafe {
+            let app: *mut AnyObject = msg_send![class, sharedApplication];
+            let active: Bool = msg_send![app, isActive];
+            let key: *mut AnyObject = msg_send![app, keyWindow];
+            if !active.as_bool() || key.is_null() { return false; }
+            // CEF hosts the selected page in a focusable overlay with its own Cocoa window.
+            [Some(window.window_handle()), content.host().map(|h| h.window_handle())]
+                .into_iter().flatten().any(|handle| {
+                    let Some(view) = handle.cast::<AnyObject>().as_ref() else { return false };
+                    let owner: *mut AnyObject = msg_send![view, window];
+                    owner == key
+                })
+        }
+    }
+
     pub fn alert(message: &str, button: Option<&str>, cancel: &str) -> bool {
         let Some(class) = AnyClass::get(c"NSAlert") else {
             return false;
@@ -371,3 +389,5 @@ mod platform {
     }
 }
 pub(crate) use platform::{alert, authenticate, clear, copy};
+#[cfg(target_os = "macos")]
+pub(crate) use platform::window_active;

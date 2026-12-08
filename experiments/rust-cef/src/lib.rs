@@ -77,7 +77,7 @@ wrap_app! {
                     .filter_map(|arg| arg.to_str().and_then(crate::policy::web_url)).enumerate() {
                     command.append_switch_with_value(Some(&format!("ownbrowse-open-{i}").as_str().into()), Some(&url.as_str().into()));
                 }
-                for switch in ["disable-background-networking", "disable-sync", "site-per-process"] {
+                for switch in ["disable-background-networking", "disable-extensions", "disable-sync", "site-per-process"] {
                     command.append_switch(Some(&switch.into()));
                 }
                 #[cfg(target_os = "linux")]
@@ -191,7 +191,6 @@ fn run(args: &MainArgs, sandbox_info: *mut u8) -> i32 {
         }
     };
     if let Some(ref dir) = data_dir {
-        let _ = ui_update::boot(dir);
         let Ok(preferences) = preferences::read(dir) else {
             eprintln!("Cannot read Ownbrowse CEF preferences");
             return 1;

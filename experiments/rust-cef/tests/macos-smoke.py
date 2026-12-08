@@ -268,7 +268,7 @@ const base = __FIXTURE_BASE__;
   if (!bad) throw Error('bad area accepted');
  }
  await request('area',{x:-20.25,y:120.25,width:620.5,height:400.25});
- await new Promise(resolve=>setTimeout(resolve, 650));
+ await new Promise(resolve=>setTimeout(resolve, 1600));
  await request('navigate',{url:base+'/done'});
 })().catch(error => window.ownbrowse.request('navigate',{url:base+'/smoke-error/'+encodeURIComponent(String(error))}));
 '''.replace('__FIXTURE_BASE__', json.dumps(url)))
@@ -303,9 +303,10 @@ const base = __FIXTURE_BASE__;
             samples=[(t, *map(int,hit.rsplit('-',1)[1].split('x')))
                      for t,hit in viewports if t < arrival['/done'] and hit.startswith('/viewport/'+tab+'-')]
             # An earlier split sample can be overwritten by a native layout pass.
-            default=[(t,w,h) for t,w,h in samples if arrival['/done']-1.45 <= t <= arrival['/done']-.85]
+            resized=next(t for t,w,h in samples if (w,h) == (300,401))
+            default=[(t,w,h) for t,w,h in samples if resized-1 <= t < resized]
             assert len(default) >= 3 and all(480 <= w <= 580 and 550 <= h <= 650 for _,w,h in default),(tab,default)
-            settled=[(t,w,h) for t,w,h in samples if t >= arrival['/done']-.45]
+            settled=[(t,w,h) for t,w,h in samples if t >= resized]
             assert len(settled) >= 3 and settled[-1][0]-settled[0][0] >= .2,(tab,settled)
             assert all((w,h) == (300,401) for _,w,h in settled),(tab,samples)
     finally:

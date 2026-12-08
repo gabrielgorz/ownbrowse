@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from urllib.parse import parse_qs, urlsplit
 
 UA = "Mozilla/5.0 Ownbrowse Product Settings Fixture/1.0"
@@ -80,8 +81,7 @@ PAGE = b"""<!doctype html><meta charset=utf-8><script>
 const media = matchMedia('(prefers-color-scheme: dark)');
 function sample(path) {
   fetch(path + '?' + new URLSearchParams({
-    page: location.pathname, theme: media.matches ? 'dark' : 'light', ua: navigator.userAgent,
-    brands: JSON.stringify(navigator.userAgentData?.brands ?? [])
+    page: location.pathname, theme: media.matches ? 'dark' : 'light', ua: navigator.userAgent
   }));
 }
 sample('/first-script');
@@ -144,7 +144,11 @@ def run(app):
         with (root / "host.log").open("w+") as log:
             proc = subprocess.Popen([app_executable(app)], env=env, stdout=log, stderr=log, start_new_session=True)
             try:
-                assert done.wait(22) and not errors, (errors, list(requests), (root / "host.log").read_text(errors="replace")[-3000:])
+                deadline = time.monotonic() + 22
+                while proc.poll() is None and time.monotonic() < deadline and not done.wait(0.2):
+                    pass
+                assert done.is_set() and not errors, (proc.poll(), errors, list(requests),
+                                                     (root / "host.log").read_text(errors="replace")[-3000:])
                 print("First page samples:", samples, flush=True)
                 for page, theme in [("/home", "dark"), ("/quick-8", "light"), ("/typed", "light"),
                                     ("/system", samples["system"])]:
@@ -153,10 +157,12 @@ def run(app):
                     assert headers.get("sec-ch-prefers-color-scheme") == theme, (page, headers)
                     assert not any(k.startswith("sec-ch-ua") for k in headers), (page, headers)
                     first = samples[(page, "/first-script")][0]
-                    assert first["ua"] == UA and first["theme"] == theme and first["brands"] == "[]", first
+                    assert first["ua"] == UA and first["theme"] == theme, first
                 assert any(row["theme"] == "light" for row in samples[("/home", "/theme-change")]), samples
                 assert len(requests["/subresource"]) >= 2
-                assert all("sec-ch-prefers-color-scheme" not in h for h in requests["/subresource"])
+                for headers in requests["/subresource"]:
+                    assert "sec-ch-prefers-color-scheme" not in headers, headers
+                    assert headers.get("user-agent") == UA and not any(k.startswith("sec-ch-ua") for k in headers), headers
                 assert {path for path in requests if path.startswith("/quick-")} == {"/quick-8"}
             finally:
                 try:

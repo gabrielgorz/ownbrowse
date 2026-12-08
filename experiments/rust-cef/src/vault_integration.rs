@@ -82,6 +82,14 @@ fn valid_token(token: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+fn take_departing_submit(
+    departing: &mut Option<(Target, Instant)>, name: &str, target: &Target, active: bool,
+) -> bool {
+    active && name == SUBMITTED && departing.take_if(|(known, until)| {
+        known == target && Instant::now() < *until
+    }).is_some()
+}
+
 fn token() -> Option<String> {
     let mut bytes = [0u8; 16];
     SystemRandom::new().fill(&mut bytes).ok()?;
@@ -194,6 +202,7 @@ pub(crate) struct Integration {
     worker: VaultWorker,
     policy: crate::vault_settings::Policy,
     documents: HashMap<i32, (Target, Frame)>,
+    departing_submit: Option<(Target, Instant)>,
     forms: HashSet<i32>,
     index: Option<Vec<Summary>>,
     capture: Option<(Target, String, Instant)>,
@@ -217,6 +226,7 @@ impl Integration {
             index: (!data_dir.join("cef-vault.json").try_exists()?).then(Vec::new),
             worker: VaultWorker::new(data_dir)?,
             documents: HashMap::new(),
+            departing_submit: None,
             forms: HashSet::new(),
             capture: None,
             inspecting: None,
@@ -255,9 +265,16 @@ impl Integration {
     }
 
     pub fn invalidate(&mut self, browser: i32, destination: Option<&str>) {
-        self.documents.remove(&browser);
+        let previous = self.documents.remove(&browser);
         self.forms.remove(&browser);
         let origin = destination.and_then(origin_of);
+        if self.departing_submit.as_ref().is_some_and(|(t, _)| t.browser == browser) {
+            self.departing_submit = None;
+        }
+        // BeforeBrowse can run before the renderer's submit IPC for the outgoing document.
+        if let Some((target, _)) = previous.filter(|(t, _)| Some(&t.origin) == origin.as_ref()) {
+            self.departing_submit = Some((target, Instant::now() + CAPTURE_TIMEOUT));
+        }
         let departing = |t: &Target| t.browser == browser && Some(&t.origin) != origin.as_ref();
         if self.offer.as_ref().is_some_and(|o| departing(&o.target)) {
             self.offer = None;
@@ -281,6 +298,7 @@ impl Integration {
     }
 
     pub fn cancel_delivery(&mut self) {
+        self.departing_submit = None;
         self.offer = None;
         self.inspecting = None;
         self.queued = None;
@@ -601,11 +619,8 @@ impl Integration {
                 .insert(target.browser, (target, frame.clone()));
             return true;
         }
-        if !self
-            .documents
-            .get(&target.browser)
-            .is_some_and(|(known, _)| known == &target)
-        {
+        let current = self.documents.get(&target.browser).is_some_and(|(known, _)| known == &target);
+        if !current && !take_departing_submit(&mut self.departing_submit, &name, &target, active) {
             return true;
         }
         if name == FORM_STATE {
@@ -1092,6 +1107,9 @@ mod tests {
             token: "0123456789abcdef0123456789abcdef".into(),
         };
         assert!(original.matches(&original));
+        let mut departing = Some((original.clone(), Instant::now() + CAPTURE_TIMEOUT));
+        assert!(!take_departing_submit(&mut departing, CAPTURED, &original, true));
+        assert!(!take_departing_submit(&mut departing, SUBMITTED, &original, false));
         for other in [
             Target {
                 browser: 2,
@@ -1111,7 +1129,12 @@ mod tests {
             },
         ] {
             assert!(!original.matches(&other));
+            assert!(!take_departing_submit(&mut departing, SUBMITTED, &other, true));
         }
+        assert!(take_departing_submit(&mut departing, SUBMITTED, &original, true));
+        assert!(!take_departing_submit(&mut departing, SUBMITTED, &original, true));
+        let mut expired = Some((original.clone(), Instant::now()));
+        assert!(!take_departing_submit(&mut expired, SUBMITTED, &original, true));
     }
 
     #[test]

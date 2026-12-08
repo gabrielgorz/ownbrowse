@@ -1659,7 +1659,11 @@ fn vault_state() -> String {
 
 #[cfg(feature = "native-vault")]
 fn vault_window_active() -> bool {
-    LAB.with_borrow(|slot| slot.as_ref().and_then(|l| l.window()).is_some_and(|w| w.is_active() != 0))
+    let Some(window) = LAB.with_borrow(|slot| slot.as_ref().and_then(|l| l.window())) else { return false };
+    #[cfg(target_os = "macos")]
+    { active_vault_browser().is_some_and(|content| crate::vault_dialog::window_active(&window, &content)) }
+    #[cfg(not(target_os = "macos"))]
+    { window.is_active() != 0 }
 }
 
 #[cfg(feature = "native-vault")]
@@ -1993,7 +1997,7 @@ wrap_client! {
             Some(Lifetime::new(self.router.clone(), self.permissions.as_ref().map(|route| route.0.clone()), self.identity.clone()))
         }
         fn request_handler(&self) -> Option<RequestHandler> {
-            Some(Navigation::new(self.router.clone(), self.permissions.as_ref().map(|route| route.0.clone())))
+            Some(Navigation::new(self.router.clone(), self.permissions.as_ref().map(|route| route.0.clone()), self.identity.is_some()))
         }
         fn frame_handler(&self) -> Option<FrameHandler> {
             self.permissions.as_ref().map(|route| PermissionFrames::new(route.0.clone()))
@@ -2150,7 +2154,7 @@ wrap_load_handler! {
 }
 
 wrap_request_handler! {
-    struct Navigation { router: Option<Arc<BrowserSideRouter>>, permissions: Option<Rc<crate::permissions::State>> }
+    struct Navigation { router: Option<Arc<BrowserSideRouter>>, permissions: Option<Rc<crate::permissions::State>>, custom_ua: bool }
     impl RequestHandler {
         fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>, _gesture: i32, _redirect: i32) -> i32 {
             let Some(request) = request else { return 1 };
@@ -2193,7 +2197,7 @@ wrap_request_handler! {
         }
         fn resource_request_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut Request>, navigation: i32, _download: i32, _initiator: Option<&CefString>, _disable_default: Option<&mut i32>) -> Option<ResourceRequestHandler> {
             if self.router.is_some() { Some(assets::OfflineShell::new()) }
-            else if navigation != 0 { Some(product_settings::SiteTheme::new()) }
+            else if navigation != 0 || self.custom_ua { Some(product_settings::SiteHeaders::new(navigation != 0, self.custom_ua)) }
             else { None }
         }
         fn on_render_process_terminated(&self, browser: Option<&mut Browser>, _status: TerminationStatus, _error: i32, _message: Option<&CefString>) {
@@ -2662,6 +2666,8 @@ wrap_browser_process_handler! {
             1
         }
         fn on_context_initialized(&self) {
+            // A URL handoff from a second process must not consume a pending update's boot attempt.
+            DATA_DIR.with_borrow(|dir| dir.as_deref().and_then(crate::ui_update::boot));
             for arg in std::env::args_os().skip(1).take(32) {
                 if let Some(raw) = arg.to_str() { queue_external_url(raw); }
             }

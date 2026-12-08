@@ -143,7 +143,7 @@ wrap_task! {
 
 pub(crate) fn set_identity(browser: &Browser, ua: &str, url: &str) {
     let (Some(host), Some(mut params)) = (browser.host(), dictionary_value_create()) else { return };
-    // No metadata: Chromium suppresses the client hints instead of contradicting the override.
+    // Change the renderer and the request identity together. Client hints are filtered below.
     if params.set_string(Some(&"userAgent".into()), Some(&ua.into())) == 0 { return; }
     let Some(observer) = host.add_dev_tools_message_observer(Some(&mut IdentityObserver::new())) else { return };
     let id = browser.identifier();
@@ -168,11 +168,32 @@ pub(crate) fn forget_identity(browser: i32) {
     IDENTITIES.with_borrow_mut(|map| map.remove(&browser));
 }
 
+fn without_ua_hints(request: &Request) {
+    let (Some(mut incoming), Some(mut outgoing)) = (string_multimap_alloc(), string_multimap_alloc()) else { return };
+    request.header_map(Some(&mut incoming));
+    let mut changed = false;
+    let mut key = CefString::default();
+    let mut value = CefString::default();
+    for i in 0..string_multimap_size(Some(&mut incoming)) {
+        if string_multimap_key(Some(&mut incoming), i, Some(&mut key)) == 0 { return; }
+        if key.to_string().to_ascii_lowercase().starts_with("sec-ch-ua") {
+            changed = true;
+        } else if string_multimap_value(Some(&mut incoming), i, Some(&mut value)) == 0
+            || string_multimap_append(Some(&mut outgoing), Some(&key), Some(&value)) == 0
+        {
+            return;
+        }
+    }
+    if changed { request.set_header_map(Some(&mut outgoing)); }
+}
+
 wrap_resource_request_handler! {
-    pub(crate) struct SiteTheme;
+    pub(crate) struct SiteHeaders { navigation: bool, custom_ua: bool }
     impl ResourceRequestHandler {
         fn on_before_resource_load(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _callback: Option<&mut Callback>) -> ReturnValue {
-            if let Some(request) = request {
+            let Some(request) = request else { return ReturnValue::CONTINUE };
+            if self.custom_ua { without_ua_hints(request); }
+            if self.navigation {
                 let raw = CefString::from(&request.url()).to_string();
                 if let Ok(url) = url::Url::parse(&raw)
                     && (url.scheme() == "https" || url.scheme() == "http"

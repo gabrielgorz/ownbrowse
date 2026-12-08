@@ -1,5 +1,6 @@
 """Exercise native page controls on localhost with a fresh CEF profile."""
 from macos_bundle import app_executable
+from macos_page_click import build_click
 import http.server
 import json
 import os
@@ -34,9 +35,10 @@ DRIVER = """
   const prefs = await req('preferences');
   if (PHASE === 1) {
     await go(A + '/compat', 1);
-    await wait('PDF viewer in same-origin frame', async () => (await req('state')).navigation.some(n => n.title === 'Inline PDF ready'));
+    await wait('identity in JS', async () => (await req('state')).navigation.some(n => n.title === 'Identity ready'));
     await go(A + '/fixture.pdf', 1);
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await wait('link in rendered PDF', async () => (await req('state')).urls.includes(A + '/pdf-link'));
+    await req('select', {tab:0});
     if ((await req('downloads')).length !== 0) throw Error('PDF became a download');
     await go(A + '/start', 1);
     await zoom(1); await zoom(1);
@@ -83,38 +85,30 @@ def quit_app(proc):
                 proc.wait()
 
 
-def run(app):
-    events, user_agents = [], {}
+def linked_pdf(link):
     objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
-               b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>/Contents 4 0 R>>"]
+               b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>/Contents 4 0 R/Annots[5 0 R]>>"]
     content = b"0.1 0.85 0.27 rg 0 0 300 300 re f"
     objects.append(b"<</Length %d>>\nstream\n" % len(content) + content + b"\nendstream")
+    objects.append(b"<</Type/Annot/Subtype/Link/Rect[0 0 300 300]/Border[0 0 0]/A<</S/URI/URI(" + link.encode("ascii") + b")>>>>")
     pdf = b"%PDF-1.4\n"
     offsets = [0]
     for i, obj in enumerate(objects, 1):
         offsets.append(len(pdf))
         pdf += b"%d 0 obj\n" % i + obj + b"\nendobj\n"
     xref = len(pdf)
-    pdf += b"xref\n0 5\n0000000000 65535 f \n"
+    pdf += b"xref\n0 6\n0000000000 65535 f \n"
     pdf += b"".join(b"%010d 00000 n \n" % offset for offset in offsets[1:])
-    pdf += b"trailer\n<</Root 1 0 R/Size 5>>\nstartxref\n%d\n%%%%EOF\n" % xref
-    compat = b"""<title>Checking PDF</title><iframe src="/fixture.pdf"></iframe><script>
+    pdf += b"trailer\n<</Root 1 0 R/Size 6>>\nstartxref\n%d\n%%%%EOF\n" % xref
+    return pdf
+
+
+def run(app):
+    events, user_agents = [], {}
+    compat = b"""<script>
       const ua = navigator.userAgentData.toJSON();
-      fetch('/identity?' + new URLSearchParams({ua:navigator.userAgent,...ua,brands:JSON.stringify(ua.brands)}));
-      const frame = document.querySelector('iframe');
-      // Chromium's PDF scripting API reports success only after the PDF has loaded in its viewer.
-      const listen = setInterval(() => {
-        const viewer = frame.contentWindow.frames[0] || frame.contentWindow;
-        viewer.postMessage({type:'initialize'}, '*');
-      }, 100);
-      addEventListener('message', event => {
-        if (event.origin !== 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai' ||
-            event.data?.type !== 'documentLoaded' || event.data.load_state !== 'success') return;
-        if (navigator.pdfViewerEnabled && frame.contentDocument?.contentType === 'application/pdf') {
-          clearInterval(listen);
-          document.title = 'Inline PDF ready';
-        }
-      });
+      fetch('/identity?' + new URLSearchParams({ua:navigator.userAgent,...ua,brands:JSON.stringify(ua.brands)}))
+        .then(() => document.title = 'Identity ready');
     </script>"""
 
     class Site(http.server.BaseHTTPRequestHandler):
@@ -142,6 +136,8 @@ def run(app):
         for server in (first, second):
             threading.Thread(target=server.serve_forever, daemon=True).start()
         a, b = [f"http://127.0.0.1:{s.server_port}" for s in (first, second)]
+        pdf = linked_pdf(a + "/pdf-link")
+        click = build_click(root)
         (ui / "index.html").write_text('<script src="fixture.js" defer></script>')
         env = dict(PATH=os.defpath, HOME=str(home), TMPDIR=tmp, OWNBROWSE_CEF_DATA_DIR=str(data),
                    OWNBROWSE_CEF_UI_DIR=str(ui))
@@ -152,8 +148,15 @@ def run(app):
                 proc = subprocess.Popen([app_executable(app)], env=env, stdout=log, stderr=log)
                 try:
                     until = time.monotonic() + 30
+                    next_click = None
                     while time.monotonic() < until and proc.poll() is None and not any(
                             path == "/done" or path.startswith("/error/") for path in events):
+                        if phase == 1 and "/fixture.pdf" in events and "/pdf-link" not in events:
+                            if next_click is None:
+                                next_click = time.monotonic() + .7
+                            elif time.monotonic() >= next_click:
+                                subprocess.run([click, str(proc.pid)], check=True, timeout=6)
+                                next_click = time.monotonic() + .5
                         time.sleep(.1)
                 finally:
                     quit_app(proc)

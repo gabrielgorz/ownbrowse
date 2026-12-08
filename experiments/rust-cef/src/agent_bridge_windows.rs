@@ -256,6 +256,18 @@ impl Drop for AgentBridge {
 // The fixed bootstrap cannot load the sidecar until Node is in the kill-on-close job.
 const BOOTSTRAP: &str = "const input=process.stdin;function start(){const b=input.read(1);if(!b)return;input.off('readable',start);if(b[0]!==1)process.exit(1);require(process.argv[1]);}input.on('readable',start);";
 
+// Node's CommonJS resolver cannot traverse the Rust verbatim drive prefix.
+fn ordinary_drive_path(path: &Path) -> io::Result<std::ffi::OsString> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let wide: Vec<_> = path.as_os_str().encode_wide().collect();
+    let prefix: Vec<_> = r"\\?\".encode_utf16().collect();
+    if wide.starts_with(&prefix) && wide.get(5) == Some(&(b':' as u16)) {
+        Ok(std::ffi::OsString::from_wide(&wide[4..]))
+    } else {
+        Err(io::ErrorKind::InvalidInput.into())
+    }
+}
+
 fn open(node: &Path, bundle: &Path, root: &Path, provider: Provider) -> io::Result<(Child, Job)> {
     let node = node.canonicalize()?;
     if !node.is_file()
@@ -304,8 +316,8 @@ fn open(node: &Path, bundle: &Path, root: &Path, provider: Provider) -> io::Resu
     }
     let mut child = command
         .args(["-e", BOOTSTRAP, "--"])
-        .arg(script)
-        .arg(root)
+        .arg(ordinary_drive_path(&script)?)
+        .arg(ordinary_drive_path(&root)?)
         .arg(provider.name())
         .current_dir(bundle)
         .stdin(Stdio::piped())

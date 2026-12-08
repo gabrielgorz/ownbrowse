@@ -17,6 +17,8 @@ const MAX_OUTPUT: usize = 65536;
 const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x0008_0000;
 const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
 const PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: usize = 0x0002_0016;
+const STARTF_USESTDHANDLES: u32 = 0x0000_0100;
+const INVALID_HANDLE_VALUE: RawHandle = -1isize as RawHandle;
 
 #[repr(C)]
 struct Coord {
@@ -30,7 +32,8 @@ struct StartupInfoEx {
     reserved: *mut u16,
     desktop: *mut u16,
     title: *mut u16,
-    position_size_fill_and_flags: [u32; 8],
+    position_size_and_fill: [u32; 7],
+    flags: u32,
     show_window: u16,
     reserved_size: u16,
     reserved_bytes: *mut u8,
@@ -309,10 +312,14 @@ impl Terminal {
                 null_mut(),
             )
         })?;
-        // The unused Win32 fields are null/zero; cb includes the extended structure.
         let mut startup: StartupInfoEx = unsafe { std::mem::zeroed() };
         startup.cb = size_of::<StartupInfoEx>() as u32;
         startup.attributes = attrs.as_ptr();
+        // Let ConPTY supply stdio instead of copying the parent's redirected handles.
+        startup.flags = STARTF_USESTDHANDLES;
+        startup.std_input = INVALID_HANDLE_VALUE;
+        startup.std_output = INVALID_HANDLE_VALUE;
+        startup.std_error = INVALID_HANDLE_VALUE;
         let mut process: ProcessInfo = unsafe { std::mem::zeroed() };
         checked(unsafe {
             CreateProcessW(
@@ -463,13 +470,13 @@ mod tests {
         let mut terminal = Terminal::spawn(&cmd, " /d /q", &cwd, &env)?;
         assert!(terminal.running());
         assert!(terminal.write(&"x".repeat(MAX_INPUT + 1)).is_err());
-        terminal.write("set OB_PROOF=proof\necho PTY_%OB_PROOF%\n")?;
+        terminal.write("set OB_PROOF=proof\necho PTY_%OB_PROOF%\nexit\n")?;
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut text = String::new();
         loop {
             let packet = terminal.poll();
             text.push_str(&packet.text);
-            if text.contains("PTY_proof") || !packet.running {
+            if !packet.running {
                 break;
             }
             assert!(Instant::now() < deadline, "shell did not exit: {text:?}");

@@ -202,3 +202,127 @@ header:has(#plugin-location:not([hidden])) :is(#navigation, #custom-navigation) 
 #import-options label { display: block; }
 
 :root[data-mac-buttons="true"][data-mac-fullscreen="false"] .toolbar { padding-inline-start: 74px; }
+
+/* Keep navigation prominent and let the sidebar carry the active space. */
+:root { --radius: 8px; }
+.toolbar { justify-content: flex-start; }
+.toolbar > #toolbar-controls { margin-inline-start: auto; }
+.toolbar .brand { margin-inline-start: 4px; font-size: 12px; }
+.toolbar .brand small { display: none; }
+.toolbar button, .nav-icon, #go {
+  background: transparent;
+  border-color: transparent;
+}
+button:not(:disabled):not([aria-disabled="true"]):hover {
+  background: var(--glass);
+}
+#address {
+  background: var(--glass);
+  font-weight: 500;
+}
+#tabs-sidebar {
+  background: color-mix(in srgb, var(--background) 88%, var(--space-color));
+}
+#tabs-sidebar #tabs button {
+  text-align: start;
+  border-color: transparent;
+  background: transparent;
+}
+#tabs-sidebar #tabs button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--glass) 78%, var(--space-color));
+  font-weight: 600;
+}
+#welcome-actions button:not(:first-child) { background: transparent; }
+#welcome-actions button:first-child {
+  background: color-mix(in srgb, var(--page-bg) 72%, var(--space-color));
+}
+
+/* In Arc mode the controls belong to the sidebar, beside the page card. */
+:root[data-arc-sidebar="true"] {
+  --arc-width: min(260px, 42vw);
+  --arc-top: 170px;
+}
+:root[data-arc-sidebar="true"] header {
+  position: absolute;
+  inset-inline-start: 0;
+  width: var(--arc-width);
+  height: var(--arc-top);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 1;
+}
+:root[data-arc-sidebar="true"] .toolbar {
+  display: contents;
+}
+:root[data-arc-sidebar="true"] .toolbar :is(.brand, small) { display: none; }
+:root[data-arc-sidebar="true"] #sidebar-toggle {
+  align-self: end;
+  min-height: 28px;
+}
+:root[data-arc-sidebar="true"] #navigation {
+  flex-wrap: wrap;
+  order: 1;
+}
+:root[data-arc-sidebar="true"] #address { flex-basis: 55%; }
+:root[data-arc-sidebar="true"] #toolbar-controls {
+  order: 2;
+  margin: 0;
+  flex-wrap: wrap;
+  overflow-y: auto;
+  max-height: 56px;
+}
+:root[data-arc-sidebar="true"] #toolbar-controls button {
+  font-size: 11px;
+  min-height: 24px;
+  padding-inline: 5px;
+}
+:root[data-arc-sidebar="true"] .workspace { inset-block-start: 0; }
+:root[data-custom-title="true"][data-arc-sidebar="true"] .workspace { inset-block-start: 30px; }
+:root[data-arc-sidebar="true"] #tabs-sidebar {
+  flex: 0 0 var(--arc-width);
+  padding-block-start: calc(var(--arc-top) + 6px);
+  border: 0;
+  background: transparent;
+}
+:root[data-arc-sidebar="true"] main {
+  margin: 8px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.arc-glyph svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: middle;
+}
+.arc-glyph span { display: none; }
+:root[data-arc-sidebar="true"] #navigation {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+:root[data-arc-sidebar="true"] #navigation :is(#back, #forward, #reload) {
+  grid-row: 1;
+  min-width: 0;
+}
+:root[data-arc-sidebar="true"] #sidebar-toggle {
+  position: absolute;
+  inset: 6px 8px auto auto;
+}
+:root[data-arc-sidebar="true"] #navigation #palette-button { grid-area: 2 / 1; }
+:root[data-arc-sidebar="true"] #navigation #address { grid-area: 2 / 2 / 3 / 6; }
+:root[data-arc-sidebar="true"] #navigation #go { grid-area: 2 / 6; }
+:root[data-arc-sidebar="true"][data-mac-buttons="true"][data-mac-fullscreen="false"] #navigation #back { grid-column: 3; }
+:root[data-arc-sidebar="true"] #navigation :is(output, #status, #plugin-message, #vault-offer, #vault-page-error, #vault-fill-active) {
+  grid-column: 1 / -1;
+}
+:root[data-arc-sidebar="true"] #toolbar-controls .arc-glyph {
+  width: 28px;
+  padding: 0;
+}

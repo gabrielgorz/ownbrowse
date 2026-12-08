@@ -2646,6 +2646,7 @@ $("#mac-fullscreen").addEventListener("click", () => {
 function paintSidebar() {
   const collapsed = isPrivate() ? (privateSidebar ?? normalSidebar) : normalSidebar;
   tabSidebar.dataset.display = collapsed ? (sidebarPeek ? "peek" : "collapsed") : "open";
+  document.documentElement.dataset.arcSidebar = String(!tabSidebar.hidden && (!collapsed || sidebarPeek));
   syncMacChrome();
   sidebarToggle.hidden = tabSidebar.hidden;
   sidebarEdge.hidden = tabSidebar.hidden || !collapsed || sidebarPeek;

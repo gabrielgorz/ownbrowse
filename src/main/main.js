@@ -2224,7 +2224,9 @@ async function selftest() {
             const point = await js(`(() => { const b = document.querySelector('${selector}'), r = b.getBoundingClientRect(), x = Math.floor(r.x + r.width / 2), y = Math.floor(r.y + r.height / 2); return document.elementFromPoint(x, y)?.closest('button') === b ? { x, y } : null; })()`);
             if (!point) throw new Error(`Bookmark star is not hit-testable in ${layout}`);
             await pointer.sendCommand("Input.dispatchMouseEvent", { ...point, type: "mouseMoved" });
-            for (const type of ["mousePressed", "mouseReleased"]) await pointer.sendCommand("Input.dispatchMouseEvent", { ...point, type, button: "left", clickCount: 1 });
+            await pointer.sendCommand("Input.dispatchMouseEvent", { ...point, type: "mousePressed", button: "left", clickCount: 1 });
+            await js("render(E)"); // State can arrive while the pointer is held down.
+            await pointer.sendCommand("Input.dispatchMouseEvent", { ...point, type: "mouseReleased", button: "left", clickCount: 1 });
           };
           const star = expr => js(`(() => { const b = document.querySelector('${selector}'); return ${expr}; })()`);
           await clickStar();

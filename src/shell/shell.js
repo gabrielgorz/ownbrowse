@@ -70,7 +70,7 @@ function render(e) {
     $(id).replaceChildren(icon(isTerm ? "terminal" : currentTab?.url.startsWith("https:") ? "padlock" : "search"), el("span", { className: "pill-text" + (isTerm || (currentTab && currentTab.url !== "about:blank") ? "" : " empty"), textContent: t }));
     $(id).title = currentTab?.url || "";
   }
-  for (const id of ["#star", "#star2"]) { $(id).replaceChildren(icon("star")); $(id).classList.toggle("bookmarked", !!currentTab?.isBookmarked); const isSite = !currentTab || (currentTab.kind || "page") === "page"; $(id).disabled = !isSite; $(id).title = !isSite ? tr("Only web pages can be bookmarked") : currentTab?.isBookmarked ? tr("Remove from bookmarks") : tr("Bookmark this page"); }
+  for (const id of ["#star", "#star2"]) { $(id).classList.toggle("bookmarked", !!currentTab?.isBookmarked); const isSite = !currentTab || (currentTab.kind || "page") === "page"; $(id).disabled = !isSite; $(id).title = !isSite ? tr("Only web pages can be bookmarked") : currentTab?.isBookmarked ? tr("Remove from bookmarks") : tr("Bookmark this page"); }
   // #favorites is the legacy clone/style selector for pinned tabs.
   const withDrag = (elem, a, pinned) => { draggable(elem, a, pinned); return elem; };
   $("#favorites").replaceChildren(...inSpace.filter(a => a.pinned).map(a => withDrag(el("button", { "data-id": a.id, className: "fav" + (a.id === e.active ? " active" : "") + (a.sleeping ? " sleeping" : ""), title: a.title || a.url,
@@ -965,7 +965,10 @@ $("#sidebar").addEventListener("mouseenter", () => { if (document.body.classList
 $("#sidebar").addEventListener("mouseleave", () => peek(false));
 document.documentElement.addEventListener("mouseleave", () => peek(false));
 $("#pill").onclick = $("#pill2").onclick = () => openPalette("current");
-$("#star").onclick = $("#star2").onclick = () => nav.bookmarkPage();
+for (const id of ["#star", "#star2"]) {
+  $(id).replaceChildren(icon("star"));
+  $(id).onclick = () => nav.bookmarkPage();
+}
 new ResizeObserver(measureArea).observe($("#content"));
 nav.onTabsChanged(e => {
   const before = E;

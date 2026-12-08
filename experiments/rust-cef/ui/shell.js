@@ -1067,13 +1067,25 @@ async function request(action, payload) {
   }
 }
 
+let pointerHeld = false;
+document.addEventListener("pointerdown", event => {
+  if (event.button === 0) pointerHeld = true;
+}, true);
+function releasePointer() {
+  // Background replies must not replace the clicked node before click dispatch.
+  setTimeout(() => { pointerHeld = false; }, 0);
+}
+for (const event of ["pointerup", "pointercancel", "blur"]) {
+  window.addEventListener(event, releasePointer);
+}
+
 async function pollState() {
-  if (!state || busy || polling || document.hidden) return;
+  if (!state || busy || polling || pointerHeld || document.hidden) return;
   const previous = state;
   polling = true;
   try {
     const next = await bridge.request("state", {});
-    if (state === previous && !busy && !document.hidden) {
+    if (state === previous && !busy && !pointerHeld && !document.hidden) {
       render(next);
       await Promise.all([pollPermissions(), refreshDownloads(), pollAgent()]);
     }
@@ -1953,6 +1965,8 @@ async function paletteNavigate(session, action, payload) {
 
 function renderPalette(session) {
   if (paletteSession !== session || !session.ready) return;
+  // Replacing a pressed row before mouseup drops the browser's click.
+  if (session.pressed) { session.refreshAfterPress = true; return; }
   const selected = session.items[session.index]?.key;
   const q = paletteInput.value.trim(), terms = q.toLowerCase().split(/\s+/);
   const matches = text => terms.every(term => text.toLowerCase().includes(term));
@@ -2041,6 +2055,9 @@ function renderPalette(session) {
     label.textContent = item.label;
     hint.textContent = item.hint;
     option.append(label, hint);
+    option.addEventListener("pointerdown", event => {
+      if (event.button === 0) session.pressed = true;
+    });
     option.addEventListener("mousedown", event => event.preventDefault());
     option.addEventListener("click", () => runPaletteItem(session, item));
     return option;
@@ -2132,8 +2149,24 @@ $("#palette-button").addEventListener("click", () => openPalette("current"));
 for (const mode of ["new", "current"]) {
   document.addEventListener("ownbrowse-palette-" + mode, () => openPalette(mode, true));
 }
+function releasePalettePress() {
+  const session = paletteSession;
+  if (!session?.pressed) return;
+  // The click is dispatched after pointerup. Let it run with the same row.
+  setTimeout(() => {
+    session.pressed = false;
+    if (!session.refreshAfterPress) return;
+    session.refreshAfterPress = false;
+    renderPalette(session);
+  }, 0);
+}
+window.addEventListener("pointerup", releasePalettePress);
+window.addEventListener("pointercancel", releasePalettePress);
+window.addEventListener("blur", releasePalettePress);
+
 paletteInput.addEventListener("input", () => {
   if (!paletteSession?.ready) return;
+  paletteSession.pressed = false;
   paletteSession.items = [];
   return paletteHistory(paletteSession);
 });
@@ -2425,7 +2458,7 @@ async function pollPermissions() {
   const context = permissionContext;
   try {
     const prompts = await bridge.request("permissions", {});
-    if (context !== permissionContext || answering || busy || document.hidden || !Array.isArray(prompts)) return;
+    if (context !== permissionContext || answering || busy || pointerHeld || document.hidden || !Array.isArray(prompts)) return;
     const valid = prompts.filter(prompt => {
       const url = webUrl(prompt?.origin);
       return url && url === prompt.origin + "/" && typeof prompt.id === "string"
@@ -2571,7 +2604,7 @@ async function refreshDownloads() {
   downloadRead = true;
   try {
     const entries = await bridge.request("downloads", {});
-    if (!downloadsPanel.hidden && !document.hidden && version === downloadVersion) showDownloads(entries);
+    if (!downloadsPanel.hidden && !document.hidden && !pointerHeld && version === downloadVersion) showDownloads(entries);
   } catch {
     if (version === downloadVersion && !downloadsPanel.hidden) {
       $("#download-status").textContent = tr("Download action failed.");

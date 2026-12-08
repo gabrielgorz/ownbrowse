@@ -36,6 +36,7 @@ trap 'rm -rf "$work"' EXIT
 case "$platform" in
   macos-arm64)
     codesign --verify --deep --strict "$stage/$name.app"
+    ln -s /Applications "$stage/Applications"
     hdiutil create -srcfolder "$stage" -volname "$label" -format UDZO "$artifact.dmg"
     hdiutil verify "$artifact.dmg"
     ;;

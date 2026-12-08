@@ -183,6 +183,7 @@ jobs:
           test "${#dmg[@]}" -eq 1
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${dmg[0]}"
           trap 'hdiutil detach "$mount" && rmdir "$mount"' EXIT
+          test "$(readlink "$mount/Applications")" = /Applications
           app="$mount/ownbrowse-cef.app"
           if [[ "$OWNBROWSE_RELEASE_CHANNEL" == stable ]]; then
             app="$mount/Ownbrowse.app"

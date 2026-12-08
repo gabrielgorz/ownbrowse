@@ -1735,3 +1735,28 @@ test("Git plugin review shows the source, approves only on click and cancels whe
   assert.ok(calls.some(call => call.op === "revoke" && call.id === "theme"));
   assert.deepEqual(get("#plugin-installed").children, []);
 });
+
+test("command bar keeps a pressed result mounted when history arrives", async () => {
+  const calls = [];
+  const replies = [];
+  let current = hostState(0, false, ["https://initial.test/"]);
+  const get = launch(async (action, payload) => {
+    calls.push([action, {...payload}]);
+    if (action === "palette_open") return {state:current,tabs:[]};
+    if (action === "history") return new Promise(resolve => replies.push(resolve));
+    if (action === "new_tab") current = hostState(1,false,["https://initial.test/",""]);
+    return current;
+  });
+  await tick();
+  await get("document").events["ownbrowse-palette-new"]();
+  const input = get("#palette-input"), list = get("#palette-list");
+  input.value = "fixture search";
+  const pending = input.events.input();
+  const row = list.children[0];
+  row.events.pointerdown?.({button:0});
+  replies.at(-1)([{url:"https://history.test/",title:"fixture search"}]);
+  await pending;
+  assert.equal(list.children[0], row);
+  await row.events.click();
+  assert.deepEqual(calls.slice(-2), [["new_tab",{}],["search",{query:"fixture search"}]]);
+});

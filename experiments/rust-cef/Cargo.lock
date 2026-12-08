@@ -1396,7 +1396,7 @@ dependencies = [
 
 [[package]]
 name = "ownbrowse-cef"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "block2",
  "cef",

@@ -1,4 +1,5 @@
 """Exercise factory CSS, backup/undo and an editable isolated navigation UI on localhost."""
+from macos_bundle import app_executable
 import http.server
 import json
 import os
@@ -161,7 +162,7 @@ def run(app, layers_only):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             env = dict(PATH=os.defpath, HOME=str(home), TMPDIR=tmp, OWNBROWSE_CEF_DATA_DIR=str(data), OWNBROWSE_CEF_UI_DIR=str(ui))
             with (root / "host.log").open("w+") as log:
-                proc = subprocess.Popen([app / "Contents/MacOS/ownbrowse-cef"], env=env, stdout=log, stderr=log)
+                proc = subprocess.Popen([app_executable(app)], env=env, stdout=log, stderr=log)
                 try:
                     assert finished.wait(65) and not errors and "/offline" not in paths, (errors, paths, (root / "host.log").read_text(errors="replace")[-1600:])
                     assert (config / "AGENTS.md").is_file() and (config / "reference/interface/shell.js").is_file()

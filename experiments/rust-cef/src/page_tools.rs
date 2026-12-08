@@ -43,6 +43,19 @@ pub fn stop_find(browser: &Browser) {
     }
 }
 
+const PDF_VIEWER: &str = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html";
+
+pub(crate) fn pdf_viewer_frame(url: &str, frame: Option<&cef::Frame>) -> bool {
+    use cef::ImplFrame;
+    url == PDF_VIEWER
+        && frame.is_some_and(|child| {
+            child.is_main() == 0
+                && child.parent().is_some_and(|parent| {
+                    crate::policy::web_url(&CefString::from(&parent.url()).to_string()).is_some()
+                })
+        })
+}
+
 fn portuguese(context: Option<&cef::RequestContext>) -> bool {
     use cef::{ImplPreferenceManager, ImplValue};
     crate::host::PREFERENCES.with_borrow(|p| match p.language {

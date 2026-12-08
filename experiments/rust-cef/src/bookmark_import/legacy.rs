@@ -16,6 +16,7 @@ type Result<T> = std::result::Result<T, ImportError>;
 pub(crate) struct Legacy {
     pub active: Option<i64>,
     pub approval: Option<bool>,
+    pub destination_approval: bool,
     pub css: Option<String>,
     pub notes: BTreeMap<String, String>,
     pub keys: Option<(String, String)>,

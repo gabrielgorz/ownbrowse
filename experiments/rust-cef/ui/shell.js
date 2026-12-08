@@ -1,6 +1,9 @@
 "use strict";
 
 const ptBR = {
+  "Download interface update": "Baixar atualização da interface",
+  "Downloading the interface update…": "Baixando atualização da interface…",
+  "Restart Ownbrowse to apply the interface update.": "Reinicie o Ownbrowse para aplicar a atualização da interface.",
   "Check spelling on pages": "Verificar ortografia nas páginas",
   "Interface customization": "Personalização da interface",
   "Open customization folder": "Abrir pasta de personalização",
@@ -43,6 +46,20 @@ const ptBR = {
   "Plugin installed.": "Plugin instalado.",
   "Security": "Segurança",
   "Require my approval before turning on plugins, boosts and proposed terminals": "Pedir minha aprovação antes de ligar plugins, boosts e terminais propostos",
+  "Plugins": "Plugins",
+  "HTTPS Git repository": "Repositório Git HTTPS",
+  "Review Git plugin": "Revisar plugin Git",
+  "Review Git update": "Revisar atualização Git",
+  "Fetching public Git repository…": "Buscando repositório Git público…",
+  "Enter an HTTPS Git repository URL without credentials.": "Digite a URL HTTPS do repositório Git sem credenciais.",
+  "Could not fetch the public Git repository.": "Não foi possível buscar o repositório Git público.",
+  "Git repository contains unsupported plugin files.": "O repositório Git contém arquivos incompatíveis com plugins.",
+  "Git is not installed in a supported location.": "O Git não está instalado em um local compatível.",
+  "Plugin has no approved Git source.": "O plugin não tem uma origem Git aprovada.",
+  "Git repository returned a different plugin.": "O repositório Git retornou outro plugin.",
+  "Plugin origin changed": "A origem do plugin mudou.",
+  "Missing plugin manifest": "O manifesto do plugin está ausente.",
+  "Invalid approved manifest": "O manifesto do plugin é inválido.",
   "Local plugins": "Plugins locais",
   "Choose plugin folder": "Escolher pasta do plugin",
   "Approve these files": "Aprovar estes arquivos",
@@ -654,6 +671,8 @@ let updateOffer = null;
 function syncUpdateControls() {
   $("#update-settings").hidden = isPrivate();
   $("#pref-updates").disabled = isPrivate();
+  $("#update-ui").hidden = isPrivate() || !updateOffer?.ui;
+  $("#update-ui").disabled = updatePending;
   $("#update-banner").hidden = isPrivate() || !updateOffer?.banner || updatePending;
   if (updateOffer?.banner) $("#update-version").textContent = tr("Update {0} is available.").replace("{0}", updateOffer.version);
   if (!isPrivate() && dailyUpdates && !updatePending && Date.now() >= nextUpdateCheck) {
@@ -677,6 +696,7 @@ async function runUpdate(mode, automatic = false) {
     if (mode === "check" || mode === "download") {
       notice.textContent = tr(mode === "check" ? "Checking for updates…" : "Downloading the installer…");
     }
+    if (mode === "download_ui") notice.textContent = tr("Downloading the interface update…");
     let result;
     while (true) {
       if (!isPrivate() && !result) result = await bridge.request("update_poll", {});
@@ -689,6 +709,10 @@ async function runUpdate(mode, automatic = false) {
       updateOffer = result.version ? result : null;
       install.hidden = !updateOffer;
       notice.textContent = result.version ? tr("Update {0} is available.").replace("{0}", result.version) : tr("No update available.");
+    } else if (mode === "download_ui") {
+      if (!result.restart) throw new Error("Interface update unavailable");
+      if (updateOffer) { updateOffer.ui = false; updateOffer.banner = false; }
+      notice.textContent = tr("Restart Ownbrowse to apply the interface update.");
     } else if (mode === "download") {
       if (!result.file) throw new Error("Installer unavailable");
       if (updateOffer) updateOffer.banner = false;
@@ -711,6 +735,7 @@ async function runUpdate(mode, automatic = false) {
 for (const mode of ["check", "download", "open", "reveal"]) {
   $("#update-" + mode).addEventListener("click", () => runUpdate(mode));
 }
+$("#update-ui").addEventListener("click", () => runUpdate("download_ui"));
 $("#update-banner-download").addEventListener("click", () => runUpdate("download"));
 $("#update-dismiss").addEventListener("click", async () => {
   if (isPrivate() || !updateOffer || updatePending) return;
@@ -890,6 +915,13 @@ function render(next, action, languageChanged = false) {
     if (pending) bridge.request("cancel_import_favorites", {}).catch(() => {});
   }
   state = next;
+  const customTitle = next.custom_title_bar === true;
+  $("#custom-title-strip").hidden = !customTitle;
+  document.documentElement.dataset.customTitle = String(customTitle);
+  $("#window-title-setting").hidden = typeof next.custom_title_bar !== "boolean";
+  const quickLinks = $("#quick-links");
+  quickLinks.hidden = isPrivate() || !quickLinks.children.length;
+
   syncMacChrome();
   syncUpdateControls();
   if (spaceChanged || (previous && previous.private_tabs[previous.tab] !== isPrivate())) {
@@ -2742,10 +2774,10 @@ function applyPreferences(preferences) {
     const button = textNode("button", title);
     button.type = "button";
     button.title = title;
-    button.addEventListener("click", () => { if (canAddTab() && !isPrivate()) request("quick_link", { index }); });
+    button.addEventListener("click", () => { if (canAddTab() && !isPrivate()) return request("quick_link", { index }); });
     return button;
   }));
-  quickLinks.hidden = isPrivate() || !quickLinks.childElementCount;
+  quickLinks.hidden = isPrivate() || !quickLinks.children.length;
   $("#pref-spellcheck").checked = preferences.spellcheck !== false;
   for (const key of preferenceFields) $(`#pref-${key}`).value = preferences[key];
   dailyUpdates = preferences.check_updates !== false;
@@ -2785,6 +2817,7 @@ function applyPreferences(preferences) {
 function closeSettings(restoreFocus = true) {
   if (settingsPanel.hidden) return;
   clearIssue();
+  void cancelPluginReview();
   $("#security").open = false;
   settingsPanel.hidden = true;
   if ($("#vault").open) { $("#vault").open = false; clearVault(); }
@@ -3437,14 +3470,35 @@ function pluginCall(op, fields = {}) {
     throw error;
   });
 }
-let pluginReview, pluginVersion = 0, themeVersion = 0;
+let pluginReview, pluginBusy = false, pluginVersion = 0, themeVersion = 0;
+function setPluginBusy(value) {
+  pluginBusy = value;
+  $("#plugin-pick").disabled = value;
+  $("#plugin-git-fetch").disabled = value;
+  $("#plugin-git-url").disabled = value;
+  $("#plugin-cancel").hidden = !value;
+  for (const button of document.querySelectorAll("#plugin-installed [data-plugin-update]")) button.disabled = value;
+}
 function clearPluginReview() {
   pluginVersion++;
   pluginReview = undefined;
   $("#plugin-review").hidden = true;
-  $("#plugin-pick").disabled = false;
+  setPluginBusy(false);
+  localize($("#plugin-status"), "");
 }
-function pluginError() { $("#plugin-status").textContent = tr("Plugin action failed."); }
+function pluginError(error) {
+  const message = error?.message;
+  const known = [
+    "Enter an HTTPS Git repository URL without credentials.",
+    "Could not fetch the public Git repository.",
+    "Git repository contains unsupported plugin files.",
+    "Git is not installed in a supported location.",
+    "Plugin has no approved Git source.",
+    "Git repository returned a different plugin.",
+    "Plugin origin changed", "Missing plugin manifest", "Invalid approved manifest",
+  ];
+  localize($("#plugin-status"), known.includes(message) ? message : "Plugin action failed.");
+}
 let pluginSheets = [];
 function replacePluginThemes(sheets) {
   const otherSheets = document.adoptedStyleSheets.filter(sheet => !pluginSheets.includes(sheet));
@@ -3477,30 +3531,51 @@ async function loadPlugins() {
         btn.type = "button";
         btn.addEventListener("click", () => run().catch(pluginError));
         row.append(btn);
+        return btn;
       };
+      if (p.git_origin) {
+        row.append(textNode("p", p.git_origin));
+        const update = button(tr("Review Git update"), () => startPluginReview("git_update", {id:p.id}));
+        update.dataset.pluginUpdate = "";
+        update.disabled = pluginBusy;
+      }
       for (const cmd of p.commands) button(cmd.title, () => pluginCall("command", {id:p.id, command:cmd.id}));
       for (const panel of p.panels) button(panel.title, () => pluginCall("panel", {id:p.id, panel:panel.id}));
       button(tr("Revoke plugin"), async () => {
         await pluginCall("revoke", {id:p.id});
+        clearPluginReview();
         await Promise.all([loadPlugins(), refreshPluginThemes()]);
       });
       list.append(row);
     }
   } catch { pluginError(); }
 }
-$("#plugins").addEventListener("toggle", () => { if ($("#plugins").open && !isPrivate()) loadPlugins(); });
+$("#plugins").addEventListener("toggle", () => {
+  if (!$("#plugins").open) return void cancelPluginReview();
+  if (!isPrivate()) loadPlugins();
+});
 $("#plugin-close").addEventListener("click", () => pluginCall("close_panel").catch(pluginError));
-$("#plugin-pick").addEventListener("click", async () => {
+async function startPluginReview(op, fields) {
+  if (pluginBusy) return;
   const version = ++pluginVersion;
-  $("#plugin-pick").disabled = true;
-  $("#plugin-status").textContent = "";
+  setPluginBusy(true);
+  localize($("#plugin-status"), op.startsWith("git_") ? "Fetching public Git repository…" : "");
   try {
-    await pluginCall("pick");
+    await pluginCall(op, fields);
     while (version === pluginVersion) {
       const review = await pluginCall("review");
       if (version !== pluginVersion) return;
       if (review?.pending) { await new Promise(done => setTimeout(done, 120)); continue; }
       if (!review) return clearPluginReview();
+      if (review.installed) {
+        clearPluginReview();
+        localize($("#plugin-status"), "Plugin installed.");
+        await Promise.all([loadPlugins(), refreshPluginThemes()]);
+        return;
+      }
+      localize($("#plugin-status"), "");
+      $("#plugin-origin").textContent = review.git_origin ?? "";
+      $("#plugin-origin").hidden = !review.git_origin;
       pluginReview = review.hash;
       const p = review.plugin;
       $("#plugin-summary").textContent = [p.name, p.id, p.version, tr("{0} files").replace("{0}", p.files), p.bytes + " B"].join(" · ");
@@ -3513,21 +3588,42 @@ $("#plugin-pick").addEventListener("click", async () => {
       $("#plugin-approve").focus();
       return;
     }
-  } catch { clearPluginReview(); pluginError(); }
+  } catch (error) {
+    if (version !== pluginVersion) return;
+    clearPluginReview();
+    pluginError(error);
+  }
+}
+$("#plugin-pick").addEventListener("click", () => startPluginReview("pick"));
+$("#plugin-git-form").addEventListener("submit", event => {
+  event.preventDefault();
+  if (pluginBusy) return;
+  const field = $("#plugin-git-url");
+  const url = field.value;
+  field.value = "";
+  void startPluginReview("git_fetch", {url});
 });
-$("#plugin-cancel").addEventListener("click", async () => {
-  try { await pluginCall("cancel"); clearPluginReview(); } catch { pluginError(); }
-});
+async function cancelPluginReview() {
+  $("#plugin-git-url").value = "";
+  if (!pluginBusy) return;
+  clearPluginReview();
+  const version = pluginVersion;
+  try { await pluginCall("cancel"); } catch (error) {
+    if (version === pluginVersion) pluginError(error);
+  }
+}
+$("#plugin-cancel").addEventListener("click", cancelPluginReview);
 $("#plugin-approve").addEventListener("click", async () => {
   if (!pluginReview) return;
   try {
     await pluginCall("approve", {hash:pluginReview});
     clearPluginReview();
     await Promise.all([loadPlugins(), refreshPluginThemes()]);
-  } catch { pluginError(); }
+  } catch (error) { pluginError(error); }
 });
 
-request("state", {}).then(() => {
+request("state", {}).then(ready => {
+  if (ready && state?.ui_update) void bridge.request("ui_update_ready", {}).catch(() => {});
   syncPolling();
   if (state) loadPreferences();
   if (!state || typeof ResizeObserver !== "function") return;

@@ -22,10 +22,14 @@ pub(crate) fn origin(raw: &str) -> Result<String> {
         .ok_or(BAD_ORIGIN)?;
     if raw.len() > 2048
         || authority.is_empty()
-        || !authority.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
+        || !authority
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
         || !path.split('/').all(|p| {
-            !p.is_empty() && !matches!(p, "." | "..")
-                && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            !p.is_empty()
+                && !matches!(p, "." | "..")
+                && p.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
         })
     {
         return Err(BAD_ORIGIN);
@@ -55,9 +59,12 @@ fn snapshot(
         {
             return Err(BAD_TREE);
         }
-        let oid = fields.next().filter(|oid| {
-            matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit())
-        }).ok_or(BAD_TREE)?;
+        let oid = fields
+            .next()
+            .filter(|oid| {
+                matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit())
+            })
+            .ok_or(BAD_TREE)?;
         let size: usize = fields.next().and_then(|s| s.parse().ok()).ok_or(BAD_TREE)?;
         if fields.next().is_some() || size > remaining {
             return Err(BAD_TREE);
@@ -75,10 +82,13 @@ fn git_path() -> Result<PathBuf> {
     #[cfg(not(windows))]
     let candidates = [PathBuf::from("/usr/bin/git")];
     #[cfg(windows)]
-    let candidates = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"].into_iter()
+    let candidates = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
+        .into_iter()
         .filter_map(std::env::var_os)
         .map(|folder| PathBuf::from(folder).join("Git/cmd/git.exe"));
-    candidates.into_iter().find(|p| p.is_absolute() && p.is_file())
+    candidates
+        .into_iter()
+        .find(|p| p.is_absolute() && p.is_file())
         .ok_or("Git is not installed in a supported location.")
 }
 
@@ -94,14 +104,22 @@ fn command(git: &Path, staging: &Path) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .args([
-            "-c", "protocol.allow=never",
-            "-c", "protocol.https.allow=always",
-            "-c", "http.followRedirects=false",
-            "-c", "http.sslVerify=true",
-            "-c", "http.lowSpeedLimit=1",
-            "-c", "http.lowSpeedTime=10",
-            "-c", "credential.helper=",
-            "-c", "fetch.fsckObjects=true",
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "protocol.https.allow=always",
+            "-c",
+            "http.followRedirects=false",
+            "-c",
+            "http.sslVerify=true",
+            "-c",
+            "http.lowSpeedLimit=1",
+            "-c",
+            "http.lowSpeedTime=10",
+            "-c",
+            "credential.helper=",
+            "-c",
+            "fetch.fsckObjects=true",
         ])
         .stdin(Stdio::null())
         .stderr(Stdio::null());
@@ -136,7 +154,9 @@ impl Runner<'_> {
                 Ok(Some(status)) if status.success() => {
                     out.rewind().map_err(|_| DOWNLOAD)?;
                     let mut bytes = Vec::new();
-                    out.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(|_| DOWNLOAD)?;
+                    out.take(limit as u64 + 1)
+                        .read_to_end(&mut bytes)
+                        .map_err(|_| DOWNLOAD)?;
                     return (bytes.len() <= limit).then_some(bytes).ok_or(DOWNLOAD);
                 }
                 Ok(None) => std::thread::sleep(Duration::from_millis(5)),
@@ -154,12 +174,26 @@ fn fetch_with(
     mut run: impl FnMut(&[&str], usize) -> Result<Vec<u8>>,
 ) -> Result<ApprovedPlugin> {
     let url = origin(url)?;
-    run(&[
-        "clone", "--bare", "--depth=1", "--single-branch", "--no-tags",
-        "--no-local", "--template=", "--quiet", "--", &url, "repo",
-    ], 0)?;
+    run(
+        &[
+            "clone",
+            "--bare",
+            "--depth=1",
+            "--single-branch",
+            "--no-tags",
+            "--no-local",
+            "--template=",
+            "--quiet",
+            "--",
+            &url,
+            "repo",
+        ],
+        0,
+    )?;
     let tree = run(&["--git-dir=repo", "ls-tree", "-rlz", "HEAD"], 48 * 1024)?;
-    snapshot(&tree, |oid, size| run(&["--git-dir=repo", "cat-file", "blob", oid], size))
+    snapshot(&tree, |oid, size| {
+        run(&["--git-dir=repo", "cat-file", "blob", oid], size)
+    })
 }
 
 pub(crate) fn fetch(url: &str) -> Result<ApprovedPlugin> {
@@ -173,6 +207,49 @@ pub(crate) fn fetch(url: &str) -> Result<ApprovedPlugin> {
 }
 
 #[cfg(test)]
+pub(crate) fn mock_fetch(url: &str, version: &str, css: &[u8]) -> Result<ApprovedPlugin> {
+    let manifest = format!(
+        r#"{{"api":0,"id":"theme","name":"Theme","version":"{version}","permissions":["interface.style"],"style":"theme.css"}}"#
+    );
+    let m = "a".repeat(40);
+    let c = "b".repeat(40);
+    fetch_with(url, |args, limit| match args {
+        [
+            "clone",
+            "--bare",
+            "--depth=1",
+            "--single-branch",
+            "--no-tags",
+            "--no-local",
+            "--template=",
+            "--quiet",
+            "--",
+            origin,
+            "repo",
+        ] => {
+            assert_eq!(*origin, url);
+            assert_eq!(limit, 0);
+            Ok(Vec::new())
+        }
+        ["--git-dir=repo", "ls-tree", "-rlz", "HEAD"] => Ok(format!(
+            "100644 blob {m} {}\tplugin.json\0100644 blob {c} {}\ttheme.css\0",
+            manifest.len(),
+            css.len()
+        )
+        .into_bytes()),
+        ["--git-dir=repo", "cat-file", "blob", oid] if *oid == m => {
+            assert_eq!(limit, manifest.len());
+            Ok(manifest.as_bytes().to_vec())
+        }
+        ["--git-dir=repo", "cat-file", "blob", oid] if *oid == c => {
+            assert_eq!(limit, css.len());
+            Ok(css.to_vec())
+        }
+        _ => panic!("unexpected Git command"),
+    })
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -183,14 +260,56 @@ mod tests {
             "https://example.test/team/example.git"
         );
         for invalid in [
-            "http://example.test/repo", "file:///tmp/repo", "git@example.test:repo",
-            "https://name:secret@example.test/repo", "https://@example.test/repo",
-            "https://example.test/repo?token=secret", "https://example.test/repo#ref",
-            "https://example.test/a/../repo", "https://example.test/a/%2e%2e/repo",
-            "https://example.test//repo", "https://example.test/", "https:///repo",
+            "http://example.test/repo",
+            "file:///tmp/repo",
+            "git@example.test:repo",
+            "https://name:secret@example.test/repo",
+            "https://@example.test/repo",
+            "https://example.test/repo?token=secret",
+            "https://example.test/repo#ref",
+            "https://example.test/a/../repo",
+            "https://example.test/a/%2e%2e/repo",
+            "https://example.test//repo",
+            "https://example.test/",
+            "https:///repo",
         ] {
             assert!(origin(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn git_runs_without_user_configuration_or_credential_channels() {
+        let staging = tempfile::tempdir().unwrap();
+        let git = staging.path().join("git");
+        let cmd = command(&git, staging.path());
+        let envs = cmd.get_envs().collect::<BTreeMap<_, _>>();
+        for key in ["HOME", "USERPROFILE", "XDG_CONFIG_HOME"] {
+            assert_eq!(
+                envs.get(std::ffi::OsStr::new(key)),
+                Some(&Some(staging.path().as_os_str()))
+            );
+        }
+        let args = cmd
+            .get_args()
+            .map(|arg| arg.to_str().unwrap())
+            .collect::<Vec<_>>();
+        for arg in [
+            "protocol.allow=never",
+            "protocol.https.allow=always",
+            "http.followRedirects=false",
+            "http.sslVerify=true",
+            "credential.helper=",
+        ] {
+            assert!(args.contains(&arg));
+        }
+        assert!(matches!(
+            fetch_with("https://example.test/repo", |_, _| Err(DOWNLOAD)),
+            Err(DOWNLOAD)
+        ));
+        assert!(matches!(
+            fetch_with("file:///repo", |_, _| unreachable!()),
+            Err(BAD_ORIGIN)
+        ));
     }
 
     #[test]

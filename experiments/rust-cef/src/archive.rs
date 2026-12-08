@@ -113,13 +113,19 @@ impl IdleArchive {
 
     pub fn list(&self) -> &[IdleTab] { &self.0.items }
 
-    pub fn record(&mut self, page: &crate::spaces::Pin, at: u64) -> io::Result<()> {
-        let url = canonical_url(&page.url).ok_or_else(invalid)?;
-        let title = clean_title(&page.title);
+    pub fn record(&mut self, pages: Vec<crate::spaces::Pin>, at: u64) -> io::Result<()> {
+        let mut newest = Vec::new();
+        let mut urls = std::collections::HashSet::new();
+        for page in pages {
+            let url = canonical_url(&page.url).ok_or_else(invalid)?;
+            if urls.insert(url.clone()) {
+                newest.push(IdleTab { url, title: clean_title(&page.title), at });
+            }
+        }
         self.0.update(|items| {
-            items.retain(|item| item.url != url);
-            items.insert(0, IdleTab { url, title, at });
-            items.truncate(MAX_IDLE);
+            newest.extend(items.drain(..).filter(|item| !urls.contains(&item.url)));
+            newest.truncate(MAX_IDLE);
+            *items = newest;
         })
     }
 
@@ -267,10 +273,10 @@ mod tests {
         let mut archive = IdleArchive::default();
         for n in 0..=MAX_IDLE {
             let page = crate::spaces::Pin { url: format!("https://example.test/{n}"), title: "Tab".into() };
-            archive.record(&page, n as u64).unwrap();
+            archive.record(vec![page], n as u64).unwrap();
         }
         let page = crate::spaces::Pin { url: "https://example.test/1".into(), title: "Updated".into() };
-        archive.record(&page, 999).unwrap();
+        archive.record(vec![page.clone(), page.clone()], 999).unwrap();
         assert_eq!(archive.list().len(), MAX_IDLE);
         assert_eq!(archive.list()[0].title, "Updated");
         archive.forget(&page.url, 1).unwrap();

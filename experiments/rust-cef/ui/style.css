@@ -22,10 +22,10 @@ body {
   color: var(--text);
   font: 13px/1.4 system-ui, sans-serif;
 }
-body.custom-title-bar { --header-height: 118px; }
+:root[data-custom-title="true"] body { --header-height: 118px; }
 #custom-title-strip { height: 30px; display: flex; justify-content: flex-end; }
 #custom-title-strip button { width: 40px; min-height: 0; border-radius: 0; }
-.custom-title-bar header { height: 88px; }
+:root[data-custom-title="true"] header { height: 88px; }
 header { height: var(--header-height); padding: 6px 8px; display: grid; grid-template-rows: 38px 32px; gap: 6px; }
 .toolbar, .controls, form { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .toolbar { justify-content: space-between; }

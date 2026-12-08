@@ -92,7 +92,7 @@ impl Update {
             bundle.join("toolchain").join(if cfg!(windows) { "node.exe" } else { "node" })
         } else { node_command(&bundle, "OWNBROWSE_CEF_UPDATE_NODE")? };
         let mut command = Command::new(node);
-        command.arg(directory.join("cli.cjs").canonicalize()?).args([mode, env!("CARGO_PKG_VERSION")]);
+        command.arg(directory.join("cli.cjs").canonicalize()?).args([mode, &crate::ui_update::running_version()]);
         match mode {
             "check" => {
                 let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(io::Error::other)?.as_secs();
@@ -101,9 +101,10 @@ impl Update {
                 schedule.checked = now;
                 schedule.save(root)?;
                 self.candidate = None;
+                command.args(["", ""]);
             }
-            "download" | "open" | "reveal" => {
-                let candidate = (if mode == "download" { &self.candidate } else { &self.saved })
+            "download" | "download-ui" | "open" | "reveal" => {
+                let candidate = (if matches!(mode,"download" | "download-ui") { &self.candidate } else { &self.saved })
                     .as_ref().ok_or(io::ErrorKind::PermissionDenied)?;
                 let downloads = root.join("updates");
                 crate::private_dir(&downloads)?;
@@ -111,6 +112,8 @@ impl Update {
             }
             _ => return Err(io::ErrorKind::InvalidInput.into()),
         }
+        command.arg(crate::ui_update::identity().unwrap_or_default());
+        let limit = if mode == "download-ui" { 8 * 1024 * 1024 } else { 4096 };
         for (key, _) in std::env::vars_os() {
             if key.to_string_lossy().to_ascii_uppercase().starts_with("NODE_") { command.env_remove(key); }
         }
@@ -118,7 +121,7 @@ impl Update {
         thread::Builder::new().name("cef-update".into()).spawn(move || {
             let result = command.stdin(Stdio::null()).stderr(Stdio::null()).output().map_err(|_| ())
                 .and_then(|output| {
-                    if !output.status.success() || output.stdout.len() > 4096 { return Err(()); }
+                    if !output.status.success() || output.stdout.len() > limit { return Err(()); }
                     serde_json::from_slice(&output.stdout).map_err(|_| ())
                 });
             let _ = tx.send(result);
@@ -163,13 +166,18 @@ impl Update {
             "check" => {
                 let show = value["version"].as_str().is_some_and(|v|
                     Schedule::load(root).is_ok_and(|s| s.dismissed != v));
-                let reply = json!({"version":value["version"],"notes":value["notes"],"banner":show});
+                let reply = json!({"version":value["version"],"notes":value["notes"],"banner":show,"ui":value["ui"].is_string()});
                 self.candidate = (!value.is_null()).then_some(value);
                 reply
             }
             "download" if self.candidate.as_ref().is_some_and(|c| c["file"].is_string() && c["file"] == value["file"]) => {
                 self.saved = self.candidate.clone();
                 json!({"file":value["file"],"canOpen":!cfg!(target_os="linux")})
+            }
+            "download-ui" => {
+                let staged = self.candidate.as_ref().and_then(|c| c["ui"].as_str())
+                    .is_some_and(|approved| crate::ui_update::stage(root,approved,value).is_ok());
+                if staged { json!({"restart":true}) } else { json!({"error":true}) }
             }
             "open" | "reveal" => value,
             _ => json!({"error":true}),

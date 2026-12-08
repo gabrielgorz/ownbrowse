@@ -14,6 +14,23 @@ agent-writable configuration, or page-controlled events. Pipe stdin/stdout
 privately and use a trusted working directory and environment. The shell has
 normal local-user privileges. The bridge does not listen on any socket.
 
+## Profiles and sessions
+
+The host reads `agent/cef-config/terminais.json` under its data directory.
+When that file is absent, it reads the v0.2.22 name `terminals.json`.
+Both accept the v0.2.22 profile format.
+
+```json
+{"terminals":[{"name":"Project shell","command":"/bin/sh","args":["-i"],"cwd":"~/work"}]}
+```
+
+The list also shows the system shell and installed CLI programs from the product
+catalog. Opening a profile seals its resolved executable, arguments and working
+directory. With **Require my approval** enabled, the person reviews and approves
+the profile before opening it. A space can reopen its running sessions and
+replay up to 64 KiB of recent output. The host allows eight sessions across
+normal spaces. Closing the app ends these sessions.
+
 ## Protocol
 
 UTF-8 NDJSON, exactly one object per line, with a terminating LF. Unknown

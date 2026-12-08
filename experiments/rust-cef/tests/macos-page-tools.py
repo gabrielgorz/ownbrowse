@@ -1,4 +1,5 @@
 """Exercise native page controls on localhost with a fresh CEF profile."""
+from macos_bundle import app_executable
 import http.server
 import json
 import os
@@ -148,7 +149,7 @@ def run(app):
             events.clear()
             (ui / "fixture.js").write_text(f"const PHASE={phase}, A={json.dumps(a)}, B={json.dumps(b)};\n" + DRIVER)
             with (root / "host.log").open("w+") as log:
-                proc = subprocess.Popen([app / "Contents/MacOS/ownbrowse-cef"], env=env, stdout=log, stderr=log)
+                proc = subprocess.Popen([app_executable(app)], env=env, stdout=log, stderr=log)
                 try:
                     until = time.monotonic() + 30
                     while time.monotonic() < until and proc.poll() is None and not any(

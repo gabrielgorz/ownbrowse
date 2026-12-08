@@ -1,4 +1,5 @@
 """Run a two-launch localhost fixture against a staged Ownbrowse CEF .app."""
+from macos_bundle import app_executable
 import http.server
 import json
 import os
@@ -132,7 +133,7 @@ def run(app):
             script = SHELL.replace("ORIGIN", origin).replace("FIRST_ID", str(FIRST)).replace("PHASE", str(phase))
             (ui / "fixture.js").write_text(script)
             with (root / "host.log").open("w+") as log:
-                proc = subprocess.Popen([app / "Contents/MacOS/ownbrowse-cef"], env=env, stdout=log, stderr=log)
+                proc = subprocess.Popen([app_executable(app)], env=env, stdout=log, stderr=log)
                 try:
                     if not done.wait(20) or errors:
                         log.flush()

@@ -92,6 +92,7 @@ pub(super) fn handle(lab: &mut Lab, action: Action) -> Result<String> {
                         if let Some(p) = import.preview.as_mut()
                             && let Some(legacy) = p.legacy.as_mut()
                         {
+                            legacy.destination_approval = crate::security::require_approval(&root);
                             if legacy.prepare_keys(&root).is_err() {
                                 p.warnings.push("Could not merge keyboard shortcuts.");
                                 legacy.keys = None;
@@ -181,6 +182,12 @@ pub(super) fn handle(lab: &mut Lab, action: Action) -> Result<String> {
                         if root.join("factory-interface").is_file() {
                             return Err("Leave factory mode before importing preferences");
                         }
+                        if let Some(legacy) = p.legacy.as_ref()
+                            && legacy.destination_approval
+                                != crate::security::require_approval(&root)
+                        {
+                            return Err("Approval preference changed; review the profile again");
+                        }
                         let prefs = PREFERENCES
                             .with_borrow(|current| {
                                 crate::bookmark_import::merge_prefs(current, &p.arc.preferences)
@@ -192,10 +199,6 @@ pub(super) fn handle(lab: &mut Lab, action: Action) -> Result<String> {
                             .map_err(|_| "Cannot save preferences")?;
                         let reply = json!(prefs).to_string();
                         install_preferences(lab, prefs)?;
-                        if let Some(legacy) = &p.legacy {
-                            crate::security::set(&root, legacy.approval.unwrap_or(true))
-                                .map_err(|_| "Cannot seal the imported approval preference")?;
-                        }
                         if let Some(legacy) = p.legacy.as_mut()
                             && let Some(css) = legacy.css.as_ref()
                         {
@@ -208,6 +211,10 @@ pub(super) fn handle(lab: &mut Lab, action: Action) -> Result<String> {
                             )
                             .map_err(|_| "Stylesheet changed; review the profile again")?;
                             legacy.css = None;
+                        }
+                        if let Some(legacy) = &p.legacy {
+                            crate::security::set(&root, legacy.approval.unwrap_or(true))
+                                .map_err(|_| "Cannot seal the imported approval preference")?;
                         }
                         p.arc.preferences.clear();
                         Ok(reply)

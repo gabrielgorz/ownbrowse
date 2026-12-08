@@ -8,6 +8,8 @@ macOS arm64 produces `Ownbrowse.app` with bundle ID `dev.ownbrowse.app` in a DMG
 
 The stable release workflow accepts the exact version tag matching npm and Rust, verifies its commit and requires the complete three-platform matrix. Its macOS job runs the mounted DMG, Windows installs and uninstalls the NSIS payload, and Linux launches the installed DEB and AppImage as an unprivileged user and checks renderer sandbox evidence. The publisher verifies all four installers, their CEF manifests and all uploaded GitHub asset digests before making a draft release visible. The filenames, update channels and checksum contract are documented in [Full-installer updates](../updates/README.md).
 
+A push to `candidate/rust-cef-stable` runs the same stable matrix at the exact push commit with read-only repository permissions. The candidate artifact provides the combined checksums. When a reviewed `updates/compatible-ui-hosts/<version>.json` explicitly lists tested native host hashes, candidate and tag jobs also build the two lightweight UI assets from the actual staged production shell and include their checksums. Without a declaration for that version the release contains the full installers and their manifests.
+
 ## Experimental packages
 
 These packages are for testing only. They do not replace Ownbrowse, use its

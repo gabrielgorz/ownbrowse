@@ -9,8 +9,14 @@ function catalog(document, home, env, platform, fixture) {
     if (platform === "win32") {
       return tm.resolveWindowsProgram(command, { arch: process.arch, env, exists, fullPathOnly: fixture });
     }
-    const paths = path.isAbsolute(command) ? [command] : fixture || path.basename(command) !== command ? []
-      : (env.PATH || "").split(path.delimiter).filter(dir => path.isAbsolute(dir)).map(dir => path.join(dir, command));
+    const paths = [];
+    if (path.isAbsolute(command)) paths.push(command);
+    else if (!fixture && path.basename(command) === command) {
+      const dirs = (env.PATH || "").split(path.delimiter).filter(dir => path.isAbsolute(dir));
+      // Finder can omit the native Claude installer's bin directory from PATH.
+      if (command === "claude") dirs.push(path.join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin");
+      paths.push(...dirs.map(dir => path.join(dir, command)));
+    }
     return paths.find(file => {
       try { fs.accessSync(file, fs.constants.X_OK); return exists(file); } catch { return false; }
     });

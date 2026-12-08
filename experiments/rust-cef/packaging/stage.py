@@ -145,7 +145,7 @@ for name in ("index.html", "shell.js", "style.css", "interface.json"):
     shutil.copy2(here.parent / "src" / "customize" / name, factory)
 updates = tools / "experiments" / "rust-cef" / "updates"
 updates.mkdir(parents=True)
-for source in ("cli.cjs", "source.cjs", "rules.cjs", "packages.cjs", "install-file.cjs"):
+for source in ("cli.cjs", "source.cjs", "rules.cjs", "packages.cjs", "install-file.cjs", "cef-ui-pack.cjs"):
     shutil.copy2(here.parent / "updates" / source, updates)
 agent_core = tools / "src" / "main"
 agent_core.mkdir(parents=True)

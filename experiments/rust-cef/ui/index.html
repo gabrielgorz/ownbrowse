@@ -196,15 +196,21 @@
         <button type="button" id="site-permissions-forget" disabled data-tr>Forget decisions for this site</button>
       </details>
       <details id="plugins">
-        <summary data-tr>Local plugins</summary>
+        <summary data-tr>Plugins</summary>
         <button id="plugin-pick" type="button" data-tr>Choose plugin folder</button>
+        <form id="plugin-git-form" novalidate>
+          <label for="plugin-git-url" data-tr>HTTPS Git repository</label>
+          <input id="plugin-git-url" type="url" maxlength="2048" autocomplete="off" spellcheck="false">
+          <button id="plugin-git-fetch" type="submit" data-tr>Review Git plugin</button>
+        </form>
         <section id="plugin-review" hidden>
+          <p id="plugin-origin" hidden></p>
           <p id="plugin-summary"></p>
           <ul id="plugin-permissions"></ul>
           <code id="plugin-hash"></code>
           <button id="plugin-approve" type="button" data-tr>Approve these files</button>
-          <button id="plugin-cancel" type="button" data-tr>Cancel</button>
         </section>
+        <button id="plugin-cancel" type="button" hidden data-tr>Cancel</button>
         <div id="plugin-installed"></div>
         <p id="plugin-status" role="status"></p>
       </details>
@@ -232,6 +238,7 @@
       <details id="update-settings">
         <summary data-tr>Browser updates</summary>
         <button id="update-check" type="button" data-tr>Check for updates</button>
+        <button id="update-ui" type="button" hidden data-tr>Download interface update</button>
         <button id="update-download" type="button" hidden data-tr>Download verified installer</button>
         <button id="update-open" type="button" hidden data-tr>Open verified installer</button>
         <button id="update-reveal" type="button" hidden data-tr>Open installer folder</button>

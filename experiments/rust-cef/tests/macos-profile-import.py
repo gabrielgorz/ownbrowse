@@ -19,7 +19,10 @@ DRIVER = r"""
   const ask = (action,payload={}) => window.ownbrowse.request(action,payload);
   const wait = async (f,step) => {
     for (let n=0; n<140; n++) { if (await f()) return; await new Promise(r=>setTimeout(r,50)); }
-    throw Error(step + " " + $("favorites-status").textContent);
+    const state=await ask("state");
+    throw Error(step+" "+JSON.stringify({fullscreen:state.mac_fullscreen,buttons:state.mac_buttons_visible,
+      dataset:{...document.documentElement.dataset},inset:getComputedStyle(document.querySelector(".toolbar")).paddingInlineStart,
+      status:$("favorites-status").textContent}));
   };
   await wait(()=>!$("welcome-actions").hidden && !$("settings").disabled, "Welcome");
   const inset = () => getComputedStyle(document.querySelector(".toolbar")).paddingInlineStart;

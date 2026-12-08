@@ -1,4 +1,5 @@
 """Exercise lazy restore, split recovery, idle tabs and private renderer death in a temporary profile."""
+from macos_bundle import app_executable
 import http.server
 import json
 import os
@@ -41,6 +42,12 @@ SHELL = r"""
    check(pair.tab === 180 && String(pair.pair) === "180,23" && pair.navigation.filter(n => !n.sleeping).length === 2, "split woke only the chosen neighbor");
    const closed = await req("close_tab", {tab:1});
    check(String(closed.pair) === "179,22" && closed.can_add_tab, "reindexed pair");
+   await req("new_tab");
+   await go("/handoff-start");
+   await wait("external link queued at capacity", s => s.handoff_error && !s.can_add_tab);
+   await req("close_tab", {tab:1});
+   const handoff = await loaded("/external");
+   check(!handoff.handoff_error && !handoff.private_tabs[handoff.tab], "queued external link delivered to a normal tab");
    await req("set_preferences", {...prefs, restore_tabs:false});
    check((await req("sessions")).spaces.every(s => !s.tabs.length), "source snapshot stripped");
  } else {
@@ -117,6 +124,7 @@ def run(app):
     hits, errors, baseline = [], [], set()
     done, killed = threading.Event(), threading.Event()
     private_cookie = []
+    relaunches = []
 
     class Site(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -151,6 +159,9 @@ def run(app):
                 self.send_header("Set-Cookie", "private=fixture; Path=/")
             self.end_headers()
             self.wfile.write(f"<title>{url.path}</title>".encode())
+            if url.path == "/handoff-start" and not relaunches:
+                relaunches.append(subprocess.Popen([app / "Contents/MacOS/ownbrowse-cef", origin + "/external"],
+                    env=fixture_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             if url.path == "/popup-source":
                 self.wfile.write(b"""<a target="_blank" href="/popup" id="open">Open fixture</a><script>
                     window.open("file:///not-a-page");
@@ -186,7 +197,7 @@ def run(app):
             (ui / "fixture.js").write_text(SHELL.replace("ORIGIN", json.dumps(origin)).replace("PHASE", str(phase)))
             done.clear()
             with (root / "log").open("w+") as log:
-                proc = subprocess.Popen([app / "Contents/MacOS/ownbrowse-cef"], stdout=log, stderr=log,
+                proc = subprocess.Popen([app_executable(app)], stdout=log, stderr=log,
                     env=dict(HOME=str(home), TMPDIR=str(root), PATH=os.defpath,
                     OWNBROWSE_CEF_UI_DIR=str(ui), OWNBROWSE_CEF_DATA_DIR=str(profile)))
                 try:
@@ -196,6 +207,12 @@ def run(app):
                     log.flush()
                     assert done.is_set() and not errors, (phase, errors, hits[-25:], (root/"log").read_text(errors="replace")[-3000:])
                 finally:
+                    for secondary in relaunches:
+                        try:
+                            secondary.wait(timeout=3)
+                        except subprocess.TimeoutExpired:
+                            secondary.terminate()
+                            secondary.wait(timeout=3)
                     if proc.poll() is None:
                         try:
                             subprocess.run(["osascript","-l","JavaScript","-e",

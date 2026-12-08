@@ -24,4 +24,10 @@ test("the original validation and installed AI catalog are used without running 
   assert.deepEqual(found.map(p=>p.name), windows ? ["Claude Code","GitHub Copilot CLI","Fixture"] : ["Claude Code","Fixture"]);
   assert.deepEqual(found.at(-1), {...p,cwd:path.join(root,"work")});
   assert.deepEqual(run(true).map(p=>p.name), ["Fixture"]);
+  if (!windows) {
+    const bin = path.join(root,".local","bin");
+    fs.mkdirSync(bin,{recursive:true});
+    fs.renameSync(claude,path.join(bin,"claude"));
+    assert.equal(run(false)[0].command,path.join(bin,"claude"));
+  }
 });

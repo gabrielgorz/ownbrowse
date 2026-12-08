@@ -57,7 +57,7 @@ jobs:
         working-directory: .
         run: npm ci --ignore-scripts
       - name: Test the shell
-        run: node --test ui/ui.test.cjs agents/bridge.test.cjs plugins/review.test.cjs tests/vault-form.test.cjs updates/*.test.cjs
+        run: node --test ui/ui.test.cjs agents/bridge.test.cjs terminal/catalog.test.cjs plugins/review.test.cjs tests/vault-form.test.cjs updates/*.test.cjs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

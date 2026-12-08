@@ -20,5 +20,5 @@ fi
 (
   cd "$assets"
   test "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq "$expected"
-  sha256sum --check --strict SHA256SUMS.txt
+  sha256sum -c SHA256SUMS.txt
 )

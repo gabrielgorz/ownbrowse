@@ -554,3 +554,52 @@ pub(super) fn refresh_local() {
         REFRESH.set(Some(rx));
     }
 }
+
+#[cfg(test)]
+mod git_tests {
+    use super::*;
+    use crate::plugin_source::mock_fetch;
+
+    #[test]
+    fn git_review_pins_origin_and_only_explicit_approval_changes_the_store() {
+        const URL: &str = "https://example.test/team/repo.git";
+        const OTHER: &str = "https://other.test/team/repo.git";
+        let dir = tempfile::tempdir().unwrap();
+        STORE.set(Some(Store::open(dir.path()).unwrap()));
+        let origin = Source::Git(URL.into());
+        let approve = || {
+            let (_, plugin, source) = REVIEW.take().unwrap();
+            save_selection(plugin, &source).unwrap();
+        };
+        let installed = || {
+            Store::open(dir.path()).unwrap().installed.get("theme").cloned()
+        };
+        let review = finish_selection(mock_fetch(URL, "1.0.0", b"body{}").unwrap(), origin.clone()).unwrap();
+        assert_eq!(review["git_origin"], URL);
+        assert!(installed().is_none());
+        approve();
+        assert_eq!(installed().unwrap().theme_css(), Some(b"body{}".as_slice()));
+        let reopened = Store::open(dir.path()).unwrap();
+        assert_eq!(reopened.source("theme").cloned().map(|source| source == origin), Some(true));
+
+        assert!(matches!(
+            finish_selection(mock_fetch(OTHER, "2.0.0", b"html{}").unwrap(), Source::Git(OTHER.into())),
+            Err("Plugin origin changed")
+        ));
+        assert!(REVIEW.with_borrow(Option::is_none));
+
+        let stage_update = || {
+            finish_selection(mock_fetch(URL, "2.0.0", b"html{}").unwrap(), origin.clone()).unwrap();
+        };
+        stage_update();
+        REVIEW.take();
+        assert_eq!(installed().unwrap().theme_css(), Some(b"body{}".as_slice()));
+        stage_update();
+        approve();
+        assert_eq!(installed().unwrap().theme_css(), Some(b"html{}".as_slice()));
+        STORE.with_borrow_mut(|store| store.as_mut().unwrap().revoke("theme").unwrap());
+        assert!(installed().is_none());
+        assert!(Store::open(dir.path()).unwrap().source("theme").is_none());
+        STORE.take();
+    }
+}

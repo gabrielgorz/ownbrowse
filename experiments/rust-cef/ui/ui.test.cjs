@@ -1068,9 +1068,14 @@ test("checking for updates does not download without the separate button", async
 });
 
 test("Arc places an open Favorites tree between pinned and regular tabs and remembers its toggle", async () => {
-  const prefs = { theme: "dark", language: "en", tab_layout: "arc", search: "https://example.test/?q=%s" };
+  const prefs = { theme: "dark", language: "en", tab_layout: "arc", search: "https://example.test/?q=%s",
+    favorites_view: "list", show_logo: false,
+    quick_links: Array.from({ length: 8 }, (_, n) => ({ title: "<Site " + n + ">", url: "https://example.test/" + n })),
+  };
   let pinned = true;
-  const get = launch(async action => {
+  const calls = [];
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
     if (action === "favorites") return { format: "ownbrowse-cef-favorites-v1", folders: [], items: [] };
     if (action === "set_tab_pinned") pinned = !pinned;
     return { ...hostState(0, false, ["https://www.pinned.test/", ""]), pinned_tabs: [pinned, false] };
@@ -1079,7 +1084,15 @@ test("Arc places an open Favorites tree between pinned and regular tabs and reme
   const panel = get("#favorites-panel"), toggle = get("#favorites");
   assert.equal(panel.hidden, false);
   assert.equal(toggle.attrs["aria-expanded"], "true");
-  assert.deepEqual(get("#tabs-sidebar").children.slice(-3), [toggle, panel, get("#tabs")]);
+  assert.deepEqual(get("#tabs-sidebar").children.slice(-4), [toggle, panel, get("#tabs"), get("#sidebar-logo")]);
+  const quickLinks = get("#quick-links");
+  assert.equal(quickLinks.hidden, false);
+  assert.equal(quickLinks.children.length, 8);
+  assert.equal(quickLinks.children[7].textContent, "<Site 7>");
+  assert.equal(get("#sidebar-logo").hidden, true);
+  assert.equal(get("#pinned-tabs").dataset.view, "list");
+  await quickLinks.children[7].events.click();
+  assert.deepEqual(calls.at(-1), ["quick_link", { index: 7 }]);
   const [pin] = get("#pinned-tabs").children;
   assert.equal(pin.attrs["aria-label"], "Pinned tab 1 · pinned.test");
   assert.equal(get("#tabs").children.length, 1);
@@ -1594,4 +1607,93 @@ test("daily checks honor opt-out and private tabs; the banner separates download
     assert.equal(calls.length,count);
     assert.ok(get("#update-settings").hidden);
   }
+});
+
+test("site style review sends the displayed fingerprint and current origin before revocation", async () => {
+  const url = "https://fixture.test/one";
+  let approved = false, current = url;
+  const calls = [];
+  const get = launch(async (action, payload) => {
+    if (action === "state") return hostState(0, false, [current]);
+    calls.push([action, payload]);
+    if (action === "approve_proposal") approved = true;
+    if (action === "revoke_reviewed_boost") approved = false;
+    if (action === "boost_review") return {
+      origin:new URL(current).origin, available:[{name:"Reading", sites:["fixture.test"], css:"article { color: teal }", stamp:"reviewed"}],
+      approved:approved ? [{name:"Reading", active:true}] : [], automatic:false,
+    };
+    return true;
+  });
+  await tick();
+  await get("#boost-review").events.click();
+  const rows = get("#boost-proposals");
+  assert.equal(rows.children.length, 1);
+  assert.equal(rows.children[0].children[1].textContent, "article { color: teal }");
+  await rows.children[0].children.at(-1).onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(([op]) => op === "approve_proposal")[1])), {stamp:"reviewed",url});
+  assert.equal(rows.children.length, 2);
+  await rows.children[1].children.at(-1).onclick();
+  assert.equal(rows.children.length, 1);
+  const stale = rows.children[0].children.at(-1);
+  current = "https://elsewhere.test/";
+  await get.poll();
+  const count = calls.length;
+  await stale.onclick();
+  assert.equal(calls.length, count);
+});
+
+test("Git plugin review shows the source, approves only on click and cancels when leaving", async () => {
+  const source = "https://example.test/team/repo.git";
+  const plugin = { id: "theme", name: "Theme", version: "1.0.0", files: 2, bytes: 32, permissions: [], commands: [], panels: [] };
+  const calls = [];
+  let installed = false;
+  let wrongOrigin = false;
+  const get = launch(async (action, payload) => {
+    if (action !== "plugin") return hostState(0, false, ["", ""]);
+    calls.push({ ...payload });
+    switch (payload.op) {
+      case "git_fetch": if (wrongOrigin) throw new Error("Plugin origin changed"); break;
+      case "review": return { plugin, git_origin: source, hash: "a".repeat(64) };
+      case "approve": installed = true; break;
+      case "revoke": installed = false; break;
+      case "list": return installed ? [{ ...plugin, git_origin: source }] : [];
+      case "themes": return [];
+    }
+    return null;
+  });
+  await tick();
+  const submit = async () => {
+    get("#plugin-git-url").value = source;
+    get("#plugin-git-form").events.submit({ preventDefault() {} });
+    await tick();
+  };
+  await submit();
+  assert.deepEqual(calls, [{op:"git_fetch", url:source}, {op:"review"}]);
+  assert.equal(get("#plugin-git-url").value, "");
+  assert.equal(get("#plugin-origin").textContent, source);
+  assert.equal(get("#plugin-review").hidden, false);
+  assert.equal(installed, false);
+  await get("#plugin-approve").events.click();
+  assert.ok(installed);
+  assert.ok(calls.some(call => call.op === "approve" && call.hash === "a".repeat(64)));
+
+  const [, , update, revoke] = get("#plugin-installed").children[0].children;
+  update.events.click();
+  await tick();
+  assert.deepEqual(calls.slice(-2), [{op:"git_update", id:"theme"}, {op:"review"}]);
+  get("#plugins").open = false;
+  get("#plugins").events.toggle();
+  await tick();
+  assert.equal(calls.at(-1).op, "cancel");
+  assert.equal(get("#plugin-review").hidden, true);
+  assert.equal(calls.filter(call => call.op === "approve").length, 1);
+
+  wrongOrigin = true;
+  await submit();
+  assert.equal(get("#plugin-status").textContent, "Plugin origin changed");
+  assert.equal(get("#plugin-review").hidden, true);
+  revoke.events.click();
+  await tick();
+  assert.ok(calls.some(call => call.op === "revoke" && call.id === "theme"));
+  assert.deepEqual(get("#plugin-installed").children, []);
 });

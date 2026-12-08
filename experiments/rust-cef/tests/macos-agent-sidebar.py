@@ -1,4 +1,5 @@
 """Exercise Arc tab moves, native sidebar shortcut and an approved synthetic provider on one temporary CEF config."""
+from macos_bundle import app_executable
 import http.server
 import json
 import os
@@ -112,7 +113,7 @@ def run(app):
                 item=json.loads(agent.stdout.readline())
                 assert item["id"]==number and item["ok"], item
                 return item["result"]
-            proc=subprocess.Popen([app/"Contents/MacOS/ownbrowse-cef"], env={**env,"PATH":os.defpath,
+            proc=subprocess.Popen([app_executable(app)], env={**env,"PATH":os.defpath,
                 "OWNBROWSE_CEF_DATA_DIR":str(data),"OWNBROWSE_CEF_UI_DIR":str(ui)}, stdout=log,stderr=log)
             def wait(path):
                 for _ in range(320):

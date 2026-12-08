@@ -1,4 +1,5 @@
 """Run Cmd+L/T and Escape with a localhost content view focused. Requires macOS Accessibility for System Events."""
+from macos_bundle import app_executable
 import http.server
 import json
 import os
@@ -167,7 +168,7 @@ def run(app, remapped=False):
         subprocess.run(["clang", "-Wno-deprecated-declarations", "-fobjc-arc", "-x", "objective-c", "-framework", "AppKit",
             "-framework", "CoreGraphics", "-", "-o", click], input=CLICK, text=True, check=True)
         with (root / "host.log").open("w+") as log:
-            proc = subprocess.Popen([app / "Contents/MacOS/ownbrowse-cef"], env=env, stdout=log, stderr=log)
+            proc = subprocess.Popen([app_executable(app)], env=env, stdout=log, stderr=log)
             def wait(step, check):
                 for _ in range(150):
                     if check():

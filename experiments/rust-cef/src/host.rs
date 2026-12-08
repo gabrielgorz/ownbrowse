@@ -144,6 +144,7 @@ struct ShellState<'a> {
     vault_hint: Option<serde_json::Value>,
     plugin_panel: Option<String>,
     plugin_notice: String,
+    ui_update: bool,
     plugin_revision: u64,
     #[serde(flatten)]
     state: &'a State,
@@ -794,7 +795,7 @@ impl Lab {
         }
         if urls.iter().any(|(page, _, _)| web_url(&page.url).is_none()) { return Err("Invalid saved URL"); }
         self.check_slots(urls.len() - pins)?;
-        let active = urls.iter().position(|(_, _, active)| *active).unwrap_or(0);
+        let active = urls.iter().rposition(|(_, _, active)| *active).unwrap_or(0);
         let window = self.window().ok_or("Window unavailable")?;
         let live = self.active.make_tab(&window, &urls[active].0.url)?;
         let index = self.active.slots.len() + active;
@@ -834,7 +835,7 @@ impl Lab {
             vault_hint: if self.active.slots[self.active.state.tab].failure.is_some() || plugin_host::panel_open() || self.active.info.private || self.active.state.private_tabs.get(self.active.state.tab) != Some(&false) { None } else {
                 self.content_browser(self.active.state.tab).and_then(|b| VAULT.with_borrow(|slot| Some(slot.as_ref()?.hint(&b))))
             },
-            plugin_panel: plugin_host::panel_name(), plugin_notice: plugin_host::notice(), plugin_revision: plugin_host::revision(), state: &self.active.state, navigation, active_space: self.active.info.id,
+            ui_update: crate::ui_update::resources().is_some(), plugin_panel: plugin_host::panel_name(), plugin_notice: plugin_host::notice(), plugin_revision: plugin_host::revision(), state: &self.active.state, navigation, active_space: self.active.info.id,
             spaces, favorites_writable: self.favorites_writable && !self.active.info.private,
             #[cfg(not(target_os = "macos"))]
             custom_title_bar: CUSTOM_TITLE_BAR.get(),
@@ -2163,7 +2164,8 @@ wrap_request_handler! {
                     if frame.is_main() != 0 { broker.cancel_browser(browser.identifier()); }
                     else { broker.cancel_frame(browser.identifier(), &CefString::from(&frame.identifier()).to_string()); }
                 }
-                let allowed = url == "about:blank" || web_url(&url).is_some();
+                let allowed = url == "about:blank" || web_url(&url).is_some()
+                    || crate::page_tools::pdf_viewer_frame(&url, frame.as_deref());
                 if frame.as_ref().is_some_and(|frame| frame.is_main() != 0)
                     && let Some(browser) = browser.as_deref() && let Some(dest) = web_url(&url) {
                     with_site_tab(browser, |space, tab| {
@@ -2470,6 +2472,8 @@ fn open_window() -> Option<()> {
         initial
     };
     let last_normal = saved.active_space;
+    let resume_active = PREFERENCES.with_borrow(|p| p.restore_tabs)
+        && saved.spaces.iter().find(|s| s.id == last_normal).is_some_and(|s| s.tabs.iter().any(|t| t.active));
     let remaining = Rc::new(Cell::new(saved.spaces.len()));
     let mut inactive = saved.spaces.into_iter().map(|space| {
         let remaining = remaining.clone();
@@ -2486,9 +2490,14 @@ fn open_window() -> Option<()> {
         .collect::<Option<Vec<_>>>()?;
     let mut active = inactive.remove(inactive.iter().position(|space| space.info.id == last_normal.0)?);
     // Pins remain asleep on relaunch until selected. An empty page owns the initial focus.
-    if active.state.pinned_tabs.iter().all(|p| *p) {
-        active.state.tab = active.slots.len();
-        active.push_tab(Pin { url: String::new(), title: String::new() }, false);
+    if !resume_active && !active.state.urls[active.state.tab].is_empty() {
+        let loose = active.state.pinned_tabs.iter().filter(|p| !**p).count();
+        if loose == MAX_LOOSE {
+            active.state.tab = active.state.pinned_tabs.iter().position(|p| !*p)?;
+        } else {
+            active.state.tab = active.slots.len();
+            active.push_tab(Pin { url: String::new(), title: String::new() }, false);
+        }
     }
     let clock_id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()
         .and_then(|duration| i64::try_from(duration.as_millis()).ok()).unwrap_or(2);
@@ -2574,19 +2583,36 @@ wrap_task! {
                 LAB.with_borrow_mut(|lab| {
                     let Some(lab) = lab else { return };
                     let active = lab.active.info.id;
-                    let mut changed = false;
-                    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+                    let mut pages = Vec::new();
+                    let mut archived = std::collections::HashSet::new();
                     for space in lab.live_spaces_mut() {
-                        for i in (0..space.slots.len()).rev() {
+                        for i in 0..space.slots.len() {
                             let slot = &space.slots[i];
                             if (space.info.id == active && space.state.visible(i)) || slot.failure.is_some()
                                 || slot.played_audio || space.content_browser(i).is_some_and(|b| b.is_loading() != 0) { continue; }
                             let age = slot.last_used.elapsed().as_secs_f64();
-                            let remove = archive > 0.0 && age >= archive && !space.info.private && !space.state.pinned_tabs[i];
-                            if !remove && !(sleep > 0.0 && age >= sleep && slot.live.is_some()) { continue; }
-                            let page = space.page_at(i);
-                            if remove && let Some(page) = &page {
-                                if IDLE_ARCHIVE.with_borrow_mut(|a| a.record(page, at)).is_err() { continue; }
+                            if archive > 0.0 && age >= archive && !space.info.private && !space.state.pinned_tabs[i]
+                                && let Some(page) = space.page_at(i) {
+                                pages.push(page);
+                                archived.insert(slot.id);
+                            } else if sleep > 0.0 && age >= sleep && slot.live.is_some() {
+                                if let Some(page) = space.page_at(i) {
+                                    space.state.urls[i] = page.url;
+                                    space.slots[i].title = page.title;
+                                }
+                                retired.push(space.slots[i].live.take().expect("live idle tab"));
+                            }
+                        }
+                    }
+                    if !pages.is_empty() {
+                        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+                        if IDLE_ARCHIVE.with_borrow_mut(|a| a.record(pages, at)).is_err() {
+                            eprintln!("Could not save idle archive");
+                            return;
+                        }
+                        for space in lab.live_spaces_mut() {
+                            for i in (0..space.slots.len()).rev() {
+                                if !archived.contains(&space.slots[i].id) { continue; }
                                 if let Some(live) = space.slots[i].live.take() { retired.push(live); }
                                 if space.slots.len() == 1 {
                                     space.state.urls[i].clear();
@@ -2595,14 +2621,8 @@ wrap_task! {
                                     space.state.close_tab(i).expect("valid idle tab");
                                     space.slots.remove(i);
                                 }
-                                changed = true;
-                            } else if sleep > 0.0 && age >= sleep && let Some(live) = space.slots[i].live.take() {
-                                if let Some(page) = page { space.state.urls[i] = page.url; space.slots[i].title = page.title; }
-                                retired.push(live);
                             }
                         }
-                    }
-                    if changed {
                         if lab.persist_spaces().is_err() { eprintln!("Cannot persist archived tab removal"); }
                         if lab.handoff_error { post_task(ThreadId::UI, Some(&mut OpenExternal::new())); }
                     }

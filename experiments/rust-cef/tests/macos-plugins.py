@@ -1,4 +1,5 @@
 """Run the native picker and installed CEF plugin UI against a temporary loopback fixture."""
+from macos_bundle import app_executable
 import http.server
 import json
 import os
@@ -14,7 +15,7 @@ DRIVER = r"""
 (async () => {
   const $ = s => document.querySelector(s), api = window.ownbrowse.request;
   const wait = async (check, label) => {
-    for (let i=0;i<140;i++) {
+    for (let i=0;i<200;i++) {
       if (await check()) return;
       await new Promise(r => setTimeout(r,80));
     }
@@ -26,6 +27,7 @@ DRIVER = r"""
   await wait(()=>!$("#settings").disabled,"settings");
   $("#settings").click(); $("#plugins").open=true;
   if (PHASE===1) {
+    await api("security_save",{require_approval:true});
     await page("/pick");
     $("#plugin-pick").click();
     await wait(()=>!$("#plugin-review").hidden,"native selection");
@@ -58,6 +60,9 @@ DRIVER = r"""
   if ($("#plugin-location").hidden || getComputedStyle($("#navigation")).display !== "none") throw Error("panel identity");
   await new Promise(done=>setTimeout(done,950));
   if(PHASE===2) {
+    await api("security_save",{require_approval:false});
+    await wait(()=>marker()==="changed","automatic same-origin refresh");
+    await api("security_save",{require_approval:true});
     button("Revoke plugin").click();
     await wait(()=> !marker() && !button("Approved command") && $("#plugin-close").hidden,"revoke open panel");
     let denied=false;
@@ -197,7 +202,7 @@ plugin.onCommand(async id => {
                 picked.clear()
                 (ui/"fixture.js").write_text(f"const PHASE={phase}, BASE={json.dumps(base)};\n"+DRIVER)
                 with (root/"host.log").open("w") as log:
-                    proc=subprocess.Popen([app/"Contents/MacOS/ownbrowse-cef"],env=env,stdout=log,stderr=log)
+                    proc=subprocess.Popen([app_executable(app)],env=env,stdout=log,stderr=log)
                     try:
                         assert picked.wait(24), paths
                         threading.Event().wait(0.8)

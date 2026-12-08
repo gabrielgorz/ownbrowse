@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createServer } = require("node:http");
 const { createHash } = require("node:crypto");
-const { mkdtempSync, rmSync, readFileSync, writeFileSync } = require("node:fs");
+const { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } = require("node:fs");
 const path = require("node:path");
 const { tmpdir } = require("node:os");
 const { execFileSync } = require("node:child_process");
@@ -113,3 +113,39 @@ test("explicit system handoff rechecks the saved bytes and Linux only reveals th
   await assert.rejects(verifiedHandoff(dir,approved,"open",opener));
   assert.equal(calls.length,1);
 });
+
+test("release aggregation admits only the four installers, manifests and explicitly approved UI pair",
+  {skip:process.platform === "win32"}, t => {
+    const root = mkdtempSync(path.join(tmpdir(),"ownbrowse-aggregate-"));
+    t.after(() => rmSync(root,{recursive:true,force:true}));
+    const updates = path.join(root,"updates"), packaging = path.join(root,"packaging");
+    const hosts = path.join(updates,"compatible-ui-hosts");
+    const ui = path.join(root,"ui"), assets = path.join(root,"packages");
+    for (const dir of [updates,packaging,hosts,ui,assets]) mkdirSync(dir);
+    for (const name of ["rules.cjs","packages.cjs","release-assets.cjs","cef-ui-pack.cjs"]) {
+      copyFileSync(path.join(__dirname,name),path.join(updates,name));
+    }
+    const verify = path.join(packaging,"verify-release.sh");
+    copyFileSync(path.join(__dirname,"../packaging/verify-release.sh"),verify);
+    const version="1.3.0";
+    for (const pkg of packagesFor(version,"stable")) {
+      const bytes=sample(pkg.type);
+      writeFileSync(path.join(assets,pkg.file),bytes);
+      writeFileSync(path.join(assets,pkg.manifestFile),JSON.stringify(buildManifest(version,pkg,bytes)));
+    }
+    const check = () => execFileSync("bash",[verify,version,assets,ui],{stdio:"pipe"});
+    check();
+    const sums = () => parseSums(readFileSync(path.join(assets,"SHA256SUMS.txt"),"utf8"));
+    assert.equal(Object.keys(sums()).length,8);
+    writeFileSync(path.join(assets,"other-artifact"),"unexpected");
+    assert.throws(check);
+    rmSync(path.join(assets,"other-artifact"));
+    for (const file of ["index.html", "shell.js", "style.css", "customization.js"]) writeFileSync(path.join(ui,file),"fixture");
+    writeFileSync(path.join(hosts,version+".json"),JSON.stringify({"darwin-arm64":"a".repeat(64)}));
+    check();
+    const sealed=sums();
+    assert.equal(Object.keys(sealed).length,10);
+    for (const file of ["cef-ui-manifest.json","cef-ui-"+version+".json"]) {
+      assert.equal(sealed[file],createHash("sha256").update(readFileSync(path.join(assets,file))).digest("hex"));
+    }
+  });

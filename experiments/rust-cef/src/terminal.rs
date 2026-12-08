@@ -22,6 +22,7 @@ const MAX_OUTPUT: usize = 65536;
 pub struct TerminalSnapshot {
     pub text: String,
     pub running: bool,
+    pub code: Option<i64>,
 }
 
 pub struct Terminal {
@@ -48,6 +49,7 @@ impl Terminal {
     pub fn open(profile: &profiles::Profile) -> io::Result<Self> {
         Self::spawn(
             &profile.command,
+            &profile.args,
             &profile.cwd,
             std::env::var_os("HOME").as_deref(),
             std::env::var_os("PATH").as_deref(),
@@ -56,6 +58,7 @@ impl Terminal {
 
     fn spawn(
         shell: &Path,
+        args: &[String],
         cwd: &Path,
         home: Option<&OsStr>,
         path: Option<&OsStr>,
@@ -68,7 +71,7 @@ impl Terminal {
         let mut command = Command::new(python);
         command
             .args(["-I", "-S", "-u", "-c", BRIDGE])
-            .arg(shell)
+            .arg(shell).args(args)
             .env_clear()
             .current_dir(cwd)
             .stdin(Stdio::piped())
@@ -87,6 +90,7 @@ impl Terminal {
         let output = Arc::new(Mutex::new(TerminalSnapshot {
             text: String::new(),
             running: true,
+            code: None,
         }));
         let mut terminal = Self {
             child: Some(child),
@@ -111,6 +115,9 @@ impl Terminal {
                 let Ok(event) = serde_json::from_slice::<Value>(&frame) else {
                     break;
                 };
+                if event["type"] == "exit" {
+                    output.lock().unwrap().code = event["code"].as_i64().or_else(|| event["signal"].as_i64().map(|s| 128+s));
+                }
                 if let (Some("data"), Some(text)) = (event["type"].as_str(), event["data"].as_str())
                 {
                     let mut state = output.lock().unwrap();
@@ -156,9 +163,20 @@ impl Terminal {
         if text.len() > MAX_INPUT {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        self.send(json!({"type":"write","data":text}))
+    }
+
+    pub fn resize(&self, cols:u16, rows:u16) -> io::Result<()> {
+        if !(2..=500).contains(&cols) || !(1..=300).contains(&rows) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.send(json!({"type":"resize","cols":cols,"rows":rows}))
+    }
+
+    fn send(&self, frame:Value) -> io::Result<()> {
         let input = self.input.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
         input
-            .try_send(json!({"type": "write", "data": text}).to_string())
+            .try_send(frame.to_string())
             .map_err(|err| match err {
                 TrySendError::Full(_) => io::ErrorKind::WouldBlock.into(),
                 TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe.into(),
@@ -171,6 +189,7 @@ impl Terminal {
         TerminalSnapshot {
             text: std::mem::take(&mut output.text),
             running: output.running,
+            code: output.code,
         }
     }
 
@@ -211,6 +230,7 @@ mod tests {
         let shell = executable(shell).unwrap();
         let mut terminal = Terminal::spawn(
             &shell,
+            &[],
             home.path(),
             Some(home.path().as_os_str()),
             Some(std::ffi::OsStr::new(
@@ -242,6 +262,7 @@ mod tests {
 
         let mut terminal = Terminal::spawn(
             &shell,
+            &[],
             home.path(),
             Some(home.path().as_os_str()),
             Some(std::ffi::OsStr::new(

@@ -1,3 +1,5 @@
+#[path="bookmark_import/history.rs"]
+mod import;
 use crate::policy::web_url;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -113,6 +115,10 @@ impl History {
     }
 
     pub fn search(&self, query: &str) -> Vec<Visit> {
+        self.matching(query, 0, MAX_RESULTS)
+    }
+
+    pub fn matching(&self, query: &str, offset: usize, limit: usize) -> Vec<Visit> {
         let query = query.to_lowercase();
         let terms: Vec<_> = query.split_whitespace().collect();
         self.visits
@@ -122,13 +128,31 @@ impl History {
                 let text = format!("{} {}", visit.title, visit.url).to_lowercase();
                 terms.iter().all(|term| text.contains(term))
             })
-            .take(MAX_RESULTS)
+            .skip(offset.min(MAX_VISITS))
+            .take(limit.min(MAX_VISITS))
             .cloned()
             .collect()
     }
 
+    pub fn remove(&mut self, url: &str, time: u64) -> io::Result<bool> {
+        let Some(index) = self.visits.iter().position(|row| row.url == url && row.t == time) else { return Ok(false) };
+        let mut visits = self.visits.clone();
+        visits.remove(index);
+        self.replace(visits)?;
+        Ok(true)
+    }
+
     pub fn clear(&mut self) -> io::Result<()> {
         self.replace(Vec::new())
+    }
+
+    pub fn remove_day(&mut self, start: u64, end: u64) -> io::Result<()> {
+        if !(22 * 3_600_000..=26 * 3_600_000).contains(&end.saturating_sub(start)) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut visits = self.visits.clone();
+        visits.retain(|v| !(start..end).contains(&v.t));
+        self.replace(visits)
     }
 
     fn replace(&mut self, visits: Vec<Visit>) -> io::Result<()> {
@@ -187,6 +211,23 @@ mod tests {
         assert!(history.search("old").is_empty());
         history.clear().unwrap();
         assert!(history.search("").is_empty());
+    }
+
+    #[test]
+    fn paginates_and_removes_only_confirmed_visits_or_local_day() {
+        let mut history = History::open(None).unwrap();
+        let day = 86_400_000;
+        for i in 0..6 {
+            history.visit(&format!("https://example.test/{i}"), "").unwrap();
+            history.visits.last_mut().unwrap().t = (i / 2) * day + i;
+        }
+        assert_eq!(history.matching("", 2, 2), history.search("")[2..4]);
+        assert!(!history.remove("https://example.test/0", 1).unwrap());
+        assert!(history.remove("https://example.test/0", 0).unwrap());
+        assert!(history.remove_day(0, 3*day).is_err());
+        history.remove_day(day, 2*day).unwrap();
+        assert_eq!(history.search("").iter().map(|v| v.url.as_str()).collect::<Vec<_>>(),
+            ["https://example.test/5", "https://example.test/4", "https://example.test/1"]);
     }
 
     #[test]

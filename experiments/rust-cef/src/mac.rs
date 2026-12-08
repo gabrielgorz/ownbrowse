@@ -29,7 +29,7 @@ define_class! {
             let Some(text) = text else { return };
             let raw: *const std::ffi::c_char = unsafe { msg_send![&*text, UTF8String] };
             let len: usize = unsafe { msg_send![&*text, lengthOfBytesUsingEncoding: 4usize] };
-            if !raw.is_null() && len <= 4096 {
+            if !raw.is_null() && len <= crate::policy::MAX_WEB_URL {
                 let bytes = unsafe { std::slice::from_raw_parts(raw.cast::<u8>(), len) };
                 if let Ok(address) = std::str::from_utf8(bytes) { crate::host::queue_external_url(address); }
             }

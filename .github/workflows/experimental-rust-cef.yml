@@ -1,5 +1,13 @@
 name: Ownbrowse Rust CEF packages
 on:
+  workflow_call:
+    inputs:
+      stable:
+        type: boolean
+        default: false
+      revision:
+        type: string
+        required: true
   push:
     branches: [main, experimental/rust-cef]
     tags: [experimental-rust-cef-*]
@@ -32,6 +40,7 @@ jobs:
         shell: bash
         working-directory: experiments/rust-cef
     env:
+      OWNBROWSE_RELEASE_CHANNEL: ${{ inputs.stable && 'stable' || 'experimental' }}
       RUST_TARGET: ${{ matrix.target }}
       PLATFORM: ${{ matrix.platform }}
       CEF_SDK: ${{ matrix.sdk }}
@@ -39,10 +48,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install locked dependencies for terminal assets and packaging
+        working-directory: .
+        run: npm ci --ignore-scripts
       - name: Test the shell
         run: node --test ui/ui.test.cjs agents/bridge.test.cjs plugins/review.test.cjs tests/vault-form.test.cjs updates/*.test.cjs
       - uses: actions/setup-python@v5
@@ -110,6 +123,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y squashfs-tools
+          if [[ "$OWNBROWSE_RELEASE_CHANNEL" == stable ]]; then exit 0; fi
           cd "$RUNNER_TEMP"
           curl -fsSLo appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
           curl -fsSLo appimage-runtime https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
@@ -118,8 +132,11 @@ jobs:
           617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  appimage-runtime
           SUMS
           chmod +x appimagetool
+      - name: Build production installers and CEF update manifests
+        if: inputs.stable
+        run: python packaging/stable.py "$PLATFORM" "$STAGE" "$PACKAGE_OUT"
       - name: Build and verify DMG or Linux packages
-        if: runner.os != 'Windows'
+        if: ${{ !inputs.stable && runner.os != 'Windows' }}
         run: bash packaging/package-unix.sh "$PLATFORM" "$STAGE" "$PACKAGE_OUT"
         env:
           APPIMAGETOOL: ${{ runner.temp }}/appimagetool
@@ -130,49 +147,79 @@ jobs:
           set -euo pipefail
           mount=$(mktemp -d)
           trap 'rmdir "$mount"' EXIT
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$PACKAGE_OUT/ownbrowse-rust-cef-experiment-macos-arm64.dmg"
+          dmg=("$PACKAGE_OUT"/*.dmg)
+          test "${#dmg[@]}" -eq 1
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${dmg[0]}"
           trap 'hdiutil detach "$mount" && rmdir "$mount"' EXIT
-          codesign --verify --deep --strict "$mount/ownbrowse-cef.app"
-          python tests/macos-smoke.py "$mount/ownbrowse-cef.app"
+          app="$mount/ownbrowse-cef.app"
+          if [[ "$OWNBROWSE_RELEASE_CHANNEL" == stable ]]; then
+            app="$mount/Ownbrowse.app"
+            test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = dev.ownbrowse.app
+            test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "${GITHUB_REF_NAME#v}"
+          fi
+          codesign --verify --deep --strict "$app"
+          python tests/macos-smoke.py "$app"
       - name: Smoke test the installed Linux DEB with sandbox
         if: runner.os == 'Linux'
         run: |
           unshare --user --map-root-user true
-          sudo apt-get install -y xvfb xauth "$PACKAGE_OUT/ownbrowse-rust-cef-experiment-linux-x64.deb"
-          xvfb-run -a python tests/linux-smoke.py
+          sudo apt-get install -y xvfb xauth libfuse2 "$PACKAGE_OUT"/*.deb
+          if [[ "$OWNBROWSE_RELEASE_CHANNEL" == stable ]]; then
+            test "$(dpkg-query -W -f='${Version}' ownbrowse)" = "${GITHUB_REF_NAME#v}"
+            xvfb-run -a python tests/linux-smoke.py --stable-deb
+          else
+            xvfb-run -a python tests/linux-smoke.py
+          fi
+          if [[ "$OWNBROWSE_RELEASE_CHANNEL" != stable ]]; then exit 0; fi
+          install -d "$RUNNER_TEMP/Applications"
+          image=("$PACKAGE_OUT"/*.AppImage)
+          test "${#image[@]}" -eq 1
+          installed="$RUNNER_TEMP/Applications/$(basename "${image[0]}")"
+          install -m 0755 "${image[0]}" "$installed"
+          xvfb-run -a python tests/linux-smoke.py --appimage "$installed"
       - name: Build and verify the NSIS installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $headers = dumpbin /headers "$env:STAGE/ownbrowse-cef.exe"
+          $stable = $env:OWNBROWSE_RELEASE_CHANNEL -eq 'stable'
+          $exe = if ($stable) { 'Ownbrowse' } else { 'ownbrowse-cef' }
+          $headers = dumpbin /headers "$env:STAGE/$exe.exe"
           if ($LASTEXITCODE -ne 0 -or !($headers -match '8664 machine')) { throw 'Expected an x64 CEF bootstrap' }
-          $exports = dumpbin /exports "$env:STAGE/ownbrowse-cef.dll"
+          $exports = dumpbin /exports "$env:STAGE/$exe.dll"
           if ($LASTEXITCODE -ne 0 -or !($exports -match '\bRunWinMain\b')) { throw 'Missing CEF sandbox entry point' }
-          choco install nsis --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { throw 'NSIS install failed' }
-          New-Item -ItemType Directory -Path $env:PACKAGE_OUT | Out-Null
-          $installer = Join-Path $env:PACKAGE_OUT 'ownbrowse-rust-cef-experiment-windows-x64.exe'
-          $nsis = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'NSIS/makensis.exe'
-          & $nsis "/DSTAGE=$env:STAGE" "/DPACKAGE_OUT=$installer" 'packaging/experiment.nsi'
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path $installer -PathType Leaf)) { throw 'NSIS packaging failed' }
+          if ($stable) {
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+            $installer = Join-Path $env:PACKAGE_OUT "Ownbrowse-$version-win-x64.exe"
+            if ((Get-Item $installer).VersionInfo.ProductName -ne 'Ownbrowse' -or (Get-Item $installer).VersionInfo.ProductVersion -notin @($version, "$version.0")) { throw 'Incorrect installer version' }
+          } else {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS install failed' }
+            New-Item -ItemType Directory -Path $env:PACKAGE_OUT | Out-Null
+            $installer = Join-Path $env:PACKAGE_OUT 'ownbrowse-rust-cef-experiment-windows-x64.exe'
+            $nsis = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'NSIS/makensis.exe'
+            & $nsis "/DSTAGE=$env:STAGE" "/DPACKAGE_OUT=$installer" 'packaging/experiment.nsi'
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path $installer -PathType Leaf)) { throw 'NSIS packaging failed' }
+          }
           $instDir = Join-Path $env:RUNNER_TEMP 'experimental-cef-installed'
           if (Test-Path $instDir) { throw 'Expected a clean installer test directory' }
           $install = Start-Process -FilePath $installer -ArgumentList '/S', "/D=$instDir" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "NSIS installer failed ($($install.ExitCode))" }
-          $payload = Join-Path $instDir 'ownbrowse-rust-cef-payload'
+          $payload = if ($stable) { $instDir } else { Join-Path $instDir 'ownbrowse-rust-cef-payload' }
           foreach ($file in (Get-ChildItem -LiteralPath $env:STAGE -File -Recurse)) {
             $relative = [IO.Path]::GetRelativePath($env:STAGE, $file.FullName)
             if ((Get-FileHash -LiteralPath (Join-Path $payload $relative)).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
               throw "Installed file differs from staging: $relative"
             }
           }
-          python tests/windows-smoke.py (Join-Path $payload 'ownbrowse-cef.exe')
+          python tests/windows-smoke.py (Join-Path $payload "$exe.exe")
           if ($LASTEXITCODE -ne 0) { throw 'Installed CEF launch smoke failed' }
-          $uninstall = Start-Process -FilePath (Join-Path $instDir 'Uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          $uninstaller = if ($stable) { 'Uninstall Ownbrowse.exe' } else { 'Uninstall.exe' }
+          $uninstall = Start-Process -FilePath (Join-Path $instDir $uninstaller) -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0 -or (Test-Path $payload)) { throw 'NSIS uninstall failed' }
-          Copy-Item packaging/README.md $env:PACKAGE_OUT
+          if (!$stable) { Copy-Item packaging/README.md $env:PACKAGE_OUT }
       - name: Generate and verify SHA-256 manifest
+        if: ${{ !inputs.stable }}
         run: |
           cd "$PACKAGE_OUT"
           if [[ "$RUNNER_OS" == macOS ]]; then
@@ -183,6 +230,7 @@ jobs:
             sha256sum -c SHA256SUMS
           fi
       - name: Generate update manifests for the packaged application
+        if: ${{ !inputs.stable }}
         run: |
           set -euo pipefail
           pkgid=$(cargo pkgid --locked)
@@ -195,9 +243,23 @@ jobs:
       - name: Download and verify the generated NSIS package through the fixture origin
         if: runner.os == 'Windows'
         run: |
+          if [[ "$OWNBROWSE_RELEASE_CHANNEL" == stable ]]; then
+            node --test updates/stable.test.cjs
+            exit
+          fi
           export OWNBROWSE_UPDATE_TEST_NSIS="$PACKAGE_OUT/ownbrowse-rust-cef-experiment-windows-x64.exe"
           node --test updates/source.test.cjs
       - uses: actions/upload-artifact@v4
+        if: inputs.stable
+        with:
+          name: ownbrowse-cef-stable-${{ matrix.platform }}-${{ inputs.revision }}
+          path: |
+            ${{ env.PACKAGE_OUT }}/Ownbrowse-*
+            ${{ env.PACKAGE_OUT }}/ownbrowse-cef-*.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.stable }}
         with:
           name: ownbrowse-rust-cef-experiment-${{ matrix.platform }}-${{ github.sha }}
           path: ${{ env.PACKAGE_OUT }}

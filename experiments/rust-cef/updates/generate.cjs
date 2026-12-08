@@ -1,9 +1,9 @@
 const { readFileSync, statSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { packages, maxPackageBytes, buildManifest } = require("./packages.cjs");
+const { packagesFor, maxPackageBytes, buildManifest } = require("./packages.cjs");
 
-const [directory, target, version] = process.argv.slice(2);
-const selected = packages.filter(pkg => `${pkg.slug}-${pkg.arch}` === target);
+const [directory, target, version, channel = "experimental"] = process.argv.slice(2);
+const selected = packagesFor(version,channel).filter(pkg => `${pkg.slug}-${pkg.arch}` === target);
 if (!directory || !selected.length) throw new Error("Expected package directory, target and version");
 for (const pkg of selected) {
   const packagePath = join(directory, pkg.file);

@@ -18,7 +18,7 @@ DRIVER = r"""
       if (await check()) return;
       await new Promise(r => setTimeout(r,80));
     }
-    throw Error(label + " · " + $("#plugin-status").textContent + " · " + $("#plugin-message").textContent + " · " + $("#plugin-close").title);
+    throw Error(label + " · " + $("#plugin-status").textContent + " · " + $("#plugin-message").textContent + " · " + $("#plugin-panel-name").textContent);
   };
   const page = path => api("navigate",{url:BASE+path});
   const marker = () => getComputedStyle(document.documentElement).getPropertyValue("--approved-fixture").trim();
@@ -31,6 +31,9 @@ DRIVER = r"""
     await wait(()=>!$("#plugin-review").hidden,"native selection");
     if (!$("#plugin-hash").textContent.match(/[0-9a-f]{64}$/) || !$("#plugin-permissions").textContent.includes("active tab"))
       throw Error("missing review");
+    let stale = false;
+    try { await api("plugin",{op:"approve",hash:"0".repeat(64)}); } catch { stale = true; }
+    if (!stale) throw Error("stale approval accepted");
     await page("/reviewed");
     await wait(async()=> (await api("state")).navigation.some(e=>e.title==="Source changed"),"source changed");
     if (marker() || button("Approved command")) throw Error("active before approval");
@@ -39,16 +42,44 @@ DRIVER = r"""
   await wait(()=>marker()==="original" && button("Approved command"),"approved theme and list");
   await page("/ordinary");
   await wait(async()=> (await api("state")).navigation.some(e=>e.title==="Ordinary fixture"),"ordinary tab");
-  button("Approved command").click();
+  if (PHASE===1) button("Approved command").click();
+  else {
+    $("#palette-button").click();
+    await wait(()=>$("#palette").open,"open command bar");
+    $("#palette-input").value="Approved command";
+    $("#palette-input").dispatchEvent(new Event("input",{bubbles:true}));
+    const option=()=>[...$("#palette-list").children].find(li=>li.textContent.includes("Local fixture · Approved command"));
+    await wait(option,"approved command in palette");
+    option().click();
+  }
   await wait(()=>$("#plugin-message").textContent==="Local fixture · approved command: Ordinary fixture", "command or denied permission");
   button("Approved panel").click();
-  await wait(()=>$("#plugin-close").title.includes("Panel verified"),"panel isolation");
+  await wait(()=>$("#plugin-panel-name").textContent.includes("Panel verified"),"panel isolation");
+  if ($("#plugin-location").hidden || getComputedStyle($("#navigation")).display !== "none") throw Error("panel identity");
+  await new Promise(done=>setTimeout(done,950));
   if(PHASE===2) {
     button("Revoke plugin").click();
     await wait(()=> !marker() && !button("Approved command") && $("#plugin-close").hidden,"revoke open panel");
     let denied=false;
     try { await api("plugin",{op:"command",id:"fixture",command:"run"}); } catch { denied=true; }
     if(!denied) throw Error("revoked command still available");
+    await page("/pick-control");
+    $("#plugin-pick").click();
+    await wait(()=>!$("#plugin-review").hidden,"control selection");
+    $("#plugin-approve").click();
+    await wait(()=>button("Open loopback tab"),"control approval");
+    const count=(await api("state")).urls.length;
+    button("Open loopback tab").click();
+    await wait(async()=>{
+      const s=await api("state");
+      return s.urls.length===count+1 && s.navigation[s.tab].url===BASE+"/opened";
+    },"allowed tabs.open");
+    button("Navigate loopback tab").click();
+    await wait(async()=>{
+      const s=await api("state"); return s.urls.length===count+1 && s.navigation[s.tab].url===BASE+"/navigated";
+    },"allowed tabs.navigate");
+    button("Revoke plugin").click();
+    await wait(()=>!button("Open loopback tab"),"control revocation");
   }
   await page("/pass"+PHASE);
 })().catch(e=>window.ownbrowse.request("navigate",{url:BASE+"/error/"+encodeURIComponent(e.message)}));
@@ -69,6 +100,7 @@ async function verifyOffline() {
   const peers=[new RTCPeerConnection(),new RTCPeerConnection()];
   try {
     const states=peers.map(pc=>new Promise(resolve=>pc.oniceconnectionstatechange=()=>resolve(pc.iceConnectionState)));
+    peers.forEach((pc,i) => { pc.onicecandidate = ({candidate}) => { if(candidate) peers[1-i].addIceCandidate(candidate); }; });
     peers[0].createDataChannel("local");
     const offer=await peers[0].createOffer(); await peers[0].setLocalDescription(offer); await peers[1].setRemoteDescription(offer);
     const answer=await peers[1].createAnswer(); await peers[1].setLocalDescription(answer); await peers[0].setRemoteDescription(answer);
@@ -111,8 +143,8 @@ def run(app):
             self.send_header("Content-Type","text/html")
             self.end_headers()
             self.wfile.write(body.encode())
-            if self.path == "/pick": picked.set()
-            if self.path.startswith(("/pass","/error/")): result.set()
+            if self.path == ("/pick" if phase == 1 else "/pick-control"): picked.set()
+            if self.path == f"/pass{phase}" or self.path.startswith("/error/"): result.set()
 
         def log_message(self, *args): pass
 
@@ -142,26 +174,35 @@ plugin.onCommand(async id => {
     if (typeof plugin !== "undefined" || typeof cefQuery !== "undefined") throw Error("panel bridge");
     await verifyOffline();
     const frame = document.createElement("iframe"); frame.src = BASE+"/unexpected-frame"; document.body.append(frame);
-    window.open(BASE+"/unexpected-popup"); location.assign(BASE+"/unexpected-navigation");
+    window.open(BASE+"/unexpected-popup");
     document.title="Panel verified";
+    setTimeout(()=>location.assign(BASE+"/unexpected-navigation"),750);
   } catch(e) { document.title=e.message; }
 })();</script>""")
+        control = root/"examples/plugins/control"
+        control.mkdir()
+        (control/"plugin.json").write_text(json.dumps(dict(api=0,id="local-control",name="Tab control",version="1.0.0",
+            permissions=["commands","tabs.control"],code="tabs.js",
+            commands=[dict(id="open",title="Open loopback tab"),dict(id="navigate",title="Navigate loopback tab")])))
+        (control/"tabs.js").write_text("const base="+json.dumps(base)+";plugin.onCommand(id=>id==='open'?plugin.tabs.open(base+'/opened'):plugin.tabs.navigate(base+'/navigated'));")
         source = app/"Contents/Resources/ui"
         (ui/"index.html").write_text((source/"index.html").read_text().replace("</head>",'<script defer src="fixture.js"></script></head>'))
-        for name in ("shell.js","style.css"): shutil.copyfile(source/name,ui/name)
+        for asset in source.iterdir():
+            if asset.is_file() and asset.name!="index.html": shutil.copyfile(asset,ui/asset.name)
         threading.Thread(target=server.serve_forever,daemon=True).start()
         env=dict(HOME=str(home),TMPDIR=tmp,PATH=os.defpath,OWNBROWSE_CEF_UI_DIR=str(ui),OWNBROWSE_CEF_DATA_DIR=str(data))
         try:
             for phase in (1,2):
                 result.clear()
+                picked.clear()
                 (ui/"fixture.js").write_text(f"const PHASE={phase}, BASE={json.dumps(base)};\n"+DRIVER)
                 with (root/"host.log").open("w") as log:
                     proc=subprocess.Popen([app/"Contents/MacOS/ownbrowse-cef"],env=env,stdout=log,stderr=log)
                     try:
-                        if phase==1:
-                            assert picked.wait(15),paths
-                            threading.Event().wait(1)
-                            subprocess.run(["osascript","-",str(proc.pid),str(folder)],input=CHOOSE,text=True,check=True,timeout=8)
+                        assert picked.wait(24), paths
+                        threading.Event().wait(0.8)
+                        subprocess.run(["osascript","-",str(proc.pid),str(folder if phase==1 else control)],
+                                       input=CHOOSE,text=True,check=True,timeout=8)
                         if not result.wait(35) or f"/pass{phase}" not in paths or any("/unexpected" in p or p.startswith("/error/") for p in paths):
                             raise AssertionError((paths,(root/"host.log").read_text(errors="replace")[-2000:]))
                     finally:
@@ -172,7 +213,7 @@ plugin.onCommand(async id => {
                         assert proc.returncode==0,proc.returncode
             assert not list((data/"approved-plugins").glob("*.plugin"))
         finally: server.shutdown()
-    print("PASS native folder selection, exact approval after source change, restart, offline command and panel, scoped bridge, theme and live revocation")
+    print("PASS native folder selection, exact approval after source change, restart, offline command and panel, scoped bridge, palette, allowed tab controls, theme and live revocation")
 
 if __name__ == "__main__":
     if sys.platform!="darwin" or len(sys.argv)!=2: sys.exit("Usage: python3 macos-plugins.py /path/to/ownbrowse-cef.app")

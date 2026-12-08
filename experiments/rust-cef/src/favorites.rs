@@ -188,7 +188,7 @@ pub enum Edit {
     },
 }
 
-fn validate_value(value: &Value) -> io::Result<()> {
+pub(crate) fn validate_value(value: &Value) -> io::Result<()> {
     validate(&serde_json::to_vec(value).map_err(|_| invalid())?)
 }
 

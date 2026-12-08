@@ -1,8 +1,9 @@
-import http.server, json, os, pathlib, subprocess, sys, tempfile, threading, time
+import http.server, json, os, pathlib, plistlib, subprocess, sys, tempfile, threading, time
 if len(sys.argv) != 2:
     raise SystemExit('Usage: python3 macos-smoke.py /path/to/ownbrowse-cef.app')
 app=pathlib.Path(sys.argv[1]).resolve()
-binary=app/'Contents/MacOS/ownbrowse-cef'
+with (app/'Contents/Info.plist').open('rb') as info:
+    binary=app/'Contents/MacOS'/plistlib.load(info)['CFBundleExecutable']
 started=None
 arrival={}
 hits=[]
@@ -95,20 +96,20 @@ const base = __FIXTURE_BASE__;
  const [shellProfile] = await request('terminal_profiles',{});
  if(!shellProfile?.installed || shellProfile.approved) throw Error('fixture profile not reviewable');
  let denied = false;
- try { await request('terminal_open',{profile:shellProfile.id}); } catch { denied = true; }
+ try { await request('terminal_open',{profile:shellProfile.id,space:start.active_space}); } catch { denied = true; }
  if(!denied) throw Error('terminal opened without approval');
- await request('terminal_approve',{profile:shellProfile.id});
- await request('terminal_open',{profile:shellProfile.id});
- await request('terminal_write',{text:"printf '%s%s\\n' CEF-TERM- OK\n"});
+ await request('terminal_approve',{profile:shellProfile.id,space:start.active_space});
+ const term = await request('terminal_open',{profile:shellProfile.id,space:start.active_space});
+ await request('terminal_write',{session:term.session,text:"printf '%s%s\\n' CEF-TERM- OK\n"});
  let sawTerminal=false;
  for(let n=0;n<40&&!sawTerminal;n++){
   sawTerminal=(await request('terminal_state',{})).text.includes('CEF-TERM-OK');
   if(!sawTerminal) await new Promise(resolve=>setTimeout(resolve,50));
  }
  if(!sawTerminal) throw Error('terminal command did not execute');
- await request('terminal_close',{});
- const revoked = await request('terminal_revoke',{profile:shellProfile.id});
- if(revoked.some(p=>p.approved)) throw Error('terminal approval survived revocation');
+ const revoked = await request('terminal_revoke',{profile:shellProfile.id,space:start.active_space});
+ if(revoked.some(p=>p.approved) || (await request('terminal_state',{})).running) throw Error('revocation left a terminal or approval active');
+ await request('terminal_close',{session:term.session});
  const favorites = await request('favorites', {});
  const saved = favorites?.items?.[0];
  if(favorites?.format!=='ownbrowse-cef-favorites-v1' || favorites?.folders?.[0]?.name!=='Reading'
@@ -146,8 +147,9 @@ const base = __FIXTURE_BASE__;
  await new Promise(resolve=>setTimeout(resolve,800));
  await request('navigate',{url:saved.url});
  await observe(state=>state.navigation[0].url===saved.url);
- await request('set_note',{url:saved.url,text:'<b>Note is plain text</b>'});
- if((await request('note',{})).text!=='<b>Note is plain text</b>') throw Error('missing saved note');
+ const note = await request('create_note',{url:saved.url,text:'<b>Note is plain text</b>'});
+ const savedNote = await request('note',{name:note.name});
+ if(!savedNote.text.startsWith('<b>Note is plain text</b>\n') || !savedNote.text.endsWith(saved.url)) throw Error('missing saved note');
  await request('navigate',{url:base+'/redirect'});
  await observe(state=>state.urls[0]===base+'/redirect' && state.navigation[0].url===base+'/landing' && state.navigation[0].back);
  await request('back',{});
@@ -166,6 +168,15 @@ const base = __FIXTURE_BASE__;
  await observe(state=>state.navigation[0].zoom===1);
  const recent = await request('history',{query:'landing'});
  if(!recent.some(item=>item.url===base+'/landing')) throw Error('missing committed URL in history');
+ const historyPrefs=await request('preferences',{});
+ await request('set_preferences',{...historyPrefs,history:false});
+ await request('navigate',{url:base+'/history-off'});
+ await observe(s=>s.navigation[s.tab].url===base+'/history-off');
+ await new Promise(resolve=>setTimeout(resolve,150));
+ if((await request('history',{query:'history-off'})).length || !(await request('history',{query:'landing'})).length) throw Error('history preference');
+ await request('back',{});
+ await observe(s=>s.navigation[s.tab].url===saved.url);
+ await request('set_preferences',historyPrefs);
  await request('clear_history',{});
  if((await request('history',{query:'landing'})).length) throw Error('history clear failed');
  const third=await request('new_tab',{});
@@ -219,7 +230,13 @@ const base = __FIXTURE_BASE__;
  let denied=false;
  try { await request('answer_permission',{id,browser,frame,origin:'https://wrong.test',decision:'allow',remember:false}) } catch { denied=true }
  if(!denied) throw Error('cross-origin permission resolution admitted');
- await request('answer_permission',{id,browser,frame,origin,decision:'deny',remember:false});
+ await request('answer_permission',{id,browser,frame,origin,decision:'deny',remember:true});
+ const remembered=await request('site_permissions',{});
+ if(remembered.origin!==origin || remembered.count!==1) throw Error('decision missing from site settings');
+ let refused=false;
+ try { await request('revoke_site_permissions',{origin:'https://other.test'}); } catch { refused=true; }
+ if(!refused || (await request('site_permissions',{})).count!==1) throw Error('unrelated site changed permissions');
+ if((await request('revoke_site_permissions',{origin})).count!==0) throw Error('decision not revoked');
  await new Promise(resolve=>setTimeout(resolve,200));
  await request('back',{});
  await observe(state=>state.navigation[0].url===saved.url);

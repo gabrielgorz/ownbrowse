@@ -1,5 +1,6 @@
 """Build and run Ownbrowse with a pinned CEF SDK."""
 import os
+import json
 import platform
 from pathlib import Path
 import subprocess
@@ -7,28 +8,34 @@ import sys
 import tempfile
 
 
-def main():
+def main(args=()):
+    if list(args) not in ([], ["--package"], ["--installer"]):
+        sys.exit("Usage: start-rust-cef.py [--package | --installer]")
+    mode = args[0] if args else "run"
     system = platform.system()
     machine = platform.machine().lower()
     if system == "Darwin" and machine == "arm64":
         sdk_platform, target = "macosarm64", "aarch64-apple-darwin"
         outputs = ["--bin", "ownbrowse-cef", "--bin", "ownbrowse-cef-helper"]
-        executable = "ownbrowse-cef.app/Contents/MacOS/ownbrowse-cef"
+        executable = "Ownbrowse.app/Contents/MacOS/Ownbrowse"
+        package_target = "macos-arm64"
     elif system == "Windows" and machine in {"amd64", "x86_64"}:
         sdk_platform, target = "windows64", "x86_64-pc-windows-msvc"
         outputs = ["--lib"]
-        executable = "ownbrowse-cef.exe"
+        executable = "Ownbrowse.exe"
+        package_target = "windows-x64"
     elif system == "Linux" and machine == "x86_64":
         sdk_platform, target = "linux64", "x86_64-unknown-linux-gnu"
         outputs = ["--bin", "ownbrowse-cef"]
-        executable = "ownbrowse-cef"
+        executable = "ownbrowse"
+        package_target = "linux-x64"
     else:
         sys.exit(f"Unsupported Ownbrowse CEF platform: {system} {machine}")
 
     if sys.version_info < (3, 12):
         sys.exit("Ownbrowse CEF requires Python 3.12 or newer.")
 
-    env = os.environ.copy()
+    env = dict(os.environ, OWNBROWSE_RELEASE_CHANNEL="stable", OWNBROWSE_PACKAGE_NODE="1")
     if sdk_platform == "windows64":
         tools = os.environ.get("VCToolsInstallDir")
         linker = Path(tools or ".") / "bin/Hostx64/x64/link.exe"
@@ -64,11 +71,30 @@ def main():
     env.update(CEF_PATH=str(sdk), CARGO_TARGET_DIR=str(build))
     subprocess.run(["cargo", "build", "--locked", "--release", "--target", target, "--features", "native-vault", *outputs],
                    cwd=root, env=env, check=True)
-    with tempfile.TemporaryDirectory(prefix="ownbrowse-rust-cef-") as temp:
+    out = root.parents[1] / "dist"
+    if mode != "run":
+        out.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ownbrowse-rust-cef-", dir=out if mode != "run" else None) as temp:
         work = Path(temp).resolve()
         stage = work / "stage"
         subprocess.run([sys.executable, packaging / "stage.py", sdk_platform, sdk,
-                        build / target / "release", root / "ui", stage, notices], check=True)
+                        build / target / "release", root / "ui", stage, notices], env=env, check=True)
+        if mode == "--installer":
+            subprocess.run([sys.executable, packaging / "stable.py", package_target, stage, out], env=env, check=True)
+            return 0
+        if mode == "--package":
+            version = json.loads((root.parents[1] / "package.json").read_text())["version"]
+            destination = out / f"Ownbrowse-{version}-{package_target}"
+            previous = work / "previous"
+            if destination.exists():
+                destination.rename(previous)
+            try:
+                stage.rename(destination)
+            except OSError:
+                if previous.exists(): previous.rename(destination)
+                raise
+            print(destination)
+            return 0
 
         env.pop("OWNBROWSE_CEF_UI_DIR", None)
         env.update(TMPDIR=str(work), TMP=str(work), TEMP=str(work))
@@ -78,7 +104,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(main(sys.argv[1:]))
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode if error.returncode > 0 else 128 - error.returncode)
     except OSError as error:

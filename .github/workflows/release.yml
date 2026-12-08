@@ -1,5 +1,3 @@
-# When a vX.Y.Z tag is published: builds the installers on the three systems and attaches them to a GitHub Release, with checksums.
-# The installers are NOT signed (see docs/ARCHITECTURE.md, section 10): macOS and Windows will show an untrusted-app warning.
 name: release
 run-name: Publish · ${{ inputs.tag || github.ref_name }}
 on:
@@ -8,93 +6,72 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to publish
+        description: Exact vX.Y.Z tag (run the workflow from that tag)
         required: true
         type: string
+
+permissions:
+  contents: read
 concurrency:
   group: publish-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
-permissions:
-  contents: write               # only to create the Release
+
 jobs:
   release-tag:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
+      commit: ${{ steps.check.outputs.commit }}
     steps:
-      - name: Check release tag
-        id: check
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - id: check
+        name: Verify tag, package and locked Rust version
         env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --silent
-          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-  package:
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && "$GITHUB_REF" == "refs/tags/$TAG" ]]
+          version=$(node -p 'require("./package.json").version')
+          test "$TAG" = "v$version"
+          node -e 'const p=require("./package-lock.json"); if (p.version!==process.argv[1] || p.packages[""].version!==p.version) process.exit(1)' "$version"
+          cargo metadata --manifest-path experiments/rust-cef/Cargo.toml --locked --no-deps --format-version 1 |
+            jq -e --arg v "$version" '.packages | any(.name == "ownbrowse-cef" and .version == $v)'
+          git fetch --depth=1 origin "refs/tags/$TAG"
+          test "$(git rev-parse HEAD)" = "$(git rev-parse 'FETCH_HEAD^{commit}')"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - run: npm ci --ignore-scripts
+      - run: npm test
+  installers:
     needs: release-tag
-    name: installer (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    uses: ./.github/workflows/experimental-rust-cef.yml
+    with:
+      stable: true
+      revision: ${{ needs.release-tag.outputs.commit }}
+  publish:
+    needs: [release-tag, installers]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.release-tag.outputs.tag }}
+      VERSION: ${{ needs.release-tag.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.release-tag.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ needs.release-tag.outputs.tag }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Verify this is a legacy Electron release
-        run: node -e "if (require('./package.json').scripts.start.includes('start-rust-cef')) throw Error('Use the Rust CEF packaging workflow for this revision')"
-      - run: npm ci
-      - run: npm test
-      - name: Installer
-        run: npx electron-builder --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"     # no code signing
-      - name: Check code update flag
-        id: code-update
-        shell: bash
-        run: node -p '"enabled=" + (require("./package.json").ownbrowse?.codeUpdate === true)' >> "$GITHUB_OUTPUT"
-      - name: Gate and generate per-target v2 pack from the packaged app
-        if: steps.code-update.outputs.enabled == 'true'
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a node scripts/smoke-code-overlay.js code-assets' || 'node scripts/smoke-code-overlay.js code-assets' }}
-      - uses: actions/upload-artifact@v4
-        if: steps.code-update.outputs.enabled == 'true'
-        with:
-          name: code-v2-${{ matrix.os }}
-          path: code-assets/ownbrowse-code-v2-*
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer-${{ matrix.os }}
-          path: |
-            dist/*.dmg
-            dist/*.exe
-            dist/*.AppImage
-            dist/*.deb
-          if-no-files-found: error
-  publish:
-    needs: [release-tag, package]
-    runs-on: ubuntu-latest
-    steps:
+          ref: ${{ needs.release-tag.outputs.commit }}
       - uses: actions/download-artifact@v4
         with:
+          pattern: ownbrowse-cef-stable-*-${{ needs.release-tag.outputs.commit }}
           path: packages
           merge-multiple: true
-      - name: Checksums
-        run: cd packages && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
-      - name: Create the Release
+      - name: Verify the four installers and publish the complete release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.release-tag.outputs.tag }}
-        run: |
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release already exists; leaving it unchanged."
-          else
-            gh release create "$RELEASE_TAG" packages/* --verify-tag --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TAG" --generate-notes
-          fi
+        run: bash experiments/rust-cef/packaging/publish.sh

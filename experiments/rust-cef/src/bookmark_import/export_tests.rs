@@ -109,7 +109,7 @@ fn appends_to_legacy_order_and_keeps_distinct_folders_with_the_same_name() {
 
 #[test]
 fn arc_json_reads_only_favorites_or_saved_sidebar_links() {
-    let normalized = r#"{"format":"ownbrowse-arc-v1","spaces":[{"tabs":[{"url":"https://open.test/"}]}],
+    let normalized = r#"{"format":"ownbrowse-arc-v1","spaces":[{"name":"Design","tabs":[{"url":"https://open.test/"}]}],
         "favorites":[{"url":"https://first.test/","folder":"Work / Shared"},
                      {"url":"https://second.test/","folder":"Work / Shared"},
                      {"url":"https://user@secret.test/","folder":"Ignored"}],

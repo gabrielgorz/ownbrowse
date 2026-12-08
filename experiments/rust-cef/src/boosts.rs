@@ -54,6 +54,11 @@ impl Proposal {
     pub fn name(&self) -> &str {
         &self.name
     }
+    fn stamp(&self) -> String {
+        let digest=ring::digest::digest(&ring::digest::SHA256,&serde_json::to_vec(self).unwrap());
+        digest.as_ref().iter().map(|b|format!("{b:02x}")).collect()
+    }
+
     pub fn sites(&self) -> &[String] {
         &self.sites
     }
@@ -69,7 +74,15 @@ impl Proposal {
             List(Vec<serde_json::Value>),
             Object { boosts: Vec<serde_json::Value> },
         }
-        let rows = match serde_json::from_slice(&read_bounded(path)?)? {
+        let name=path.file_name().and_then(|s|s.to_str()).ok_or_else(||invalid("Invalid proposal file"))?;
+        let parent=path.parent().ok_or_else(||invalid("Missing proposal folder"))?;
+        let text=if path.ends_with("agent/cef-config/boosts.json") {
+            let root=parent.parent().and_then(Path::parent).ok_or_else(||invalid("Missing profile root"))?;
+            crate::customize::read_config(root,"boosts.json",MAX_FILE as usize)?
+        } else {
+            crate::customize::files::read(parent,&[name],MAX_FILE as usize)?
+        };
+        let rows = match serde_json::from_str(&text)? {
             Input::List(rows) | Input::Object { boosts: rows } => rows,
         };
         let mut proposals = Vec::<Self>::new();
@@ -140,7 +153,7 @@ fn matches(site: &str, host: &str) -> bool {
     }
 }
 
-fn local_css(css: &str) -> bool {
+pub(crate) fn local_css(css: &str) -> bool {
     if css.trim().is_empty()
         || css
             .chars()
@@ -238,6 +251,8 @@ fn web_url(input: &str) -> Option<Url> {
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Approval {
+    #[serde(default)]
+    proposed: bool,
     origin: String,
     proposal: Proposal,
 }
@@ -252,6 +267,7 @@ pub struct Store {
     path: PathBuf,
     key: hmac::Key,
     approved: Vec<Approval>,
+    current: Vec<Proposal>,
 }
 
 impl Store {
@@ -275,7 +291,9 @@ impl Store {
             }
             Err(error) => return Err(error),
         };
-        Self::open(&path, &key)
+        let mut store=Self::open(&path,&key)?;
+        if store.approved.iter().any(|a|a.proposed) { store.current=Self::proposals(root).unwrap_or_default(); }
+        Ok(store)
     }
 
     pub fn open(path: &Path, key: &[u8; 32]) -> io::Result<Self> {
@@ -313,11 +331,40 @@ impl Store {
             path: path.into(),
             key,
             approved,
+            current:Vec::new(),
         })
     }
 
     /// Only approve the immutable snapshot and origin shown by trusted UI.
     pub fn approve(&mut self, proposal: &Proposal, reviewed_url: &str) -> io::Result<()> {
+        self.save_reviewed(proposal,reviewed_url,false)
+    }
+
+    fn proposals(root:&Path) -> io::Result<Vec<Proposal>> {
+        match Proposal::read(&root.join("agent/cef-config/boosts.json")) {
+            Err(e) if e.kind()==io::ErrorKind::NotFound => Ok(Vec::new()), result=>result,
+        }
+    }
+
+    pub(crate) fn review(&self,root:&Path,url:&str) -> io::Result<serde_json::Value> {
+        let url=web_url(url).ok_or_else(||invalid("Invalid boost origin"))?;
+        let origin=url.origin().ascii_serialization();
+        let proposals=Self::proposals(root)?;
+        let available=proposals.iter().filter(|p|p.sites.iter().any(|s|matches(s,url.host_str().unwrap())))
+            .map(|p|serde_json::json!({"name":p.name,"sites":p.sites,"css":p.css,"stamp":p.stamp()})).collect::<Vec<_>>();
+        let approved=self.approved.iter().filter(|a|a.origin==origin).map(|a| serde_json::json!({"name":a.proposal.name,"active":!a.proposed || proposals.contains(&a.proposal)})).collect::<Vec<_>>();
+        Ok(serde_json::json!({"origin":origin,"available":available,"approved":approved}))
+    }
+
+    pub(crate) fn approve_review(&mut self,root:&Path,url:&str,stamp:&str) -> io::Result<()> {
+        let proposals=Self::proposals(root)?;
+        let proposal=proposals.iter().find(|p|p.stamp()==stamp).ok_or_else(||invalid("Proposal changed; review again"))?;
+        self.save_reviewed(proposal,url,true)?;
+        self.current=proposals;
+        Ok(())
+    }
+
+    fn save_reviewed(&mut self, proposal:&Proposal,reviewed_url:&str,proposed:bool)->io::Result<()> {
         let proposal = Proposal::new(&proposal.name, &proposal.sites, &proposal.css)?;
         let url = web_url(reviewed_url).ok_or_else(|| invalid("Invalid boost origin"))?;
         if !proposal
@@ -332,7 +379,7 @@ impl Store {
         if approved.len() >= MAX_BOOSTS {
             return Err(invalid("Too many boost approvals"));
         }
-        approved.push(Approval { origin, proposal });
+        approved.push(Approval { origin, proposal, proposed });
         self.save(approved)
     }
 
@@ -379,7 +426,7 @@ impl Store {
         let origin = url.origin().ascii_serialization();
         self.approved
             .iter()
-            .filter(|entry| entry.origin == origin)
+            .filter(|entry| entry.origin == origin && (!entry.proposed || self.current.contains(&entry.proposal)))
             .map(|entry| entry.proposal.css())
             .collect::<Vec<_>>()
             .join("\n")

@@ -142,7 +142,7 @@ def process_live(pid):
         return False
 
 
-def smoke(root):
+def smoke(root, launcher=LAUNCHER):
     ready = threading.Event()
 
     class Fixture(http.server.BaseHTTPRequestHandler):
@@ -180,7 +180,7 @@ if (typeof ownbrowse === 'undefined' && typeof cefQuery === 'undefined') {
         worker.start()
         try:
             with (root / "host.log").open("w+b") as log:
-                proc = subprocess.Popen([LAUNCHER], cwd=root, env=env, start_new_session=True,
+                proc = subprocess.Popen([launcher], cwd=root, env=env, start_new_session=True,
                                         stdin=subprocess.DEVNULL, stdout=log, stderr=log)
                 try:
                     deadline = time.monotonic() + TIMEOUT
@@ -210,21 +210,29 @@ if (typeof ownbrowse === 'undefined' && typeof cefQuery === 'undefined') {
 
 
 def main():
-    if sys.argv[1:]:
-        raise SystemExit(__doc__)
+    args = sys.argv[1:]
+    if args and not (args == ["--stable-deb"] or len(args) == 2 and args[0] == "--appimage"):
+        raise SystemExit("Usage: linux-smoke.py [--stable-deb | --appimage INSTALLED_FILE]")
     if platform.system() != "Linux" or platform.machine() != "x86_64" or os.geteuid() == 0:
         raise SystemExit("Run as an unprivileged user on native Linux x86_64")
-    package = subprocess.check_output(
-        ["/usr/bin/dpkg-query", "-W", "-f=${Status} ${Architecture}", PACKAGE],
-        text=True, timeout=5,
-    )
-    if package != "install ok installed amd64" or LAUNCHER.resolve() != BINARY or not BINARY.is_file():
-        raise SystemExit("Install the candidate amd64 experiment DEB before running the smoke")
+    if args and args[0] == "--appimage":
+        launcher = Path(args[1]).resolve(strict=True)
+        if launcher.suffix != ".AppImage" or not launcher.is_file() or not os.access(launcher, os.X_OK):
+            raise SystemExit("Install the executable AppImage before running the smoke")
+        product = "AppImage"
+    else:
+        name, launcher, binary = ("ownbrowse", Path("/usr/bin/ownbrowse"), Path("/opt/ownbrowse/ownbrowse")) if args else (PACKAGE, LAUNCHER, BINARY)
+        package = subprocess.check_output(
+            ["/usr/bin/dpkg-query", "-W", "-f=${Status} ${Architecture}", name], text=True, timeout=5,
+        )
+        if package != "install ok installed amd64" or launcher.resolve() != binary or not binary.is_file():
+            raise SystemExit("Install the candidate amd64 DEB before running the smoke")
+        product = "DEB"
     if not os.environ.get("DISPLAY"):
         raise SystemExit("Run under xvfb-run -a or a disposable X11 session")
     with tempfile.TemporaryDirectory(prefix="ownbrowse-linux-smoke-") as tmp:
-        smoke(Path(tmp))
-    print("PASS: installed DEB, localhost fixture, sandboxed Chromium workers, and cleanup")
+        smoke(Path(tmp), launcher)
+    print(f"PASS: installed {product}, localhost fixture, sandboxed Chromium workers, and cleanup")
 
 
 if __name__ == "__main__":

@@ -54,10 +54,7 @@ pub(super) fn json(text: &str) -> Result<Preview> {
             firefox(&mut preview, 0, child)?;
         }
     } else if root["format"] == "ownbrowse-arc-v1" {
-        // The favorites picker imports only the bookmarks section of the interchange format.
-        if !root["spaces"].is_array() {
-            return Err(ImportError::Format);
-        }
+        preview.arc = super::arc_data::ArcData::parse(&root)?;
         let mut paths = HashMap::new();
         if let Some(favorites) = root.get("favorites") {
             for node in favorites.as_array().ok_or(ImportError::Format)? {

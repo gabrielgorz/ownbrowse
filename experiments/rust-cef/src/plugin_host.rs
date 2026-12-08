@@ -1,6 +1,10 @@
 //! Called only on the CEF UI thread through the shell sender check.
 use super::*;
-use crate::{declarative_plugins::{ApprovedPlugin, PluginOperation}, plugin_cef::{self, PluginReply}, plugin_store::Store};
+use crate::{
+    declarative_plugins::{ApprovedPlugin, PluginOperation},
+    plugin_cef::{self, PluginReply},
+    plugin_store::Store,
+};
 use serde_json::{Value, json};
 use std::sync::mpsc;
 
@@ -13,7 +17,9 @@ struct Live {
     pane: OverlayController,
 }
 impl Drop for Live {
-    fn drop(&mut self) { self.pane.destroy(); }
+    fn drop(&mut self) {
+        self.pane.destroy();
+    }
 }
 
 thread_local! {
@@ -27,33 +33,55 @@ thread_local! {
 }
 
 #[derive(Deserialize)]
-#[serde(tag="op", rename_all="snake_case", deny_unknown_fields)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Request {
-    List {}, Themes {}, Pick {}, Review {}, Cancel {}, Approve {hash:String}, Revoke {id:String},
-    Command {id:String, command:String}, Panel {id:String, panel:String}, ClosePanel {},
+    List {},
+    Themes {},
+    Pick {},
+    Review {},
+    Cancel {},
+    Approve { hash: String },
+    Revoke { id: String },
+    Command { id: String, command: String },
+    Panel { id: String, panel: String },
+    ClosePanel {},
 }
 
 pub(super) fn open(root: &std::path::Path) {
     match Store::open(root) {
         Ok(store) => STORE.with(|s| s.replace(Some(store))),
-        Err(_) => { eprintln!("Cannot open plugin approvals"); None }
+        Err(_) => {
+            eprintln!("Cannot open plugin approvals");
+            None
+        }
     };
 }
 
 fn lifetime(created: bool) {
-    if created { BROWSERS.set(BROWSERS.get() + 1); }
-    else {
+    if created {
+        BROWSERS.set(BROWSERS.get() + 1);
+    } else {
         BROWSERS.set(BROWSERS.get().saturating_sub(1));
-        if DESTROYED.get() && BROWSERS.get() == 0 { quit_message_loop(); }
+        if DESTROYED.get() && BROWSERS.get() == 0 {
+            quit_message_loop();
+        }
     }
 }
 fn normal() -> bool {
-    LAB.with_borrow(|lab| lab.as_ref().is_some_and(|lab| !lab.active.state.private_tabs[lab.active.state.tab]))
+    LAB.with_borrow(|lab| {
+        lab.as_ref()
+            .is_some_and(|lab| !lab.active.state.private_tabs[lab.active.state.tab])
+    })
 }
 fn plugin(id: &str) -> Result<Arc<ApprovedPlugin>> {
-    STORE.with_borrow(|s| s.as_ref()?.installed.get(id).cloned()).ok_or("Unknown plugin")
+    STORE
+        .with_borrow(|s| s.as_ref()?.installed.get(id).cloned())
+        .ok_or("Unknown plugin")
 }
-fn window() -> Result<Window> { LAB.with_borrow(|lab| lab.as_ref().and_then(Lab::window)).ok_or("Window unavailable") }
+fn window() -> Result<Window> {
+    LAB.with_borrow(|lab| lab.as_ref().and_then(Lab::window))
+        .ok_or("Window unavailable")
+}
 
 pub(super) fn clear() {
     GENERATION.set(GENERATION.get().wrapping_add(1));
@@ -64,30 +92,64 @@ pub(super) fn clear() {
     NOTICE.take();
 }
 pub(super) fn close_panel() {
-    if PANEL.with_borrow(Option::is_some) { drop(PANEL.take()); relayout(); }
+    if PANEL.with_borrow(Option::is_some) {
+        drop(PANEL.take());
+        relayout();
+    }
 }
 pub(super) fn layout(area: &Rect) -> bool {
     PANEL.with_borrow(|slot| {
         let Some(live) = slot else { return false };
-        if area.width > 0 && area.height > 0 { live.pane.set_bounds(Some(area)); }
-        live.pane.set_visible((area.width > 0 && area.height > 0).into());
+        if area.width > 0 && area.height > 0 {
+            live.pane.set_bounds(Some(area));
+        }
+        live.pane
+            .set_visible((area.width > 0 && area.height > 0).into());
         true
     })
 }
-pub(super) fn notice() -> String { NOTICE.with_borrow(Clone::clone) }
+pub(super) fn notice() -> String {
+    NOTICE.with_borrow(Clone::clone)
+}
+pub(super) fn panel_open() -> bool { PANEL.with_borrow(Option::is_some) }
+
 pub(super) fn panel_name() -> Option<String> {
-    PANEL.with_borrow(|s| s.as_ref().map(|live| {
-        let title = live.view.browser().and_then(|b| b.host()?.visible_navigation_entry())
-            .map(|e| CefString::from(&e.title()).to_string().chars().take(120).collect::<String>()).unwrap_or_default();
-        if title.is_empty() { live.plugin.clone() } else { format!("{} · {title}",live.plugin) }
-    }))
+    PANEL.with_borrow(|s| {
+        s.as_ref().map(|live| {
+            let title = live
+                .view
+                .browser()
+                .and_then(|b| b.host()?.visible_navigation_entry())
+                .map(|e| {
+                    CefString::from(&e.title())
+                        .to_string()
+                        .chars()
+                        .take(120)
+                        .collect::<String>()
+                })
+                .unwrap_or_default();
+            if title.is_empty() {
+                live.plugin.clone()
+            } else {
+                format!("{} · {title}", live.plugin)
+            }
+        })
+    })
 }
 
 fn relayout() {
-    LAB.with_borrow(|lab| { if let Some(lab) = lab && let Some(window) = lab.window() { lab.layout(&window); } });
+    LAB.with_borrow(|lab| {
+        if let Some(lab) = lab
+            && let Some(window) = lab.window()
+        {
+            lab.layout(&window);
+        }
+    });
 }
 fn close_for(id: &str) {
-    if PANEL.with_borrow(|s| s.as_ref().is_some_and(|live| live.plugin == id)) { drop(PANEL.take()); }
+    if PANEL.with_borrow(|s| s.as_ref().is_some_and(|live| live.plugin == id)) {
+        drop(PANEL.take());
+    }
     if INVOCATION.with_borrow(|s| s.as_ref().is_some_and(|live| live.plugin == id)) {
         GENERATION.set(GENERATION.get().wrapping_add(1));
         drop(INVOCATION.take());
@@ -97,30 +159,68 @@ fn close_for(id: &str) {
 }
 
 fn attach(id: &str, mut page: plugin_cef::PluginView) -> Result<Live> {
-    let view = browser_view_create(Some(&mut page.client), Some(&page.url.as_str().into()),
-        Some(&BrowserSettings::default()), None, Some(&mut page.context), Some(&mut AlloyView::new())).ok_or("Cannot open plugin")?;
-    let pane = window()?.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1).ok_or("Cannot attach plugin")?;
+    let view = browser_view_create(
+        Some(&mut page.client),
+        Some(&page.url.as_str().into()),
+        Some(&BrowserSettings::default()),
+        None,
+        Some(&mut page.context),
+        Some(&mut AlloyView::new()),
+    )
+    .ok_or("Cannot open plugin")?;
+    let pane = window()?
+        .add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1)
+        .ok_or("Cannot attach plugin")?;
     pane.set_visible(0);
-    Ok(Live {plugin:id.to_owned(),view,pane})
+    Ok(Live {
+        plugin: id.to_owned(),
+        view,
+        pane,
+    })
 }
 
-fn dispatch(generation:u64, name:&str, op:PluginOperation) -> Result<PluginReply> {
-    if GENERATION.get() != generation || !normal() { return Err("Plugin command expired") }
+fn dispatch(generation: u64, name: &str, op: PluginOperation) -> Result<PluginReply> {
+    if GENERATION.get() != generation || !normal() {
+        return Err("Plugin command expired");
+    }
     match op {
-        PluginOperation::Message(text) => { NOTICE.set(format!("{name} · {text}")); }
-        PluginOperation::ActiveTab => {
-            return Ok(LAB.with_borrow(|lab| {
-                let lab = lab.as_ref()?;
-                let tab = lab.active.state.tab;
-                let url = lab.live_url(tab)?;
-                let title = lab.content_browser(tab)?.host()?.visible_navigation_entry()
-                    .filter(|e| web_url(&CefString::from(&e.url()).to_string()).as_ref() == Some(&url))
-                    .map(|e| CefString::from(&e.title()).to_string().chars().take(256).collect()).unwrap_or_default();
-                Some(PluginReply::ActiveTab {title,url})
-            }).unwrap_or(PluginReply::NoActiveTab));
+        PluginOperation::Message(text) => {
+            NOTICE.set(format!("{name} · {text}"));
         }
-        PluginOperation::OpenTab(url) => { command(Action::NewTab{})?; command(Action::Navigate{url:url.into()})?; }
-        PluginOperation::NavigateTab(url) => { command(Action::Navigate{url:url.into()})?; }
+        PluginOperation::ActiveTab if panel_open() => return Ok(PluginReply::NoActiveTab),
+        PluginOperation::ActiveTab => {
+            return Ok(LAB
+                .with_borrow(|lab| {
+                    let lab = lab.as_ref()?;
+                    let tab = lab.active.state.tab;
+                    let url = lab.live_url(tab)?;
+                    let title = lab
+                        .content_browser(tab)?
+                        .host()?
+                        .visible_navigation_entry()
+                        .filter(|e| {
+                            web_url(&CefString::from(&e.url()).to_string()).as_ref() == Some(&url)
+                        })
+                        .map(|e| {
+                            CefString::from(&e.title())
+                                .to_string()
+                                .chars()
+                                .take(256)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Some(PluginReply::ActiveTab { title, url })
+                })
+                .unwrap_or(PluginReply::NoActiveTab));
+        }
+        PluginOperation::OpenTab(url) => {
+            command(Action::NewTab {})?;
+            command(Action::Navigate { url: url.into() })?;
+        }
+        PluginOperation::NavigateTab(_) if panel_open() => return Err("Select a normal web tab"),
+        PluginOperation::NavigateTab(url) => {
+            command(Action::Navigate { url: url.into() })?;
+        }
     }
     Ok(PluginReply::Done(true))
 }
@@ -162,71 +262,147 @@ wrap_run_file_dialog_callback! {
 }
 
 pub(super) fn handle(request: Request) -> Result<String> {
-    if !normal() { return Err("Plugins require a normal tab") }
+    if !normal() {
+        return Err("Plugins require a normal tab");
+    }
     let result = match request {
-        Request::List{} => STORE.with_borrow(|slot| slot.as_ref().map(|s|
-            json!(s.installed.values().map(|p| p.summary()).collect::<Vec<_>>()))).ok_or("Plugins unavailable")?,
-        Request::Themes{} => STORE.with_borrow(|slot| slot.as_ref().map(|s|
-            json!(s.installed.values().filter_map(|p| std::str::from_utf8(p.theme_css()?).ok()).collect::<Vec<_>>()))).ok_or("Plugins unavailable")?,
-        Request::Pick{} => {
-            if STORE.with_borrow(Option::is_none) || PICK.with_borrow(Option::is_some) || REVIEW.with_borrow(Option::is_some) { return Err("Plugin review unavailable") }
-            let host = LAB.with_borrow(|l| l.as_ref()?.shell.browser()?.host()).ok_or("Shell unavailable")?;
-            let root = DATA_DIR.with_borrow(Clone::clone).ok_or("Plugins unavailable")?;
-            let (tx,rx) = mpsc::channel();
+        Request::List {} => STORE
+            .with_borrow(|slot| {
+                slot.as_ref().map(|s| {
+                    json!(
+                        s.installed
+                            .values()
+                            .map(|p| p.summary())
+                            .collect::<Vec<_>>()
+                    )
+                })
+            })
+            .ok_or("Plugins unavailable")?,
+        Request::Themes {} => STORE
+            .with_borrow(|slot| {
+                slot.as_ref().map(|s| {
+                    json!(
+                        s.installed
+                            .values()
+                            .filter_map(|p| std::str::from_utf8(p.theme_css()?).ok())
+                            .collect::<Vec<_>>()
+                    )
+                })
+            })
+            .ok_or("Plugins unavailable")?,
+        Request::Pick {} => {
+            if STORE.with_borrow(Option::is_none)
+                || PICK.with_borrow(Option::is_some)
+                || REVIEW.with_borrow(Option::is_some)
+            {
+                return Err("Plugin review unavailable");
+            }
+            let host = LAB
+                .with_borrow(|l| l.as_ref()?.shell.browser()?.host())
+                .ok_or("Shell unavailable")?;
+            let root = DATA_DIR
+                .with_borrow(Clone::clone)
+                .ok_or("Plugins unavailable")?;
+            let (tx, rx) = mpsc::channel();
             PICK.set(Some(rx));
-            let examples = std::env::var_os("OWNBROWSE_CEF_UI_DIR").map(PathBuf::from)
-                .or_else(|| crate::ui_dir().ok()).and_then(|ui| Some(ui.parent()?.join("examples/plugins")))
+            let examples = std::env::var_os("OWNBROWSE_CEF_UI_DIR")
+                .map(PathBuf::from)
+                .or_else(|| crate::ui_dir().ok())
+                .and_then(|ui| Some(ui.parent()?.join("examples/plugins")))
                 .filter(|p| p.is_dir());
-            let initial = examples.as_deref().and_then(|p| p.to_str()).map(CefString::from);
+            let initial = examples
+                .as_deref()
+                .and_then(|p| p.to_str())
+                .map(CefString::from);
             let mut filters = string_list_alloc().ok_or("Cannot open plugin picker")?;
-            host.run_file_dialog(FileDialogMode::OPEN_FOLDER,None,initial.as_ref(),Some(&mut filters),Some(&mut PickFolder::new(tx,root)));
+            host.run_file_dialog(
+                FileDialogMode::OPEN_FOLDER,
+                None,
+                initial.as_ref(),
+                Some(&mut filters),
+                Some(&mut PickFolder::new(tx, root)),
+            );
             Value::Null
         }
-        Request::Review{} => {
+        Request::Review {} => {
             let result = PICK.with_borrow(|rx| rx.as_ref().map(|rx| rx.try_recv()));
             match result {
                 Some(Err(mpsc::TryRecvError::Empty)) => json!({"pending":true}),
                 Some(result) => {
                     PICK.take();
                     if let Some(plugin) = result.map_err(|_| "Plugin review failed")?? {
-                        REVIEW.set(Some((plugin.fingerprint(),Arc::new(plugin))));
+                        REVIEW.set(Some((plugin.fingerprint(), Arc::new(plugin))));
                     }
                     review()
                 }
                 None => review(),
             }
         }
-        Request::Cancel{} => { PICK.take(); REVIEW.take(); Value::Null }
-        Request::Approve{hash} => {
-            let plugin = REVIEW.with_borrow(|r| r.as_ref().filter(|(h,_)| *h == hash).map(|(_,p)| p.clone())).ok_or("Review changed")?;
-            STORE.with_borrow_mut(|s| s.as_mut().ok_or("Plugins unavailable")?.approve(plugin.clone()).map_err(|_| "Cannot save plugin"))?;
+        Request::Cancel {} => {
+            PICK.take();
+            REVIEW.take();
+            Value::Null
+        }
+        Request::Approve { hash } => {
+            let plugin = REVIEW
+                .with_borrow(|r| {
+                    r.as_ref()
+                        .filter(|(h, _)| *h == hash)
+                        .map(|(_, p)| p.clone())
+                })
+                .ok_or("Review changed")?;
+            STORE.with_borrow_mut(|s| {
+                s.as_mut()
+                    .ok_or("Plugins unavailable")?
+                    .approve(plugin.clone())
+                    .map_err(|_| "Cannot save plugin")
+            })?;
             close_for(plugin.id());
             REVIEW.take();
             Value::Null
         }
-        Request::Revoke{id} => {
-            STORE.with_borrow_mut(|s| s.as_mut().ok_or("Plugins unavailable")?.revoke(&id).map_err(|_| "Cannot revoke plugin"))?;
+        Request::Revoke { id } => {
+            STORE.with_borrow_mut(|s| {
+                s.as_mut()
+                    .ok_or("Plugins unavailable")?
+                    .revoke(&id)
+                    .map_err(|_| "Cannot revoke plugin")
+            })?;
             close_for(&id);
             Value::Null
         }
-        Request::Panel{id,panel} => {
+        Request::Panel { id, panel } => {
             let plugin = plugin(&id)?;
-            let page = plugin_cef::panel(&plugin,&panel,lifetime).ok_or("Unknown plugin panel")?;
-            let live = attach(&id,page)?;
+            let page =
+                plugin_cef::panel(&plugin, &panel, lifetime).ok_or("Unknown plugin panel")?;
+            let live = attach(&id, page)?;
             drop(PANEL.replace(Some(live)));
+            #[cfg(feature = "native-vault")]
+            super::cancel_vault_delivery();
             relayout();
             Value::Null
         }
-        Request::ClosePanel{} => { drop(PANEL.take()); relayout(); Value::Null }
-        Request::Command{id, command} => {
+        Request::ClosePanel {} => {
+            drop(PANEL.take());
+            relayout();
+            Value::Null
+        }
+        Request::Command { id, command } => {
             let plugin = plugin(&id)?;
             let generation = GENERATION.get().wrapping_add(1);
-            let page = plugin_cef::command(plugin,&command,Arc::new(move |name,op| dispatch(generation,name,op)),lifetime)
-                .ok_or("Unknown plugin command")?;
+            let page = plugin_cef::command(
+                plugin,
+                &command,
+                Arc::new(move |name, op| dispatch(generation, name, op)),
+                lifetime,
+            )
+            .ok_or("Unknown plugin command")?;
             GENERATION.set(generation);
             drop(INVOCATION.take());
-            if post_delayed_task(ThreadId::UI, Some(&mut Expire::new(generation)), 10_000) == 0 { return Err("Cannot schedule plugin command") }
-            INVOCATION.set(Some(attach(&id,page)?));
+            if post_delayed_task(ThreadId::UI, Some(&mut Expire::new(generation)), 10_000) == 0 {
+                return Err("Cannot schedule plugin command");
+            }
+            INVOCATION.set(Some(attach(&id, page)?));
             Value::Null
         }
     };
@@ -235,7 +411,7 @@ pub(super) fn handle(request: Request) -> Result<String> {
 
 fn review() -> Value {
     REVIEW.with_borrow(|r| match r {
-        Some((hash,p)) => json!({"hash":hash,"plugin":p.summary()}),
+        Some((hash, p)) => json!({"hash":hash,"plugin":p.summary()}),
         None => Value::Null,
     })
 }

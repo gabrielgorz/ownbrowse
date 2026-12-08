@@ -1,6 +1,21 @@
 "use strict";
 
 const ptBR = {
+  "Check spelling on pages": "Verificar ortografia nas páginas",
+  "Interface customization": "Personalização da interface",
+  "Open customization folder": "Abrir pasta de personalização",
+  "Reload files": "Recarregar arquivos",
+  "Custom navigation": "Navegação personalizada",
+  "Personal style sheet": "Folha de estilo pessoal",
+  "Apply CSS": "Aplicar CSS",
+  "Clone interface": "Clonar interface",
+  "Restore factory customizations": "Restaurar personalizações de fábrica",
+  "Move your customization folder to a recoverable backup?": "Mover sua pasta de personalização para um backup recuperável?",
+  "Restore": "Restaurar",
+  "Undo restore": "Desfazer restauração",
+  "Check the interface files. Factory controls are available.": "Confira os arquivos da interface. Os controles de fábrica estão disponíveis.",
+  "Could not apply customization. Check the files and reload your changes.": "Não foi possível aplicar a personalização. Confira os arquivos e recarregue suas alterações.",
+  "Customization backup": "Backup da personalização",
   "Command bar": "Paleta de comandos",
   "Search, type an address or a command": "Busque, digite um endereço ou um comando",
   "No matching results.": "Nenhum resultado encontrado.",
@@ -11,10 +26,12 @@ const ptBR = {
   "Open tab": "Aba aberta",
   "Favorite": "Favorito",
   "Unpin active tab": "Desafixar aba ativa",
+  "Cancel": "Cancelar",
   "Local plugins": "Plugins locais",
   "Choose plugin folder": "Escolher pasta do plugin",
   "Approve these files": "Aprovar estes arquivos",
   "Revoke plugin": "Revogar plugin",
+  "Local plugin panel": "Painel de plugin local",
   "Close plugin panel": "Fechar painel do plugin",
   "Plugin action failed.": "Não foi possível concluir a ação do plugin.",
   "{0} files": "{0} arquivos",
@@ -36,6 +53,13 @@ const ptBR = {
   "Agent output": "Saída do agente",
   "Changed files": "Arquivos alterados",
   "Agent action failed.": "A ação do agente falhou.",
+  "Your answer": "Sua resposta",
+  "Hide sidebar": "Recolher barra lateral",
+  "Show sidebar": "Mostrar barra lateral",
+  "Could not save sidebar state.": "Não foi possível salvar o estado da barra lateral.",
+  "Send answer": "Enviar resposta",
+  "Copy and continue": "Copiar e continuar",
+  "The browser will copy the interface into your customization folder and ask the agent again. You can undo this change.": "O navegador copiará a interface para a sua pasta de personalização e repetirá o pedido ao agente. Você poderá desfazer a alteração.",
   "No agent found.": "Nenhum agente encontrado.",
   "Waiting for agent…": "Aguardando o agente…",
   "Agent request canceled.": "Pedido ao agente cancelado.",
@@ -48,6 +72,18 @@ const ptBR = {
   "Pinned tab {0}": "Aba fixada {0}",
   "Pin active tab": "Fixar aba ativa",
   "New tab": "Nova aba",
+  "Restore open tabs on startup": "Restaurar abas abertas ao iniciar",
+  "Put idle tabs to sleep after (minutes, 0 to disable)": "Suspender abas inativas após (minutos, 0 para desativar)",
+  "Archive idle tabs after (hours, 0 to disable)": "Arquivar abas inativas após (horas, 0 para desativar)",
+  "Archived tabs": "Abas arquivadas",
+  "Clear archived tabs": "Limpar abas arquivadas",
+  "Clear archived tabs?": "Limpar abas arquivadas?",
+  "Choose the other tab": "Escolha a outra aba",
+  "This page stopped responding": "Esta página parou de responder",
+  "Could not load this page": "Não foi possível carregar esta página",
+  "Retry": "Tentar novamente",
+  "Sleeping": "Em repouso",
+  "Could not open the external link. Close a tab and try again.": "Não foi possível abrir o link externo. Feche uma aba e tente novamente.",
   "New private tab": "Nova aba privada",
   "Private tab": "Aba privada",
   "Private tab {0}": "Aba privada {0}",
@@ -61,6 +97,9 @@ const ptBR = {
   "Interrupted": "Interrompido",
   "Open download folder": "Abrir pasta do download",
   "Cancel download": "Cancelar download",
+  "Search downloads": "Buscar downloads",
+  "Clear finished entries": "Limpar registros concluídos",
+  "Remove from list": "Remover da lista",
   "Site permissions": "Permissões do site",
   "Forget decisions for this site": "Esquecer decisões para este site",
   "{0} saved decisions": "{0} decisões salvas",
@@ -78,8 +117,15 @@ const ptBR = {
   "MIDI system exclusive": "Mensagens MIDI exclusivas de sistema",
   "Close active tab": "Fechar aba ativa",
   "Reopen closed tab": "Reabrir aba fechada",
-  "Page note": "Nota da página",
-  "Load note for this page": "Carregar nota desta página",
+  "Notes": "Notas",
+  "New note": "Nova nota",
+  "Note text": "Texto da nota",
+  "Search notes": "Buscar notas",
+  "Save with current page": "Salvar com a página atual",
+  "Archive note": "Arquivar nota",
+  "Move this note to the archive?": "Mover esta nota para o arquivo?",
+  "Discard unsaved changes?": "Descartar as alterações não salvas?",
+  "Note archived.": "Nota arquivada.",
   "Save note": "Salvar nota",
   "Note saved.": "Nota salva.",
   "Note action failed.": "Não foi possível concluir a ação na nota.",
@@ -96,7 +142,20 @@ const ptBR = {
   "Reset zoom": "Redefinir zoom",
   "Zoom in": "Aumentar zoom",
   "History": "Histórico",
+  "Recently closed tabs": "Abas fechadas recentemente",
+  "Clear closed tabs": "Limpar abas fechadas",
+  "Delete entry": "Excluir entrada",
+  "Delete this entry?": "Excluir esta entrada?",
+  "Clear all closed tabs?": "Limpar todas as abas fechadas?",
+  "Nothing saved here.": "Nenhum item salvo.",
+  "Could not update this list.": "Não foi possível atualizar a lista.",
   "Search history": "Buscar no histórico",
+  "Keep site logins separate by space": "Separar os logins dos sites por espaço",
+  "Applies to new spaces and after restarting. Private spaces always stay separate.": "Vale para novos espaços e após reiniciar. Espaços privados sempre ficam separados.",
+  "Save browsing history": "Salvar histórico de navegação",
+  "Show more visits": "Mostrar mais visitas",
+  "Delete this day": "Excluir este dia",
+  "Delete all visits on this day?": "Excluir todas as visitas deste dia?",
   "Search": "Buscar",
   "Clear history": "Limpar histórico",
   "Clear all history": "Limpar todo o histórico",
@@ -137,6 +196,32 @@ const ptBR = {
   "Installer saved in the CEF profile under updates/{0}.": "Instalador salvo no perfil CEF em updates/{0}.",
   "No update available.": "Nenhuma atualização disponível.",
   "Could not check or download the update.": "Não foi possível verificar ou baixar a atualização.",
+  "Save login for {0}?": "Salvar login de {0}?",
+  "Update login for {0}?": "Atualizar login de {0}?",
+  "Save login": "Salvar login",
+  "Later": "Agora não",
+  "Never save": "Nunca salvar",
+  "Fill saved login ({0})": "Preencher login salvo ({0})",
+  "Choose account": "Escolher conta",
+  "Unnamed account": "Conta sem nome",
+  "Offer to save and fill logins": "Oferecer para salvar e preencher logins",
+  "Search logins": "Pesquisar logins",
+  "Never saved": "Sites com exceção",
+  "Remove exception": "Remover exceção",
+  "Reveal password": "Revelar senha",
+  "Copy password": "Copiar senha",
+  "Edit login": "Editar login",
+  "Delete login permanently": "Excluir login permanentemente",
+  "Username": "Usuário",
+  "New password (leave blank to keep)": "Nova senha (em branco para manter)",
+  "New note (leave blank to keep)": "Nova nota (em branco para manter)",
+  "Save changes": "Salvar alterações",
+  "Import CSV…": "Importar CSV…",
+  "Export plaintext CSV…": "Exportar CSV sem criptografia…",
+  "Import logins": "Importar logins",
+  "{0} to import, {1} duplicates, {2} invalid": "{0} para importar, {1} duplicados, {2} inválidos",
+  "Password operation failed. Check secure storage and the selected file.": "Falha na operação. Verifique o armazenamento seguro e o arquivo selecionado.",
+  "Working…": "Processando…",
   "Passwords": "Senhas",
   "Save login from this page": "Salvar login desta página",
   "Fill login on this page": "Preencher login nesta página",
@@ -189,9 +274,11 @@ const ptBR = {
   "Revoke approval": "Revogar aprovação",
   "Approved": "Aprovado",
   "Unavailable": "Indisponível",
-  "Review the program {0}. It runs without arguments in {1}.": "Confira o programa {0}. Ele é executado sem argumentos em {1}.",
+  "Program {0}\nArguments {1}\nDirectory {2}": "Programa {0}\nArgumentos {1}\nDiretório {2}",
+  "Open terminals": "Terminais abertos",
+  "Process ended.": "Processo encerrado.",
+  "Terminal input limit reached.": "Limite de entrada do terminal atingido.",
   "No shell profiles available.": "Nenhum perfil de shell disponível.",
-  "Basic terminal without ANSI emulation.": "Terminal básico sem emulação ANSI.",
   "Start terminal": "Iniciar terminal",
   "Close": "Fechar",
   "Terminal input": "Entrada do terminal",
@@ -203,6 +290,51 @@ const ptBR = {
   "Forward": "Avançar",
   "Reload": "Recarregar",
   "Page area": "Área da página",
+  "Help": "Ajuda",
+  "Welcome to Ownbrowse": "Boas-vindas ao Ownbrowse",
+  "Tabs and spaces": "Abas e espaços",
+  "Use the command bar to search open tabs. Open Saved spaces to create or switch spaces.": "Use a barra de comandos para procurar abas abertas. Abra Espaços salvos para criar ou trocar de espaço.",
+  "Bring your bookmarks": "Traga seus favoritos",
+  "Open Favorites, then Manage favorites. Choose an import source, review the preview and confirm.": "Abra Favoritos e depois Gerenciar favoritos. Escolha a origem, revise a prévia e confirme.",
+  "Personalize Ownbrowse": "Personalize o Ownbrowse",
+  "In Settings, choose your theme, tab layout, language and search engine. Save settings to apply them.": "Em Configurações, escolha tema, disposição das abas, idioma e buscador. Salve para aplicar.",
+  "Open welcome page": "Abrir boas-vindas",
+  "Report a problem": "Relatar um problema",
+  "Suggest an improvement": "Sugerir uma melhoria",
+  "Review the text below. Open the draft on github.com/gabrielgorz/ownbrowse to edit it and decide whether to publish.": "Revise o texto abaixo. Abra o rascunho em github.com/gabrielgorz/ownbrowse para editar e decidir se quer publicar.",
+  "Open draft on GitHub": "Abrir rascunho no GitHub",
+  "Import browser data": "Importar dados do navegador",
+  "Restore from Ownbrowse 0.2.22": "Restaurar do Ownbrowse 0.2.22",
+  "Choose a browser profile": "Escolher um perfil de navegador",
+  "Browser profile": "Perfil de navegador",
+  "Review this profile": "Revisar este perfil",
+  "Select a profile": "Selecione um perfil",
+  "No supported profiles found.": "Nenhum perfil compatível encontrado.",
+  "No Ownbrowse 0.2.22 profile found.": "Nenhum perfil do Ownbrowse 0.2.22 encontrado.",
+  "Could not list browser profiles.": "Não foi possível listar os perfis de navegador.",
+  "Could not read bookmarks.": "Não foi possível ler os favoritos.",
+  "Could not read spaces.": "Não foi possível ler os espaços.",
+  "Could not read notes.": "Não foi possível ler as notas.",
+  "Could not read preferences.": "Não foi possível ler as preferências.",
+  "Could not read keyboard shortcuts.": "Não foi possível ler os atalhos.",
+  "Could not merge keyboard shortcuts.": "Não foi possível combinar os atalhos de teclado.",
+  "Could not read history.": "Não foi possível ler o histórico.",
+  "Reading the selected profile…": "Lendo o perfil escolhido…",
+  "Spaces and tabs": "Espaços e abas",
+  "Preferences": "Preferências",
+  "Keyboard shortcuts": "Atalhos de teclado",
+  "Pinned": "Fixada",
+  "Unsupported entries": "Entradas incompatíveis",
+  "Imported": "Importado",
+  "Could not import": "Não foi possível importar",
+  "Session cookies, vault entries and snapshots stay in your previous profile. Sign in to sites again. To move passwords, use the password manager’s file import.": "Os cookies de sessão, as senhas e os snapshots ficam no perfil anterior. Entre nos sites novamente. Para transferir senhas, use a importação por arquivo do gerenciador de senhas.",
+  "Browse guides": "Consultar guias",
+  "What are you trying to achieve?": "O que você quer alcançar?",
+  "What is your current workaround?": "Qual é sua solução alternativa atual?",
+  "What outcome would you like?": "Qual resultado você gostaria de obter?",
+  "Could not open the system browser.": "Não foi possível abrir o navegador do sistema.",
+  "Could not prepare the issue.": "Não foi possível preparar a issue.",
+  "Close a tab to open a new one.": "Feche uma aba para abrir outra.",
   "Tab {0} is empty": "A aba {0} está vazia",
   "Select this tab to open a page here.": "Selecione esta aba para abrir uma página aqui.",
   "Page views require the experimental CEF host.": "As vistas de página exigem o host CEF experimental.",
@@ -258,8 +390,11 @@ const permissionsPanel = $("#permissions-panel");
 const pinTab = $("#pin-tab");
 const closeTab = $("#close-tab");
 const reopenTab = $("#reopen-tab");
-let noteUrl;
-const maxTabs = 16;
+let editedNote = null;
+let notePending = false;
+let noteView = 0, noteSearch = 0;
+const maxLooseTabs = 200, maxPins = 100;
+const canAddTab = () => state?.can_add_tab ?? ((state?.pinned_tabs.filter(p => !p).length ?? maxLooseTabs) < maxLooseTabs);
 let tabButtons = [];
 const split = $("#split");
 const go = $("#go");
@@ -291,33 +426,155 @@ let pollTimer;
 let polling = false;
 
 let vaultRequest = 0;
-async function refreshVault() {
-  const token = ++vaultRequest;
-  const save = $("#vault-save");
-  const fill = $("#vault-fill");
-  save.disabled = fill.disabled = true;
-  if (!state || isPrivate()) return;
-  try {
-    const result = await bridge.request("vault_state", {});
-    if (token === vaultRequest && !isPrivate() && result?.available === true) save.disabled = fill.disabled = false;
-  } catch {}
+let vaultPreference;
+let vaultModel;
+let vaultHint;
+let vaultChanging = false;
+function paintVaultHint(hint) {
+  if (JSON.stringify(vaultHint) === JSON.stringify(hint)) return;
+  vaultHint = hint;
+  const offer = hint?.offer;
+  $("#vault-offer").hidden = !offer;
+  $("#vault-offer-site").textContent = offer ? tr(offer.update ? "Update login for {0}?" : "Save login for {0}?").replace("{0}", offer.origin) : "";
+  const choices = hint?.choices || [];
+  $("#vault-page-fill").hidden = !choices.length;
+  $("#vault-account").hidden = choices.length < 2;
+  $("#vault-account").replaceChildren(...choices.map(row => {
+    const option = textNode("option", row.username || tr("Unnamed account"));
+    option.value = row.id;
+    return option;
+  }));
+  if (choices.length > 1) {
+    const pick = textNode("option",tr("Choose account"));
+    pick.value = "";
+    pick.selected = pick.disabled = true;
+    $("#vault-account").prepend(pick);
+  }
+  $("#vault-fill-active").textContent = tr("Fill saved login ({0})").replace("{0}", choices.length);
 }
-async function useVault(action) {
-  if (isPrivate() || $("#vault-save").disabled) return;
-  const notice = $("#vault-status");
-  $("#vault-save").disabled = $("#vault-fill").disabled = true;
-  try {
-    const reply = await bridge.request(action, {});
-    notice.textContent = tr(reply?.accepted ? "Password request accepted." : "Password request not approved.");
-  } catch {
-    notice.textContent = tr("Password request not approved.");
-  } finally {
-    refreshVault();
+function showVaultEntries() {
+  const query = $("#vault-search").value?.trim().toLowerCase() || "";
+  const entries = (vaultModel?.entries || []).filter(row => (row.origin + " " + row.username).toLowerCase().includes(query));
+  $("#vault-list").replaceChildren(...entries.map(row => {
+    const item = document.createElement("li");
+    item.append(textNode("strong", row.origin), textNode("p", row.username || tr("Unnamed account")));
+    for (const [label, op] of [["Reveal password","reveal"],["Copy password","copy"],["Delete login permanently","remove"]]) {
+      item.append(actionButton(label, () => manageVault(op, {id:row.id})));
+    }
+    item.append(actionButton("Edit login", () => {
+      const editor = document.createElement("form");
+      const fields = {};
+      for (const [key, label, type] of [["username","Username","text"],["password","New password (leave blank to keep)","password"],["note","New note (leave blank to keep)","text"]]) {
+        const input = document.createElement("input");
+        const wrapper = textNode("label", tr(label));
+        input.type = type;
+        input.maxLength = 1024;
+        input.autocomplete = "off";
+        input.value = key === "username" ? row.username : "";
+        wrapper.append(input);
+        editor.append(wrapper);
+        fields[key] = input;
+      }
+      const submit = textNode("button", tr("Save changes"));
+      submit.type = "submit";
+      editor.append(submit, actionButton("Cancel", showVaultEntries));
+      editor.addEventListener("submit", event => {
+        event.preventDefault();
+        const replacement = {id:row.id, username:fields.username.value, password:fields.password.value, note:fields.note.value || null};
+        fields.password.value = "";
+        manageVault("edit", replacement);
+      });
+      item.replaceChildren(textNode("strong",row.origin), editor);
+      fields.username.focus();
+    }));
+    return item;
+  }));
+}
+function showVault(model) {
+  const previous = vaultModel;
+  vaultModel = model;
+  if (typeof model?.enabled === "boolean") vaultPreference = model.enabled;
+  const enabled = typeof model?.enabled === "boolean";
+  $("#vault-controls").disabled = !enabled;
+  $("#vault-enabled").checked = !!model?.enabled;
+  $("#vault-save").disabled = !model?.available || !!model.busy;
+  $("#vault-fill").disabled = !model?.available || !!model.busy || (enabled && !model.hint?.choices?.length);
+  if (JSON.stringify(previous?.entries) !== JSON.stringify(model?.entries)) showVaultEntries();
+  if (JSON.stringify(previous?.never) !== JSON.stringify(model?.never)) {
+    $("#vault-exceptions").replaceChildren(...(model?.never || []).map(origin => {
+      const row = textNode("li",origin);
+      row.append(actionButton("Remove exception", () => manageVault("forget",{origin})));
+      return row;
+    }));
+  }
+  $("#vault-preview").hidden = !model?.preview;
+  $("#vault-preview-counts").textContent = model?.preview ? tr("{0} to import, {1} duplicates, {2} invalid")
+    .replace("{0}",model.preview[0]).replace("{1}",model.preview[1]).replace("{2}",model.preview[2]) : "";
+  if (model?.failed || model?.busy || previous?.busy) {
+    $("#vault-status").textContent = model?.failed ? tr("Password operation failed. Check secure storage and the selected file.") : model?.busy ? tr("Working…") : "";
   }
 }
-$("#vault").addEventListener("toggle", () => { if ($("#vault").open) refreshVault(); });
+function clearVault() {
+  ++vaultRequest;
+  vaultModel = undefined;
+  paintVaultHint(null);
+  $("#vault-list").replaceChildren();
+  $("#vault-exceptions").replaceChildren();
+  $("#vault-preview").hidden = true;
+  $("#vault-status").textContent = "";
+  $("#vault-save").disabled = $("#vault-fill").disabled = $("#vault-controls").disabled = true;
+}
+async function refreshVault(open = false) {
+  if (!state || isPrivate() || vaultChanging || !$("#vault").open) return;
+  const version = ++vaultRequest;
+  try {
+    const model = await bridge.request("vault_state",{});
+    if (version !== vaultRequest || isPrivate() || !$("#vault").open) return;
+    showVault(model);
+    if (open && typeof model?.enabled === "boolean") await manageVault("open");
+  } catch { if (version === vaultRequest) clearVault(); }
+}
+async function manageVault(op, fields = {}) {
+  if (isPrivate() || vaultChanging) return;
+  const version = ++vaultRequest;
+  vaultChanging = true;
+  try {
+    const model = await bridge.request("vault_manage", {op,...fields});
+    if (version === vaultRequest && !isPrivate()) {
+      paintVaultHint(model.hint);
+      if ($("#vault").open) showVault(model);
+    }
+  } catch {
+    if (version === vaultRequest) $("#vault-status").textContent = tr("Password request not approved.");
+  } finally { vaultChanging = false; }
+}
+async function useVault(action) {
+  if (isPrivate() || vaultChanging) return;
+  if (action === "vault_fill" && vaultHint?.choices?.length) {
+    const id = vaultHint.choices.length === 1 ? vaultHint.choices[0].id : $("#vault-account").value;
+    if (id) return manageVault("choose",{id,document:vaultHint.document});
+    $("#vault-account").focus();
+    return;
+  }
+  try {
+    const reply = await bridge.request(action,{});
+    $("#vault-status").textContent = tr(reply?.accepted ? "Password request accepted." : "Password request not approved.");
+  } catch { $("#vault-status").textContent = tr("Password request not approved."); }
+}
+$("#vault").addEventListener("toggle", () => { if ($("#vault").open) return refreshVault(true); clearVault(); });
 $("#vault-save").addEventListener("click", () => useVault("vault_save"));
 $("#vault-fill").addEventListener("click", () => useVault("vault_fill"));
+$("#vault-fill-active").addEventListener("click", () => useVault("vault_fill"));
+for (const choice of ["save","later","never"]) {
+  $("#vault-offer-" + choice).addEventListener("click", () => {
+    if (vaultHint?.offer) return manageVault("answer",{offer:vaultHint.offer.id,choice});
+  });
+}
+$("#vault-enabled").addEventListener("change", () => manageVault("enabled",{value:$("#vault-enabled").checked}));
+$("#vault-search").addEventListener("input",showVaultEntries);
+for (const [id, op] of [["vault-import-file","pick_import"],["vault-export","pick_export"],["vault-import","import"],["vault-cancel-import","cancel_import"]]) {
+  $("#" + id).addEventListener("click", () => manageVault(op));
+}
 
 let updatePending = false;
 async function runUpdate(download) {
@@ -381,7 +638,7 @@ $("#boost-revoke").addEventListener("click", () => changeBoost(false));
 
 const isPrivate = () => state?.private_tabs[state.tab] === true;
 const canEditFavorites = () => state?.favorites_writable === true && !isPrivate();
-const canSplit = () => state && state.urls.length >= 2 && (state.split || !state.private_tabs.slice(0, 2).includes(true));
+const canSplit = () => state && state.urls.length >= 2 && !isPrivate();
 
 function updateNavigation() {
   $("#palette-button").disabled = !state || busy;
@@ -400,10 +657,8 @@ function updateNavigation() {
   downloadsButton.disabled = !state;
   $("#private-indicator").hidden = !isPrivate();
   $("#history-clear").disabled = isPrivate();
-  reopenTab.disabled = !state || isPrivate() || state.urls.length >= maxTabs || busy;
-  $("#note-open").disabled = !current?.url || isPrivate();
-  $("#note-text").disabled = !noteUrl || noteUrl !== current?.url || isPrivate();
-  $("#note-save").disabled = $("#note-text").disabled;
+  reopenTab.disabled = !state || isPrivate() || !canAddTab() || busy;
+  updateNoteControls();
   $("#favorite-actions").hidden = !canEditFavorites();
   $("#save-current-page").disabled = !canEditFavorites() || !current?.url || !favoritesSnapshot;
   updateFavoriteAccess();
@@ -419,8 +674,8 @@ function updateTabActions() {
   pinTab.setAttribute("aria-disabled", !canPin());
   pinTab.setAttribute("aria-pressed", state?.pinned_tabs[state.tab] === true);
   split.setAttribute("aria-disabled", busy || !canSplit());
-  newTab.setAttribute("aria-disabled", busy || !state || state.urls.length >= maxTabs);
-  newPrivateTab.setAttribute("aria-disabled", busy || !state || state.urls.length >= maxTabs);
+  newTab.setAttribute("aria-disabled", busy || !state || !canAddTab());
+  newPrivateTab.setAttribute("aria-disabled", busy || !state || !canAddTab());
   closeTab.setAttribute("aria-disabled", busy || !state || state.urls.length <= 1);
 }
 
@@ -433,9 +688,10 @@ function setAvailable(available) {
   updateNavigation();
 }
 
+let zoomNoticeUntil = 0;
 function render(next, action, languageChanged = false) {
   if (!next || typeof next.split !== "boolean"
-      || !Array.isArray(next.urls) || next.urls.length < 1 || next.urls.length > maxTabs
+      || !Array.isArray(next.urls) || next.urls.length < 1 || next.urls.length > maxLooseTabs + maxPins
       || !Number.isInteger(next.tab) || next.tab < 0 || next.tab >= next.urls.length
       || !next.urls.every(url => url === null || typeof url === "string")
       || !Array.isArray(next.private_tabs) || next.private_tabs.length !== next.urls.length
@@ -449,7 +705,17 @@ function render(next, action, languageChanged = false) {
   }
   const previous = state;
   const spaceChanged = previous?.active_space !== next.active_space;
-  if (spaceChanged || action === "navigate" || action === "search" || (previous && (previous.tab !== next.tab
+  const currentPage = next.navigation[next.tab], oldPage = previous?.navigation[previous.tab];
+  if (spaceChanged || previous?.tab !== next.tab || oldPage?.url !== currentPage.url) zoomNoticeUntil = 0;
+  else if (currentPage.url && Number.isFinite(currentPage.zoom) && currentPage.zoom !== oldPage?.zoom) {
+    $("#page-zoom-notice").textContent = Math.round(currentPage.zoom * 100) + "%";
+    zoomNoticeUntil = Date.now() + 1500;
+  }
+  $("#page-zoom-notice").hidden = Date.now() >= zoomNoticeUntil;
+  const sameTab = oldPage?.id != null && oldPage.id === currentPage.id;
+  if (spaceChanged || previous?.tab !== next.tab || previous?.urls.length !== next.urls.length || next.split) $("#split-partner").hidden = true;
+  if (next.handoff_error && !previous?.handoff_error) localize(status, "Could not open the external link. Close a tab and try again.");
+  if (spaceChanged || action === "navigate" || action === "search" || (previous && ((!sameTab && previous.tab !== next.tab)
       || previous.urls.length !== next.urls.length))) {
     draft = false;
     address.removeAttribute("aria-invalid");
@@ -457,29 +723,60 @@ function render(next, action, languageChanged = false) {
   if (!previous || spaceChanged || previous.tab !== next.tab || previous.urls.length !== next.urls.length
       || previous.navigation[previous.tab].url !== next.navigation[next.tab].url
       || previous.private_tabs[previous.tab] !== next.private_tabs[next.tab]) resetPermissions();
+  if (previous && (spaceChanged || previous.tab !== next.tab || previous.private_tabs[previous.tab] !== next.private_tabs[next.tab])) clearIssue();
+  if (previous && (spaceChanged || previous.tab !== next.tab || previous.private_tabs[previous.tab] !== next.private_tabs[next.tab])) {
+    const pending = importActive;
+    finishImport();
+    $("#import-sources").hidden = true;
+    $("#import-profile").replaceChildren();
+    if (pending) bridge.request("cancel_import_favorites", {}).catch(() => {});
+  }
   state = next;
-  if (paletteSession?.ready && (spaceChanged || previous.tab !== next.tab
-      || previous.private_tabs[previous.tab] !== next.private_tabs[next.tab])) void closePalette(false);
+  if (spaceChanged || (previous && previous.private_tabs[previous.tab] !== isPrivate())) {
+    privateSidebar = undefined;
+    endSidebarPeek();
+    clearTabDrag();
+    paintSidebar();
+  }
+  if (previous && (spaceChanged || previous.private_tabs[previous.tab] !== isPrivate())) {
+    libraryView++; historyRequest++; noteView++; noteSearch++;
+    notePending = false;
+    resetNote();
+    $("#note-query").value = "";
+    historyOffset = 0;
+    $("#history-more").hidden = true;
+    for (const id of ["#history-results","#all-notes-list","#closed-tabs-list","#idle-tabs-list"]) $(id).replaceChildren();
+    for (const id of ["#all-notes","#closed-tabs","#idle-tabs"]) $(id).open = false;
+    $("#library-status").textContent = "";
+  }
+  if (paletteSession && previous && (spaceChanged || (paletteSession.ready && (previous.tab !== next.tab
+      || previous.urls.length !== next.urls.length || previous.private_tabs[previous.tab] !== next.private_tabs[next.tab])))) void closePalette(false);
   if (typeof next.plugin_notice === "string") {
     $("#plugin-message").textContent = next.plugin_notice;
     $("#plugin-message").hidden = !next.plugin_notice;
-    $("#plugin-close").hidden = !next.plugin_panel;
-    $("#plugin-close").title = next.plugin_panel ?? "";
+    showPluginLocation(next.plugin_panel);
     $("#plugins").hidden = isPrivate();
+    if (!previous || spaceChanged || previous.private_tabs[previous.tab] !== isPrivate()) clearPluginReview();
     if (!previous || previous.private_tabs[previous.tab] !== isPrivate()) {
-      clearPluginReview();
-      if (isPrivate()) { document.adoptedStyleSheets = []; $("#plugin-installed").replaceChildren(); }
+      if (isPrivate()) { replacePluginThemes([]); $("#plugin-installed").replaceChildren(); }
       else { refreshPluginThemes(); if ($("#plugins").open) loadPlugins(); }
     }
   }
   if ($("#site-permissions").open && (!previous || spaceChanged || previous.tab !== next.tab
       || previous.navigation[previous.tab].url !== next.navigation[next.tab].url)) showSitePermissions();
-  if ($("#vault").open && (!previous || spaceChanged || previous.tab !== next.tab
-      || previous.navigation[previous.tab].url !== next.navigation[next.tab].url)) refreshVault();
+  if (!previous || spaceChanged || previous.tab !== next.tab || previous.private_tabs[previous.tab] !== isPrivate()
+      || previous.navigation[previous.tab].url !== next.navigation[next.tab].url) {
+    clearVault();
+    $("#vault").hidden = isPrivate();
+    if ($("#vault").open && !isPrivate()) refreshVault(true);
+  } else if (vaultModel?.busy && !vaultChanging && $("#vault").open) refreshVault();
+  paintVaultHint(isPrivate() ? null : next.vault_hint);
   if (spaceChanged || languageChanged || JSON.stringify(previous?.spaces) !== JSON.stringify(next.spaces)) renderSpaces();
   if (!previous || isPrivate() !== previous.private_tabs[previous.tab]) refreshAgentAvailability();
   updateNavigation();
-  if (!isPrivate() && (!previous || previous.private_tabs[previous.tab])) readTerminal().catch(() => {});
+  if (previous && spaceChanged) hideTerminal(false);
+  if (!isPrivate() && (!previous || spaceChanged || previous.private_tabs[previous.tab])) readTerminal().catch(() => {});
+  $("#help-welcome").disabled = isPrivate();
   updateTabActions();
   const countChanged = previous?.urls.length !== state.urls.length;
   if (countChanged) {
@@ -487,14 +784,16 @@ function render(next, action, languageChanged = false) {
       const button = document.createElement("button");
       button.type = "button";
       button.setAttribute("aria-disabled", busy);
-      button.addEventListener("click", () => request("select", { tab }));
+      button.addEventListener("click", () => { endSidebarPeek(); return request("select", { tab }); });
+      setupTabDrag(button, tab);
       return button;
     });
   }
   if (countChanged || previous.pinned_tabs.some((pinned, tab) => pinned !== state.pinned_tabs[tab])) placeTabButtons();
   for (const [tab, button] of tabButtons.entries()) {
     const label = tr(state.private_tabs[tab] ? "Private tab {0}" : state.pinned_tabs[tab] ? "Pinned tab {0}" : "Tab {0}").replace("{0}", tab + 1);
-    if (button.textContent !== label) button.textContent = label;
+    const caption = state.navigation[tab].sleeping ? label + " · " + tr("Sleeping") : label;
+    if (button.textContent !== caption) button.textContent = caption;
     if (state.pinned_tabs[tab]) {
       const url = webUrl(state.navigation[tab].url || state.urls[tab]);
       const host = url && new URL(url).hostname.replace(/^www\./, "");
@@ -512,17 +811,35 @@ function render(next, action, languageChanged = false) {
     for (const [tab, button] of tabButtons.entries()) button.setAttribute("aria-pressed", tab === state.tab);
     tabButtons[state.tab].scrollIntoView({ block: "nearest", inline: "nearest" });
   }
-  if (!languageChanged && !countChanged && previous.tab === state.tab && previous.split === state.split
-      && previous.urls.every((url, tab) => !!url === !!state.urls[tab])) return;
+  if (!spaceChanged && !languageChanged && !countChanged && previous.private_tabs[previous.tab] === isPrivate() && previous.tab === state.tab && previous.split === state.split
+      && JSON.stringify(previous.pair) === JSON.stringify(state.pair)
+      && previous.urls.every((url, tab) => !!url === !!state.urls[tab]
+        && state.navigation[tab].failure === previous.navigation[tab].failure
+        && state.navigation[tab].id === previous.navigation[tab].id)) return;
   favorites.disabled = false;
   sessions.disabled = false;
   split.setAttribute("aria-pressed", state.split);
   $("main").dataset.split = state.split;
   $("#offline").hidden = true;
+  $("#welcome-actions").hidden = true;
   for (const [slot, selector] of ["#pane-first", "#pane-second"].entries()) {
-    const tab = state.split ? slot : state.tab;
-    $(selector).hidden = !!state.urls[tab] || slot >= (state.split ? state.urls.length : 1);
-    $(`${selector} h1`).textContent = tr("Tab {0} is empty").replace("{0}", tab + 1);
+    const tab = state.split ? (state.pair?.[slot] ?? slot) : state.tab;
+    const entry = state.navigation[tab], failed = !!entry?.failure;
+    $(selector).hidden = (!!state.urls[tab] && !failed) || (slot === 1 && !state.split);
+    const retry = $(slot === 0 ? "#retry-first" : "#retry-second");
+    retry.hidden = !failed;
+    retry.dataset.tabId = entry?.id;
+    const welcome = !$(selector).hidden && !failed && tab === state.tab && !isPrivate();
+    if (welcome) {
+      $(selector).append($("#welcome-actions"));
+      $("#welcome-actions").hidden = false;
+    }
+    if (failed) {
+      $(`${selector} h1`).textContent = tr(entry.failure === "crash" ? "This page stopped responding" : "Could not load this page");
+      $(`${selector} p`).textContent = entry.url;
+      continue;
+    }
+    $(`${selector} h1`).textContent = welcome ? tr("Welcome to Ownbrowse") : tr("Tab {0} is empty").replace("{0}", tab + 1);
     $(`${selector} p`).textContent = tr(tab === state.tab
       ? "Enter a URL or search to get started." : "Select this tab to open a page here.");
   }
@@ -561,7 +878,7 @@ async function pollState() {
     const next = await bridge.request("state", {});
     if (state === previous && !busy && !document.hidden) {
       render(next);
-      await Promise.all([pollPermissions(), refreshDownloads(), pollTerminal(), pollAgent()]);
+      await Promise.all([pollPermissions(), refreshDownloads(), pollAgent()]);
     }
   } catch {
     // A failed background sample leaves the last confirmed state intact.
@@ -589,7 +906,7 @@ for (const [action, button] of [["back", back], ["forward", forward], ["reload",
 function tabAction(action, event) {
   if (!state || busy) return;
   const closing = action === "close_tab";
-  if (closing ? state.urls.length <= 1 : state.urls.length >= maxTabs) return;
+  if (closing ? state.urls.length <= 1 : !canAddTab()) return;
   event?.preventDefault();
   if (event?.repeat) return;
   return request(action, closing ? { tab: state.tab } : {});
@@ -604,8 +921,31 @@ pinTab.addEventListener("click", () => {
 });
 closeTab.addEventListener("click", () => tabAction("close_tab"));
 split.addEventListener("click", () => {
-  if (canSplit()) return request("split", { enabled: !state.split });
+  if (!canSplit()) return;
+  if (state.split || state.urls.length === 2) return request("split", { enabled: !state.split });
+  const picker = $("#split-partner");
+  picker.replaceChildren(...state.navigation.flatMap((entry, tab) => {
+    if (tab === state.tab || state.private_tabs[tab]) return [];
+    const option = document.createElement("option");
+    option.value = String(entry.id);
+    option.textContent = entry.title || entry.url || tr("Tab {0}").replace("{0}", tab + 1);
+    return [option];
+  }));
+  picker.selectedIndex = -1;
+  picker.hidden = false;
+  picker.focus();
 });
+$("#split-partner").addEventListener("change", () => {
+  const picker = $("#split-partner");
+  picker.hidden = true;
+  if (picker.value) return request("split", { enabled: true, other: Number(picker.value) });
+});
+$("#split-partner").addEventListener("keydown", event => {
+  if (event.key === "Escape") { $("#split-partner").hidden = true; split.focus(); }
+});
+for (const button of [$("#retry-first"), $("#retry-second")]) {
+  button.addEventListener("click", () => request("retry", { id: Number(button.dataset.tabId) }));
+}
 address.addEventListener("input", () => {
   draft = true;
   address.removeAttribute("aria-invalid");
@@ -615,13 +955,21 @@ form.addEventListener("submit", event => {
   event.preventDefault();
   if (!state || busy) return;
   const query = address.value.trim();
-  const url = webUrl(query);
+  const url = addressUrl(query);
   if (url) return request("navigate", { url });
   if (query && !/^[a-z][a-z\d+.-]*:/i.test(query)) return request("search", { query });
   address.setAttribute("aria-invalid", true);
   localize(status, "Enter a full HTTP(S) URL without credentials.");
   address.focus();
 });
+
+function addressUrl(input) {
+  if (/^localhost(:\d+)?([/?#]|$)/i.test(input) || /^[\w-]+(\.[\w-]+)+(:\d+)?([/?#]|$)/.test(input)) {
+    if (/\s/.test(input)) return;
+    return webUrl((/^(localhost|127\.0\.0\.1)([:/?#]|$)/i.test(input) ? "http://" : "https://") + input);
+  }
+  return webUrl(input);
+}
 
 function webUrl(input) {
   if (typeof input !== "string" || !/^https?:\/\//i.test(input)) return;
@@ -951,33 +1299,94 @@ function closeFavorites(restoreFocus = true) {
   if (restoreFocus) favorites.focus();
 }
 
-let importGeneration = 0;
+let importGeneration = 0, review = null, importActive = false;
+const importCategories = { preferences:"Preferences", spaces:"Spaces and tabs", bookmarks:"Favorites", history:"History", keys:"Keyboard shortcuts", notes:"Notes" };
 function finishImport() {
   importGeneration++;
-  $("#import-preview").hidden = true;
-  $("#import-favorites").disabled = false;
+  review = null;
+  importActive = false;
+  $("#import-preview").hidden = $("#import-options").hidden = true;
+  $("#import-summary").textContent = $("#import-detail").textContent = "";
+  $("#import-favorites").disabled = $("#import-discover").disabled = false;
 }
-$("#import-favorites").addEventListener("click", async () => {
+async function discoverProfiles(ownbrowse = false) {
+  if (!state || isPrivate() || importActive) return;
   const generation = ++importGeneration;
-  $("#import-favorites").disabled = true;
-  $("#import-confirm").disabled = true;
-  $("#import-preview").hidden = false;
-  $("#import-summary").textContent = tr("Select an exported bookmarks file.");
+  $("#import-sources").hidden = true;
+  $("#import-read").disabled = true;
+  const select = $("#import-profile");
   try {
-    await bridge.request("import_favorites", {});
+    const profiles = await bridge.request("discover_import_profiles", {});
+    if (generation !== importGeneration) return;
+    const rows = profiles.filter(p => !ownbrowse || p.ownbrowse === true);
+    select.replaceChildren(textNode("option",tr("Select a profile")));
+    select.firstChild.value = "";
+    for (const row of rows) {
+      const option = textNode("option",row.name);
+      option.value = row.id;
+      select.append(option);
+    }
+    select.value = "";
+    $("#import-sources").hidden = !rows.length;
+    favoritesStatus.textContent = rows.length ? "" : tr(ownbrowse ? "No Ownbrowse 0.2.22 profile found." : "No supported profiles found.");
+    if (rows.length) select.focus();
+  } catch { if (generation === importGeneration) favoritesStatus.textContent = tr("Could not list browser profiles."); }
+}
+$("#import-discover").addEventListener("click", () => discoverProfiles());
+$("#import-profile").addEventListener("change", () => { $("#import-read").disabled = !$("#import-profile").value; });
+$("#import-read").addEventListener("click", () => {
+  const id = $("#import-profile").value;
+  if (id) return readImport("read_import_profile", { id });
+});
+function showImport(preview) {
+  const sample = ([title,host]) => title ? title + " (" + host + ")" : host;
+  $("#import-summary").textContent = [
+    tr("{0} bookmarks to import").replace("{0}", preview.count),
+    tr("{0} folders to import").replace("{0}", preview.folderCount ?? 0),
+    ...preview.sample.map(sample)
+  ].join(" · ");
+  const extended = !!(preview.arc?.spaces?.length || Object.keys(preview.arc?.preferences || {}).length || preview.historyCount || preview.legacy || preview.warnings?.length || preview.arc?.ignored);
+  review = extended ? preview : null;
+  $("#import-options").hidden = !extended;
+  const options = { bookmarks:preview.count || preview.folderCount, history:preview.historyCount, spaces:preview.arc?.spaces?.length,
+    preferences:Object.keys(preview.arc?.preferences || {}).length, notes:preview.legacy?.notes?.length, keys:preview.legacy?.keys?.length };
+  for (const [key,count] of Object.entries(options)) {
+    const field = $("#import-" + key);
+    field.disabled = !count;
+    field.checked = !!count && (key === "bookmarks" || !!preview.legacy);
+  }
+  const details = [];
+  if (preview.legacy) details.push(tr("Session cookies, vault entries and snapshots stay in your previous profile. Sign in to sites again. To move passwords, use the password manager’s file import."));
+  if (preview.historyCount) details.push(tr("History") + " (" + preview.historyCount + "): " + preview.historySample.map(sample).join(", "));
+  for (const s of preview.arc?.spaces || []) details.push(s.name + " — " + s.tabs.map(t => (t.pinned ? tr("Pinned") + " · " : "") + sample(t.sample)).join(", "));
+  for (const [k,v] of Object.entries(preview.arc?.preferences || {})) details.push(k + " = " + v);
+  if (preview.legacy?.keys?.length) details.push(tr("Keyboard shortcuts") + ": " + preview.legacy.keys.join(", "));
+  if (preview.legacy?.notes?.length) details.push(tr("Notes") + ": " + preview.legacy.notes.join(", "));
+  if (preview.arc?.ignored) details.push(tr("Unsupported entries") + ": " + preview.arc.ignored);
+  details.push(...(preview.warnings || []).map(tr));
+  $("#import-detail").textContent = details.join("\n");
+  updateImportConfirm();
+}
+function updateImportConfirm() {
+  $("#import-confirm").disabled = !Object.keys(importCategories).some(key => !$("#import-" + key).disabled && $("#import-" + key).checked);
+}
+$("#import-options").addEventListener("change", updateImportConfirm);
+async function readImport(action, payload) {
+  if (!state || isPrivate() || importActive) return;
+  const generation = ++importGeneration;
+  importActive = true;
+  $("#import-sources").hidden = $("#import-options").hidden = true;
+  $("#import-favorites").disabled = $("#import-discover").disabled = $("#import-confirm").disabled = true;
+  $("#import-preview").hidden = false;
+  favoritesStatus.textContent = "";
+  $("#import-summary").textContent = tr(action === "import_favorites" ? "Select an exported bookmarks file." : "Reading the selected profile…");
+  try {
+    await bridge.request(action, payload);
     while (generation === importGeneration) {
       const preview = await bridge.request("import_favorites_status", {});
       if (generation !== importGeneration) return;
       if (!preview) return finishImport();
-      if (!preview.pending) {
-        $("#import-summary").textContent = [
-          tr("{0} bookmarks to import").replace("{0}", preview.count),
-          tr("{0} folders to import").replace("{0}", preview.folderCount ?? 0),
-          ...preview.sample.map(([title, host]) => title + " (" + host + ")")
-        ].join(" · ");
-        $("#import-confirm").disabled = !(preview.count > 0 || preview.folderCount > 0);
-        return;
-      }
+      if (!preview.pending) return showImport(preview);
       await new Promise(resolve => setTimeout(resolve, 350));
     }
   } catch {
@@ -985,15 +1394,42 @@ $("#import-favorites").addEventListener("click", async () => {
     finishImport();
     favoritesStatus.textContent = tr("Could not import bookmarks.");
   }
-});
+}
+$("#import-favorites").addEventListener("click", () => readImport("import_favorites", {}));
 $("#import-confirm").addEventListener("click", async () => {
+  if ($("#import-confirm").disabled || !importActive) return;
   $("#import-confirm").disabled = true;
+  const generation = importGeneration;
+  let category = "bookmarks";
+  const done = [];
   try {
-    showFavorites(await bridge.request("confirm_import_favorites", {}));
-  } catch {
-    favoritesStatus.textContent = tr("Could not import bookmarks.");
+    if (review) {
+      for (const key of Object.keys(importCategories)) {
+        const field = $("#import-" + key);
+        if (field.disabled || !field.checked) continue;
+        category = key;
+        const result = await bridge.request("apply_browser_import", {category});
+        if (generation !== importGeneration) return;
+        field.checked = false; field.disabled = true;
+        done.push(tr(importCategories[key]));
+        if (key === "bookmarks") showFavorites(result);
+        if (key === "preferences") applyPreferences(result);
+      }
+      await bridge.request("cancel_import_favorites", {});
+    } else {
+      const snapshot = await bridge.request("confirm_import_favorites", {});
+      if (generation !== importGeneration) return;
+      showFavorites(snapshot);
+      done.push(tr("Favorites"));
+    }
+    favoritesStatus.textContent = tr("Imported") + ": " + done.join(", ");
+    finishImport();
+  } catch (error) {
+    if (generation !== importGeneration) return;
+    favoritesStatus.textContent = (done.length ? tr("Imported") + ": " + done.join(", ") + ". " : "")
+      + tr("Could not import") + " " + tr(importCategories[category]) + ". " + (error?.message || "");
+    updateImportConfirm();
   }
-  finishImport();
 });
 $("#import-cancel").addEventListener("click", () => {
   finishImport();
@@ -1186,6 +1622,7 @@ function openTools() {
   hideTerminal(false);
   toolsPanel.hidden = false;
   tools.setAttribute("aria-expanded", true);
+  if (!isPrivate()) void history("history_page", { query: $("#history-query").value || "" });
   findText.focus();
 }
 
@@ -1218,23 +1655,47 @@ toolsPanel.addEventListener("keydown", event => {
   event.preventDefault();
   closeTools();
 });
-document.addEventListener("keydown", event => {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.defaultPrevented) return;
-  const key = event.key.toLowerCase();
-  if (event.shiftKey && key === "t" && !reopenTab.disabled) {
-    event.preventDefault();
-    return request("reopen_tab", {});
+document.addEventListener("ownbrowse-shortcut", ({detail: {action, page}}) => {
+  if (!state) return;
+  if (action === "recover-interface") return document.dispatchEvent(new Event("ownbrowse-recover-interface"));
+  if (action === "palette-new-tab") return openPalette("new", page);
+  if (action === "palette-address" || action === "focus-address") return openPalette("current", page);
+  if (action === "next-tab" || action === "previous-tab") {
+    return request("select", {tab:(state.tab + (action === "next-tab" ? 1 : -1) + state.urls.length) % state.urls.length});
   }
-  if (!event.shiftKey && (key === "l" || key === "t") && !(event.metaKey && event.ctrlKey)) {
-    event.preventDefault();
-    if (!event.repeat && !event.isComposing) return openPalette(key === "t" ? "new" : "current");
+  if (action === "next-space" && state.spaces?.length) {
+    const next = (state.spaces.findIndex(s => s.id === state.active_space) + 1) % state.spaces.length;
+    return request("switch_space", {space:state.spaces[next].id});
+  }
+  if (action === "new-private-space") return request("create_space", {name:tr("Private space"), private:true});
+  if (action === "exit-split") return state.split && request("split",{enabled:false});
+  if (action === "bookmarks-page" || action === "import-data" || action === "bookmark-page") {
+    if (isPrivate()) return;
+    return openFavorites(true).then(() => {
+      if (action === "import-data") $("#import-favorites").click();
+      if (action === "bookmark-page") $("#save-current-page").click();
+    });
+  }
+  const tool = {"notes":"all-notes", "archived-tabs":"idle-tabs", "find-in-page":"page-find-text", "history-page":"history-query"}[action];
+  if (tool) {
+    openTools();
+    const el = document.getElementById(tool);
+    if (el?.tagName === "DETAILS") el.open = true;
+    el?.focus(); return;
+  }
+  const setting = {"passwords":"vault","boosts":"boosts","manage-plugins":"plugins","install-plugin":"plugins","welcome":"help-center"}[action];
+  if (setting) {
+    if (settingsPanel.hidden) settings.click();
+    const el = document.getElementById(setting);
+    el.open = true;
+    if (action === "install-plugin") $("#plugin-pick").click();
+    if (action === "welcome") $("#help-welcome").click();
     return;
   }
-  if (!event.shiftKey && key === "w") return tabAction("close_tab", event);
-  if (key === "f" && !findText.disabled) {
-    event.preventDefault();
-    openTools();
-  }
+  const id = {"ask-agent":"agent","new-terminal":"terminal","downloads-page":"downloads","split-screen":"split",
+    "toggle-sidebar":"sidebar-toggle","print-page":"print"}[action] || action;
+  const button = document.getElementById(id);
+  if (button && !button.hidden && !button.disabled && button.getAttribute("aria-disabled") !== "true") return button.click();
 });
 
 const palette = $("#palette"), paletteInput = $("#palette-input"), paletteList = $("#palette-list");
@@ -1254,7 +1715,7 @@ function paletteSelection(session, index, scroll = false) {
 
 async function paletteNavigate(session, action, payload) {
   if (session.mode === "new") {
-    if (state.urls.length >= maxTabs || !await request("new_tab", {})) return;
+    if (!canAddTab() || !await request("new_tab", {})) return;
     if (state.active_space !== session.space || isPrivate() !== session.private) return;
   }
   return request(action, payload);
@@ -1267,8 +1728,8 @@ function renderPalette(session) {
   const matches = text => terms.every(term => text.toLowerCase().includes(term));
   const items = [];
   const add = (key, label, hint, run) => items.push({ key, label, hint: tr(hint), run });
-  const typedUrl = webUrl(q);
-  if (q && (typedUrl || !/^[a-z][a-z\d+.-]*:/i.test(q)) && (session.mode !== "new" || state.urls.length < maxTabs)) {
+  const typedUrl = addressUrl(q);
+  if (q && (typedUrl || !/^[a-z][a-z\d+.-]*:/i.test(q)) && (session.mode !== "new" || canAddTab())) {
     add("typed", q, session.mode === "new" ? "Open in a new tab" : typedUrl ? "Go to address" : "Search the web",
       () => paletteNavigate(session, typedUrl ? "navigate" : "search", typedUrl ? { url: typedUrl } : { query: q }));
   }
@@ -1280,6 +1741,20 @@ function renderPalette(session) {
     if (url) urls.add(url);
     if (tab !== state.tab && matches(label + " " + (url || ""))) {
       add("tab-" + tab, label, "Open tab", () => request("select", { tab }));
+    }
+  }
+  for (const other of session.otherTabs) {
+    const space = state.spaces?.find(space => space.id === other.space && !space.private);
+    const url = webUrl(other.url);
+    if (!space || !url || session.private) continue;
+    urls.add(url);
+    const label = other.title || url;
+    if (matches(label + " " + url + " " + space.name)) {
+      add("tab-" + space.id + "-" + other.tab, label, "Open tab", async () => {
+        if (!await request("switch_space", { space: space.id }) || state.active_space !== space.id || isPrivate()) return;
+        if (webUrl(state.navigation[other.tab]?.url || state.urls[other.tab]) === url) return request("select", { tab: other.tab });
+      });
+      items.at(-1).hint += " · " + space.name;
     }
   }
   for (const [entries, kind, limit] of [[session.favorites, "Favorite", 4], [session.history, "History", 5]]) {
@@ -1294,9 +1769,16 @@ function renderPalette(session) {
       if (++shown === limit) break;
     }
   }
+  if (!session.private && (matches(tr("Passwords")) || matches("Passwords"))) {
+    add("passwords", tr("Passwords"), "Command", () => {
+      if (settingsPanel.hidden) settings.click();
+      $("#vault").open = true;
+      $("#vault-search").focus();
+    });
+  }
   const actions = [
     ["New tab", newTab], ["New private tab", newPrivateTab], ["Reopen closed tab", reopenTab],
-    ["Settings", settings], ["Downloads", downloadsButton], ["Saved spaces", sessions],
+    ["Settings", settings], ["Help", $("#help")], ["Downloads", downloadsButton], ["Saved spaces", sessions],
     ["Page tools", tools], ["Favorites", favorites], ["Agent", $("#agent")], ["Local terminal", $("#terminal")],
     ["Split", split], [state.pinned_tabs[state.tab] ? "Unpin active tab" : "Pin active tab", pinTab],
     ["Reload", reload], ["Close active tab", closeTab],
@@ -1311,6 +1793,15 @@ function renderPalette(session) {
         (panel?.querySelector("button:not(:disabled), input:not(:disabled), summary") || button).focus();
       } else button.click();
     });
+  }
+  for (const p of session.plugins ?? []) {
+    for (const [op, entries] of [["command", p.commands], ["panel", p.panels]]) {
+      for (const entry of entries) {
+        const title = p.name + " · " + entry.title;
+        if (matches(title)) add("plugin:" + p.id + ":" + op + ":" + entry.id, title, "Local plugins",
+          () => pluginCall(op, {id:p.id, [op]:entry.id}).catch(pluginError));
+      }
+    }
   }
   session.items = items;
   paletteList.replaceChildren(...items.map((item, i) => {
@@ -1355,11 +1846,12 @@ async function openPalette(mode, fromPage = false) {
   const session = { mode, focus: document.activeElement, space: state.active_space, items: [], favorites: [], history: [], index: 0, query: 0 };
   paletteSession = session;
   try {
-    const confirmed = await bridge.request("palette_open", { from_page: fromPage });
+    const { state: confirmed, tabs: otherTabs } = await bridge.request("palette_open", { from_page: fromPage });
     if (paletteSession !== session) return;
-    if (confirmed.active_space !== session.space) return closePalette(false);
+    if (confirmed.active_space !== session.space || state.active_space !== session.space) return closePalette(false);
     render(confirmed);
     session.private = isPrivate();
+    session.otherTabs = !session.private && Array.isArray(otherTabs) ? otherTabs : [];
     session.ready = true;
     paletteInput.value = mode === "current" ? state.navigation[state.tab].url || state.urls[state.tab] || "" : "";
     $("#palette-button").setAttribute("aria-expanded", true);
@@ -1368,6 +1860,9 @@ async function openPalette(mode, fromPage = false) {
     paletteInput.select();
     void paletteHistory(session);
     if (!session.private) {
+      if (typeof state.plugin_notice === "string") pluginCall("list").then(plugins => {
+        if (paletteSession === session && Array.isArray(plugins)) { session.plugins = plugins; renderPalette(session); }
+      }).catch(() => {});
       const snapshot = favoritesSnapshot || await bridge.request("favorites", {});
       if (paletteSession !== session || !Array.isArray(snapshot?.items)) return;
       session.favorites = snapshot.items;
@@ -1431,7 +1926,44 @@ palette.addEventListener("click", event => {
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) return closePalette(true);
 });
 
+let libraryView = 0;
+async function libraryList(action, payload = {}) {
+  const generation = libraryView;
+  const idle = action.startsWith("idle_");
+  const panel = $(idle ? "#idle-tabs" : "#closed-tabs");
+  if (isPrivate() || !panel.open) return;
+  const content = $(idle ? "#idle-tabs-list" : "#closed-tabs-list");
+  try {
+    const rows = await bridge.request(action, payload);
+    if (isPrivate() || generation !== libraryView || !panel.open) return;
+    const nodes = rows.map(row => {
+      const item = document.createElement("article");
+      const link = document.createElement("button");
+      link.type = "button";
+      link.textContent = row.title || row.url;
+      link.addEventListener("click", async () => {
+        if (isPrivate() || generation !== libraryView) return;
+        if (idle) await request("idle_open", { url: row.url, at: row.at });
+        else await request("archive_open", { url: row.url, space: row.space });
+        await libraryList(idle ? "idle_list" : "archive_list");
+      });
+      item.append(link);
+      return item;
+    });
+    content.replaceChildren(...nodes);
+    $("#library-status").textContent = rows.length ? "" : tr("Nothing saved here.");
+  } catch { if (generation === libraryView) $("#library-status").textContent = tr("Could not update this list."); }
+}
+$("#idle-tabs").addEventListener("toggle", () => libraryList("idle_list"));
+$("#clear-idle").addEventListener("click", () => {
+  if (!isPrivate() && window.confirm(tr("Clear archived tabs?"))) return libraryList("idle_clear");
+});
+$("#closed-tabs").addEventListener("toggle", () => libraryList("archive_list"));
+$("#clear-archive").addEventListener("click", () => {
+  if (!isPrivate() && window.confirm(tr("Clear all closed tabs?"))) return libraryList("archive_clear");
+});
 let historyRequest = 0;
+let historyOffset = 0, historyQuery = "", lastHistoryDay = "";
 async function history(action, payload) {
   const id = ++historyRequest;
   const notice = $("#history-status");
@@ -1439,55 +1971,153 @@ async function history(action, payload) {
     const entries = await bridge.request(action, payload);
     if (id !== historyRequest) return;
     if (!Array.isArray(entries)) throw new Error("Invalid history");
+    const append = action === "history_page" && payload.offset > 0 && payload.query === historyQuery;
+    if (!append) lastHistoryDay = "";
+    historyOffset = (append ? payload.offset : 0) + Math.min(100, entries.length);
+    historyQuery = payload.query || "";
+    $("#history-more").hidden = entries.length <= 100;
     const items = [];
-    for (const entry of entries) {
+    for (const entry of entries.slice(0, 100)) {
       const url = webUrl(entry?.url);
       if (!url) continue;
+      if (Number.isSafeInteger(entry.t)) {
+        const start = new Date(entry.t);
+        start.setHours(0, 0, 0, 0);
+        const end = new Date(start);
+        end.setDate(end.getDate() + 1);
+        const label = start.toLocaleDateString(document.documentElement.lang || undefined, { dateStyle: "long" });
+        if (lastHistoryDay !== label) {
+          const heading = document.createElement("li");
+          heading.append(textNode("h3", label), actionButton("Delete this day", () => {
+            if (!isPrivate() && window.confirm(tr("Delete all visits on this day?"))) {
+              return history("remove_history_day", {start: start.getTime(), end: end.getTime(), query: historyQuery});
+            }
+          }));
+          items.push(heading);
+          lastHistoryDay = label;
+        }
+      }
       const li = document.createElement("li");
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = entry.title?.trim() || new URL(url).hostname;
       button.addEventListener("click", () => request("navigate", { url }));
       li.append(button);
+      if (!isPrivate() && Number.isSafeInteger(entry.t)) {
+        li.append(actionButton("Delete entry", () => {
+          if (isPrivate() || !window.confirm(tr("Delete this entry?"))) return;
+          return history("remove_history", { url, time: entry.t, query: $("#history-query").value || "" });
+        }));
+      }
       items.push(li);
     }
-    $("#history-results").replaceChildren(...items);
-    notice.textContent = items.length ? "" : tr("No matching pages.");
+    if (append) $("#history-results").append(...items);
+    else $("#history-results").replaceChildren(...items);
+    notice.textContent = items.length || append ? "" : tr("No matching pages.");
   } catch {
     if (id === historyRequest) notice.textContent = tr("History action failed.");
   }
 }
+$("#history-more").addEventListener("click", () => {
+  if (!isPrivate() && !$("#history-more").hidden) return history("history_page", {query: historyQuery, offset: historyOffset});
+});
 $("#history-search").addEventListener("submit", event => {
   event.preventDefault();
-  history("history", { query: $("#history-query").value });
+  history("history_page", { query: $("#history-query").value });
 });
 $("#history-clear").addEventListener("click", () => {
   if (state && !busy && !isPrivate()) return history("clear_history", {});
 });
 
-$("#note-open").addEventListener("click", async () => {
-  if ($("#note-open").disabled) return;
-  const tab = state.tab;
-  const url = state.navigation[tab].url;
+function updateNoteControls() {
+  const disabled = !state || isPrivate() || notePending;
+  const empty = !$("#note-text").value?.trim();
+  $("#all-notes").hidden = !state || isPrivate();
+  $("#note-new").disabled = $("#note-text").disabled = disabled;
+  $("#note-save").disabled = disabled || empty;
+  $("#note-page").hidden = !!editedNote;
+  $("#note-page").disabled = disabled || empty || !state?.navigation[state.tab]?.url || !!editedNote;
+  $("#note-remove").hidden = !editedNote;
+  $("#note-remove").disabled = disabled || !editedNote;
+}
+
+function resetNote(note = null) {
+  editedNote = note;
+  $("#note-text").value = note?.text || "";
+  $("#note-text").maxLength = Math.max(20000, $("#note-text").value.length);
+  $("#note-status").textContent = "";
+  updateNoteControls();
+}
+
+function discardNoteChanges() {
+  return $("#note-text").value === (editedNote?.text || "") || window.confirm(tr("Discard unsaved changes?"));
+}
+
+async function listNotes() {
+  const version = ++noteSearch;
+  if (!state || isPrivate() || !$("#all-notes").open) return;
+  const current = () => version === noteSearch && !isPrivate() && $("#all-notes").open;
   try {
-    const note = await bridge.request("note", {});
-    if (state.tab !== tab || state.navigation[tab].url !== url || note.url !== url || isPrivate()) return;
-    noteUrl = url;
-    $("#note-text").value = note.text;
-    $("#note-status").textContent = "";
-    updateNavigation();
-    $("#note-text").focus();
+    const rows = await bridge.request("notes_list", {query: $("#note-query").value || ""});
+    if (!current()) return;
+    const buttons = rows.map(({name, title}) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = title || name;
+      button.addEventListener("click", () => {
+        if (!notePending && discardNoteChanges()) return changeNote("note", {name});
+      });
+      return button;
+    });
+    $("#all-notes-list").replaceChildren(...(buttons.length ? buttons : [textNode("p", tr("Nothing saved here."))]));
   } catch {
-    $("#note-status").textContent = tr("Note action failed.");
+    if (current()) $("#note-status").textContent = tr("Note action failed.");
   }
-});
-$("#note-save").addEventListener("click", async () => {
-  if ($("#note-save").disabled) return;
+}
+
+async function changeNote(action, payload) {
+  if (isPrivate() || notePending || !state) return;
+  const version = noteView;
+  notePending = true;
+  updateNoteControls();
   try {
-    await bridge.request("set_note", { url: noteUrl, text: $("#note-text").value });
-    $("#note-status").textContent = tr("Note saved.");
+    const reply = await bridge.request(action, payload);
+    if (version !== noteView || isPrivate()) return;
+    const archived = action === "remove_note";
+    resetNote(archived ? null : reply);
+    if (action !== "note") {
+      $("#note-status").textContent = tr(archived ? "Note archived." : "Note saved.");
+      await listNotes();
+    }
   } catch {
-    $("#note-status").textContent = tr("Note action failed.");
+    if (version === noteView) $("#note-status").textContent = tr("Note action failed.");
+  } finally {
+    if (version === noteView) {
+      notePending = false;
+      updateNoteControls();
+      $("#note-text").focus();
+    }
+  }
+}
+
+$("#all-notes").addEventListener("toggle", listNotes);
+$("#note-search").addEventListener("submit", event => { event.preventDefault(); return listNotes(); });
+$("#note-new").addEventListener("click", () => {
+  if (!notePending && discardNoteChanges()) { resetNote(); $("#note-text").focus(); }
+});
+$("#note-text").addEventListener("input", updateNoteControls);
+$("#note-save").addEventListener("click", () => {
+  if ($("#note-save").disabled) return;
+  const text = $("#note-text").value;
+  return editedNote ? changeNote("set_note", {name: editedNote.name, revision: editedNote.revision, text})
+    : changeNote("create_note", {text});
+});
+$("#note-page").addEventListener("click", () => {
+  if (!$("#note-page").disabled) return changeNote("create_note", {text: $("#note-text").value, url: state.navigation[state.tab].url});
+});
+$("#note-remove").addEventListener("click", () => {
+  if (editedNote && !notePending && window.confirm(tr("Move this note to the archive?"))) {
+    return changeNote("remove_note", {name: editedNote.name, revision: editedNote.revision});
   }
 });
 
@@ -1626,19 +2256,28 @@ let downloadRead = false;
 let canceling = false;
 let downloadVersion = 0;
 let downloadKey;
+let downloadEntries = [];
 
 function showDownloads(entries) {
   if (!Array.isArray(entries)) throw new Error("Invalid download list");
-  const key = JSON.stringify(entries);
+  downloadEntries = entries;
+  const query = ($("#download-search").value || "").trim().toLowerCase();
+  const key = JSON.stringify([query, entries]);
   if (key === downloadKey) return;
   const focusedId = document.activeElement?.dataset.downloadId;
   let nextFocus;
-  const rows = entries.filter(entry => Number.isInteger(entry?.id) && typeof entry.name === "string"
+  const rows = entries.filter(entry => Number.isInteger(entry?.id) && typeof entry.name === "string" && entry.name.toLowerCase().includes(query)
     && Object.hasOwn(downloadLabels, entry.status) && Number.isFinite(entry.receivedBytes)).map(entry => {
     const row = document.createElement("article");
     const bytes = Number.isFinite(entry.totalBytes) && entry.totalBytes > 0
       ? `${entry.receivedBytes} / ${entry.totalBytes} B` : `${entry.receivedBytes} B`;
-    row.append(textNode("strong", entry.name), textNode("p", `${tr(downloadLabels[entry.status])} · ${bytes}`));
+    const title = entry.canOpen && entry.status === "complete" ? actionButton(entry.name, async () => {
+      if (downloadsPanel.hidden || key !== downloadKey) return;
+      try { await bridge.request("open_download", {id: entry.id}); }
+      catch { $("#download-status").textContent = tr("Download action failed."); }
+    }) : textNode("strong", entry.name);
+    title.textContent = entry.name;
+    row.append(title, textNode("p", `${tr(downloadLabels[entry.status])} · ${bytes}`));
     if (entry.status === "complete") {
       row.append(actionButton("Open download folder", async () => {
         if (downloadsPanel.hidden || key !== downloadKey) return;
@@ -1666,14 +2305,30 @@ function showDownloads(entries) {
       cancel.dataset.downloadId = String(entry.id);
       if (cancel.dataset.downloadId === focusedId) nextFocus = cancel;
       row.append(cancel);
+    } else {
+      row.append(actionButton("Remove from list", () => changeDownloadList("remove_download", {id: entry.id}, key)));
     }
     return row;
   });
   downloadKey = key;
+  $("#download-clear").hidden = !entries.some(entry => ["complete", "canceled", "interrupted"].includes(entry.status));
   $("#download-list").replaceChildren(...rows);
   if (!downloadsPanel.hidden) nextFocus?.focus();
   $("#download-status").textContent = rows.length ? "" : tr("No downloads.");
 }
+
+async function changeDownloadList(action, payload, key) {
+  if (downloadsPanel.hidden || key !== downloadKey) return;
+  const version = ++downloadVersion;
+  try {
+    const entries = await bridge.request(action, payload);
+    if (!downloadsPanel.hidden && downloadVersion === version) showDownloads(entries);
+  } catch {
+    if (downloadVersion === version) $("#download-status").textContent = tr("Download action failed.");
+  }
+}
+$("#download-clear").addEventListener("click", () => changeDownloadList("clear_finished_downloads", {}, downloadKey));
+$("#download-search").addEventListener("input", () => showDownloads(downloadEntries));
 
 async function refreshDownloads() {
   if (downloadsPanel.hidden || document.hidden || downloadRead || canceling) return;
@@ -1730,6 +2385,102 @@ const preferenceOptions = {
 };
 const preferenceFields = [...Object.keys(preferenceOptions), "search"];
 
+const sidebarToggle = $("#sidebar-toggle"), sidebarEdge = $("#sidebar-edge"), tabSidebar = $("#tabs-sidebar");
+let normalSidebar = false, privateSidebar, sidebarPeek = false, tabDrag;
+function paintSidebar() {
+  const collapsed = isPrivate() ? (privateSidebar ?? normalSidebar) : normalSidebar;
+  tabSidebar.dataset.display = collapsed ? (sidebarPeek ? "peek" : "collapsed") : "open";
+  sidebarToggle.hidden = tabSidebar.hidden;
+  sidebarEdge.hidden = tabSidebar.hidden || !collapsed || sidebarPeek;
+  const label = tr(collapsed ? "Show sidebar" : "Hide sidebar");
+  sidebarToggle.title = label;
+  sidebarToggle.setAttribute("aria-label", label);
+  sidebarToggle.setAttribute("aria-expanded", !collapsed || sidebarPeek);
+}
+function endSidebarPeek() {
+  if (!sidebarPeek) return;
+  sidebarPeek = false;
+  paintSidebar();
+}
+sidebarToggle.addEventListener("click", async () => {
+  if (tabSidebar.hidden || sidebarToggle.disabled) return;
+  sidebarPeek = false;
+  if (isPrivate()) privateSidebar = !(privateSidebar ?? normalSidebar);
+  else {
+    const next = !normalSidebar;
+    sidebarToggle.disabled = true;
+    try { await bridge.request("set_sidebar", {collapsed: next}); normalSidebar = next; }
+    catch { status.textContent = tr("Could not save sidebar state."); }
+    finally { sidebarToggle.disabled = false; }
+  }
+  paintSidebar();
+});
+sidebarEdge.addEventListener("pointerenter", () => {
+  if (!sidebarEdge.hidden && !paletteSession) { sidebarPeek = true; paintSidebar(); }
+});
+tabSidebar.addEventListener("pointerleave", () => { if (!tabDrag) endSidebarPeek(); });
+tabSidebar.addEventListener("keydown", event => {
+  if (event.key === "Escape" && sidebarPeek) {
+    event.preventDefault();
+    endSidebarPeek();
+    sidebarToggle.focus();
+  }
+});
+
+function clearTabDrag() {
+  tabDrag = undefined;
+  delete tabSidebar.dataset.dragging;
+  for (const b of tabButtons) delete b.dataset.drop;
+}
+function tabDropTarget(node, target) {
+  node.addEventListener("dragover", event => {
+    if (!tabDrag || tabDrag.space !== state.active_space) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "move";
+    node.dataset.drop = "true";
+  });
+  node.addEventListener("dragleave", () => { delete node.dataset.drop; });
+  node.addEventListener("drop", event => {
+    if (!tabDrag || tabDrag.space !== state.active_space) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const {id, pinned} = tabDrag;
+    const destination = target(pinned);
+    clearTabDrag();
+    delete node.dataset.drop;
+    endSidebarPeek();
+    if (id !== destination.before) return request("reorder_tab", {id, ...destination});
+  });
+}
+function setupTabDrag(button, tab) {
+  button.draggable = true;
+  button.addEventListener("dragstart", event => {
+    const id = state.navigation[tab].id;
+    if (busy || !Number.isSafeInteger(id)) return event.preventDefault();
+    tabDrag = {id, space: state.active_space, pinned: state.pinned_tabs[tab]};
+    tabSidebar.dataset.dragging = "true";
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", "");
+  });
+  button.addEventListener("dragend", clearTabDrag);
+  tabDropTarget(button, () => ({before: state.navigation[tab].id, pinned: state.pinned_tabs[tab]}));
+  button.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+  button.addEventListener("keydown", async event => {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const pinned = state.pinned_tabs[tab], id = state.navigation[tab].id;
+    const group = state.navigation.filter((_, i) => state.pinned_tabs[i] === pinned);
+    const pos = group.findIndex(page => page.id === id), up = event.key === "ArrowUp";
+    if (!Number.isSafeInteger(id) || (up ? pos <= 0 : pos >= group.length - 1)) return;
+    if (await request("reorder_tab", {id, before: group[pos + (up ? -1 : 2)]?.id ?? null, pinned})) {
+      tabButtons[state.navigation.findIndex(page => page.id === id)]?.focus();
+    }
+  });
+}
+tabDropTarget($("#pinned-tabs"), () => ({before: null, pinned: true}));
+tabDropTarget(tabs, sourcePinned => ({before: null, pinned: tabSidebar.hidden && sourcePinned}));
+
 function placeTabButtons() {
   const arc = !$("#tabs-sidebar").hidden;
   const pins = $("#pinned-tabs");
@@ -1743,7 +2494,13 @@ function applyPreferences(preferences) {
       || !Object.entries(preferenceOptions).every(([key, values]) => values.includes(preferences[key]))) {
     throw new Error("Invalid preferences");
   }
+  $("#pref-spellcheck").checked = preferences.spellcheck !== false;
   for (const key of preferenceFields) $(`#pref-${key}`).value = preferences[key];
+  $("#pref-history").checked = preferences.history !== false;
+  $("#pref-restore-tabs").checked = preferences.restore_tabs !== false;
+  $("#pref-sleep").value = preferences.sleep_after_min ?? 30;
+  $("#pref-archive").value = preferences.archive_after_hours ?? 0;
+  $("#pref-session-per-space").checked = preferences.session_per_space !== false;
   document.documentElement.dataset.theme = preferences.theme;
   const sidebar = $("#tabs-sidebar");
   const arc = preferences.tab_layout === "arc";
@@ -1761,6 +2518,9 @@ function applyPreferences(preferences) {
     }
     placeTabButtons();
   }
+  normalSidebar = preferences.sidebar_collapsed === true;
+  if (!arc) sidebarPeek = false;
+  paintSidebar();
   if (applyLanguage(preferences.language) && state) {
     render(state, undefined, true);
     $("#sessions-content").replaceChildren();
@@ -1770,7 +2530,9 @@ function applyPreferences(preferences) {
 
 function closeSettings(restoreFocus = true) {
   if (settingsPanel.hidden) return;
+  clearIssue();
   settingsPanel.hidden = true;
+  if ($("#vault").open) { $("#vault").open = false; clearVault(); }
   settings.setAttribute("aria-expanded", false);
   if (restoreFocus) settings.focus();
 }
@@ -1787,6 +2549,82 @@ settings.addEventListener("click", () => {
   settings.setAttribute("aria-expanded", true);
   $("#pref-theme").focus();
 });
+let issueRevision = 0;
+let issueTrigger = null;
+function clearIssue() {
+  issueRevision++;
+  if (issueTrigger) bridge.request("discard_issue", {}).catch(() => {});
+  issueTrigger = null;
+  $("#issue-review").hidden = true;
+  $("#issue-body").textContent = "";
+  $("#help-status").textContent = "";
+}
+function openHelp() {
+  if (!state || settings.disabled) return;
+  if (settingsPanel.hidden) settings.click();
+  $("#help-center").open = true;
+  $("#help-heading").focus();
+}
+$("#help").addEventListener("click", openHelp);
+$("#welcome-guides").addEventListener("click", openHelp);
+$("#welcome-command").addEventListener("click", () => $("#palette-button").click());
+$("#welcome-settings").addEventListener("click", () => {
+  if (settingsPanel.hidden) settings.click();
+  $("#pref-theme").focus();
+});
+async function openImportPanel() {
+  if (!state || isPrivate()) return;
+  closeSettings(false);
+  await openFavorites(true);
+  $("#favorite-manage").open = true;
+  $("#import-favorites").focus();
+}
+$("#welcome-import").addEventListener("click", openImportPanel);
+$("#welcome-restore").addEventListener("click", async () => {
+  await openImportPanel();
+  return discoverProfiles(true);
+});
+$("#help-welcome").addEventListener("click", async () => {
+  if (!state || isPrivate()) return;
+  if (state.urls[state.tab]) {
+    if (!canAddTab()) return localize($("#help-status"), "Close a tab to open a new one.");
+    if (!await request("new_tab", {})) return;
+  }
+  closeSettings(false);
+  $("#welcome-command").focus();
+});
+for (const id of ["help-problem", "help-improvement"]) {
+  const button = $("#" + id);
+  button.addEventListener("click", async () => {
+    clearIssue();
+    const revision = issueRevision;
+    try {
+      const body = await bridge.request("preview_issue", { improvement: id === "help-improvement", portuguese });
+      if (revision !== issueRevision || settingsPanel.hidden || !$("#help-center").open) return;
+      if (typeof body !== "string" || !body || body.length > 1024) throw new Error();
+      issueTrigger = button;
+      $("#issue-body").textContent = body;
+      $("#issue-review").hidden = false;
+      $("#issue-cancel").focus();
+    } catch { if (revision === issueRevision) localize($("#help-status"), "Could not prepare the issue."); }
+  });
+}
+$("#issue-cancel").addEventListener("click", () => {
+  const trigger = issueTrigger;
+  clearIssue();
+  trigger?.focus();
+});
+$("#help-center").addEventListener("toggle", () => { if (!$("#help-center").open) clearIssue(); });
+$("#issue-open").addEventListener("click", async () => {
+  if (!issueTrigger || $("#issue-review").hidden || busy || !state) return;
+  const body = $("#issue-body").textContent;
+  issueTrigger = null;
+  clearIssue();
+  try {
+    await bridge.request("open_issue", { body });
+  } catch { localize($("#help-status"), "Could not open the system browser."); }
+});
+
 settingsPanel.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
   event.preventDefault();
@@ -1797,10 +2635,18 @@ $("#settings-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (settingsFields.disabled || settingsPanel.hidden) return;
   const payload = Object.fromEntries(preferenceFields.map(key => [key, $(`#pref-${key}`).value]));
+  if (typeof vaultPreference === "boolean") payload.password_manager = vaultPreference;
+  payload.history = $("#pref-history").checked;
+  payload.restore_tabs = $("#pref-restore-tabs").checked;
+  payload.sleep_after_min = Number($("#pref-sleep").value);
+  payload.archive_after_hours = Number($("#pref-archive").value);
+  payload.session_per_space = $("#pref-session-per-space").checked;
+  payload.spellcheck = $("#pref-spellcheck").checked;
   settingsFields.disabled = true;
   settingsStatus.textContent = "";
   try {
-    applyPreferences(await bridge.request("set_preferences", payload));
+    const current = await bridge.request("preferences", {});
+    applyPreferences(await bridge.request("set_preferences", { ...current, ...payload }));
     hideAgent(false);
     refreshAgentAvailability();
   } catch {
@@ -1822,35 +2668,35 @@ async function loadPreferences() {
 
 const terminal = $("#terminal");
 const terminalPanel = $("#terminal-panel");
-const terminalInput = $("#terminal-input");
+const terminalSession = $("#terminal-session");
 const terminalStart = $("#terminal-open");
 const terminalStop = $("#terminal-close");
 const terminalProfile = $("#terminal-profile");
 const terminalApprove = $("#terminal-approve");
 const terminalRevoke = $("#terminal-revoke");
-let terminalProfiles = [];
-const selectedTerminal = () => terminalProfiles.find(p => p.id === terminalProfile.value);
-const terminalSend = $("#terminal-send");
 const terminalStatus = $("#terminal-status");
-let terminalAvailable = false;
-let terminalRunning = false;
-let terminalBusy = false;
-let terminalVersion = 0;
+const terminalOrigin = "ownbrowse://terminal";
+let terminalProfiles = [], terminalSessions = [];
+let terminalAvailable = false, terminalRunning = false, terminalBusy = false;
+let terminalVersion = 0, terminalId, terminalFrame, terminalReady = false, terminalOffset;
+let terminalReading = false, terminalTimer;
+const selectedTerminal = () => terminalProfiles.find(p => p.id === terminalProfile.value);
 
 function updateTerminalControls() {
   const selected = selectedTerminal();
   terminalProfile.disabled = terminalBusy || !terminalProfiles.length;
   terminalApprove.disabled = terminalBusy || !selected?.installed || selected.approved;
   terminalRevoke.disabled = terminalBusy || !selected?.approved;
-  terminalStart.disabled = terminalBusy || terminalRunning || !selected?.installed || !selected.approved;
-  terminalStop.disabled = terminalBusy;
-  terminalInput.disabled = terminalSend.disabled = terminalBusy || !terminalRunning;
+  terminalStart.disabled = terminalBusy || !selected?.installed || !selected.approved;
+  terminalStop.disabled = terminalBusy || !terminalId;
+  terminalSession.disabled = terminalBusy || !terminalSessions.length;
 }
 
 function showTerminalReview() {
   const selected = selectedTerminal();
   $("#terminal-review").textContent = selected
-    ? tr("Review the program {0}. It runs without arguments in {1}.").replace(/\{([01])\}/g, (_, n) => n === "0" ? selected.command : selected.cwd)
+    ? tr("Program {0}\nArguments {1}\nDirectory {2}").replace(/\{([012])\}/g, (_, n) =>
+      [selected.command, JSON.stringify(selected.args || []), selected.cwd][n])
     : tr("No shell profiles available.");
   updateTerminalControls();
 }
@@ -1858,46 +2704,90 @@ function showTerminalReview() {
 function showTerminalProfiles(profiles) {
   const previous = terminalProfile.value;
   terminalProfiles = Array.isArray(profiles) ? profiles : [];
-  const options = terminalProfiles.map(profile => {
+  terminalProfile.replaceChildren(...terminalProfiles.map(profile => {
     const option = document.createElement("option");
     option.value = profile.id;
-    const name = profile.command.split(/[\\/]/).pop();
-    option.textContent = [name, profile.approved && tr("Approved"), !profile.installed && tr("Unavailable")].filter(Boolean).join(" · ");
+    const name = profile.name || profile.command.split(/[\\/]/).pop();
+    option.textContent = [tr(name), profile.approved && tr("Approved"), !profile.installed && tr("Unavailable")].filter(Boolean).join(" · ");
     return option;
-  });
-  terminalProfile.replaceChildren(...options);
-  terminalProfile.value = terminalProfiles.some(p => p.id === previous) ? previous : (terminalProfiles.find(p => p.installed && p.approved)?.id ?? terminalProfiles[0]?.id ?? "");
+  }));
+  terminalProfile.value = terminalProfiles.find(p => p.id === previous)?.id ?? terminalProfiles.find(p => p.installed && p.approved)?.id ?? terminalProfiles[0]?.id ?? "";
   showTerminalReview();
 }
 
 terminalProfile.addEventListener("change", showTerminalReview);
 
-function showTerminal(snapshot) {
+function resetTerminalScreen(id) {
+  terminalFrame = null;
+  terminalReady = false;
+  terminalOffset = undefined;
+  terminalId = id;
+  const container = $("#terminal-output");
+  container.replaceChildren();
+  if (!id) return;
+  const frame = document.createElement("iframe");
+  frame.title = tr("Local terminal");
+  frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+  frame.src = terminalOrigin + "/terminal.html";
+  terminalFrame = frame;
+  container.append(frame);
+}
+
+function showTerminal(packet) {
   if (isPrivate()) return;
-  terminalAvailable = snapshot?.available === true
-    && typeof snapshot.text === "string" && typeof snapshot.running === "boolean";
-  $("#settings-terminal").disabled = terminal.disabled = !state || !terminalAvailable || isPrivate();
+  terminalAvailable = packet?.available === true && typeof packet.running === "boolean" && typeof packet.text === "string";
+  $("#settings-terminal").disabled = terminal.disabled = !state || !terminalAvailable;
   if (terminal.disabled) hideTerminal(false);
-  if (terminalPanel.hidden) return;
-  terminalRunning = snapshot.running;
-  $("#terminal-output").textContent = snapshot.text;
+  if (terminalPanel.hidden || !terminalAvailable) return;
+  const sessions = packet.sessions || [];
+  if (JSON.stringify(sessions) !== JSON.stringify(terminalSessions)) {
+    terminalSessions = sessions;
+    terminalSession.replaceChildren(...sessions.map(s => {
+      const option = document.createElement("option");
+      option.value = String(s.id);
+      option.textContent = s.name + " · " + s.id;
+      return option;
+    }));
+  }
+  if (packet.session !== terminalId || (terminalReady && terminalOffset !== undefined && packet.from !== terminalOffset)) {
+    resetTerminalScreen(packet.session);
+  }
+  terminalSession.value = String(terminalId || "");
+  if (terminalReady) {
+    const target = terminalFrame.contentWindow;
+    if (terminalOffset === undefined) {
+      target.postMessage({type:"init", title:tr("Local terminal"), text:packet.text, exited:packet.running ? null : packet.code}, terminalOrigin);
+    } else {
+      if (packet.text) target.postMessage({type:"data", text:packet.text}, terminalOrigin);
+      if (terminalRunning && !packet.running) target.postMessage({type:"exit", code:packet.code}, terminalOrigin);
+    }
+    terminalOffset = packet.end;
+  }
+  terminalRunning = packet.running;
+  if (terminalId && !terminalRunning) terminalStatus.textContent = tr("Process ended.");
   updateTerminalControls();
 }
 
 async function readTerminal() {
   const version = terminalVersion;
-  const snapshot = await bridge.request("terminal_state", {});
-  if (version === terminalVersion) showTerminal(snapshot);
+  const query = {};
+  if (terminalId) query.session = terminalId;
+  if (terminalOffset !== undefined) query.after = terminalOffset;
+  const snapshot = await bridge.request("terminal_state", query);
+  if (version === terminalVersion && query.after === terminalOffset) showTerminal(snapshot);
 }
 
 function hideTerminal(restoreFocus = true) {
   if (terminalPanel.hidden) return;
   terminalVersion++;
+  clearInterval(terminalTimer);
   terminalPanel.hidden = true;
   terminalProfiles = [];
+  terminalSessions = [];
   terminalProfile.replaceChildren();
-  $("#terminal-review").textContent = "";
-  $("#terminal-output").textContent = "";
+  terminalSession.replaceChildren();
+  $("#terminal-review").textContent = terminalStatus.textContent = "";
+  resetTerminalScreen();
   terminal.setAttribute("aria-expanded", false);
   if (restoreFocus) terminal.focus();
 }
@@ -1913,27 +2803,22 @@ async function terminalAction(action, payload = {}) {
     if (version !== terminalVersion || isPrivate()) return;
     if (["terminal_profiles", "terminal_approve", "terminal_revoke"].includes(action)) {
       showTerminalProfiles(snapshot);
+      if (action === "terminal_revoke") resetTerminalScreen();
       await readTerminal();
-      return;
+    } else {
+      resetTerminalScreen();
+      showTerminal(snapshot);
     }
-    if (action === "terminal_write") terminalInput.value = "";
-    if (action === "terminal_close") {
-      terminalRunning = false;
-      $("#terminal-output").textContent = "";
-      hideTerminal();
-    }
-    showTerminal(snapshot);
   } catch {
-    terminalStatus.textContent = tr("Terminal action failed.");
+    if (version === terminalVersion) terminalStatus.textContent = tr("Terminal action failed.");
   } finally {
     terminalBusy = false;
     updateTerminalControls();
-    if (action === "terminal_write" && !terminalPanel.hidden && !terminalInput.disabled) terminalInput.focus();
   }
 }
 
 function openTerminalPanel() {
-  if (terminal.disabled || busy) return;
+  if (terminal.disabled || busy || terminalBusy) return;
   if (!terminalPanel.hidden) return hideTerminal();
   closeFavorites(false);
   closeSessions(false);
@@ -1942,43 +2827,71 @@ function openTerminalPanel() {
   closeSettings(false);
   terminalPanel.hidden = false;
   terminal.setAttribute("aria-expanded", true);
-  terminalStop.focus();
+  terminalProfile.focus();
   showTerminalProfiles([]);
+  terminalTimer = setInterval(pollTerminal, 50);
   return terminalAction("terminal_profiles");
 }
 terminal.addEventListener("click", openTerminalPanel);
 $("#settings-terminal").addEventListener("click", openTerminalPanel);
-terminalApprove.addEventListener("click", () => {
-  if (!terminalApprove.disabled) return terminalAction("terminal_approve", { profile: terminalProfile.value });
+for (const [button, action] of [[terminalApprove, "terminal_approve"], [terminalRevoke, "terminal_revoke"], [terminalStart, "terminal_open"]]) {
+  button.addEventListener("click", () => {
+    if (!button.disabled) return terminalAction(action, {profile:terminalProfile.value, space:state.active_space});
+  });
+}
+terminalStop.addEventListener("click", () => {
+  if (!terminalStop.disabled) return terminalAction("terminal_close", {session:terminalId});
 });
-terminalRevoke.addEventListener("click", () => {
-  if (!terminalRevoke.disabled) return terminalAction("terminal_revoke", { profile: terminalProfile.value });
+terminalSession.addEventListener("change", () => {
+  const id = Number(terminalSession.value);
+  if (!terminalSessions.some(s => s.id === id)) return;
+  terminalVersion++;
+  resetTerminalScreen(id);
+  return readTerminal();
 });
-terminalStart.addEventListener("click", () => {
-  if (!terminalStart.disabled) return terminalAction("terminal_open", { profile: terminalProfile.value });
-});
-terminalStop.addEventListener("click", () => terminalAction("terminal_close"));
 terminalPanel.addEventListener("keydown", event => {
-  if (event.key !== "Escape") return;
-  event.preventDefault();
-  hideTerminal();
-});
-$("#terminal-form").addEventListener("submit", event => {
-  event.preventDefault();
-  if (!terminalInput.disabled && terminalInput.value) return terminalAction("terminal_write", { text: terminalInput.value + "\n" });
+  if (event.key === "Escape") { event.preventDefault(); hideTerminal(); }
 });
 
-let terminalReading = false;
+let terminalWrites = Promise.resolve(), pendingTerminalUnits = 0;
+window.addEventListener("message", event => {
+  if (!terminalFrame || event.source !== terminalFrame.contentWindow || event.origin !== terminalOrigin
+      || terminalPanel.hidden || isPrivate()) return;
+  const data = event.data, session = terminalId, frame = terminalFrame;
+  if (data?.type === "ready") {
+    if (!terminalReady) { terminalReady = true; void pollTerminal(); }
+    return;
+  }
+  if (!terminalReady || !terminalRunning) return;
+  let send, cost;
+  if (data?.type === "input" && typeof data.text === "string" && data.text) {
+    cost = data.text.length;
+    send = async () => {
+      for (const [text] of data.text.matchAll(/[\s\S]{1,1024}/gu)) {
+        if (frame !== terminalFrame || isPrivate()) return;
+        await bridge.request("terminal_write", {session, text});
+      }
+    };
+  } else if (data?.type === "resize" && Number.isInteger(data.cols) && Number.isInteger(data.rows)) {
+    cost = 1;
+    send = () => bridge.request("terminal_resize", {session, cols:Math.max(2, Math.min(500, data.cols)), rows:Math.max(1, Math.min(300, data.rows))});
+  } else return;
+  if (pendingTerminalUnits + cost > 65536) { terminalStatus.textContent = tr("Terminal input limit reached."); return; }
+  pendingTerminalUnits += cost;
+  terminalWrites = terminalWrites.then(() => {
+    if (frame === terminalFrame && !isPrivate()) return send();
+  }).catch(() => {
+    if (frame === terminalFrame) terminalStatus.textContent = tr("Terminal action failed.");
+  }).finally(() => { pendingTerminalUnits -= cost; });
+  return terminalWrites;
+});
+
 async function pollTerminal() {
   if (terminalPanel.hidden || document.hidden || terminal.disabled || terminalBusy || terminalReading) return;
   terminalReading = true;
-  try {
-    await readTerminal();
-  } catch {
-    terminalStatus.textContent = tr("Terminal action failed.");
-  } finally {
-    terminalReading = false;
-  }
+  try { await readTerminal(); }
+  catch { if (!terminalPanel.hidden) terminalStatus.textContent = tr("Terminal action failed."); }
+  finally { terminalReading = false; }
 }
 
 const agentButton = $("#agent");
@@ -1990,6 +2903,22 @@ let agentEpoch = 0;
 let agentSnapshot;
 let agentReview;
 let agentChange;
+let agentConversation;
+let agentPrompt;
+
+function setAgentPrompt(prompt) {
+  agentPrompt = prompt;
+  $("#agent-continuation").hidden = !prompt;
+  $("#agent-prompt").textContent = prompt?.text || "";
+  $("#agent-answer").value = "";
+  if (!prompt) return;
+  const question = prompt.kind === "question";
+  $("#agent-answer-label").hidden = $("#agent-answer").hidden = !question;
+  $("#agent-answer").required = question;
+  $("#agent-clone-note").hidden = question;
+  $("#agent-continue").textContent = tr(question ? "Send answer" : "Copy and continue");
+  if (!agentPanel.hidden) $(question ? "#agent-answer" : "#agent-dismiss").focus();
+}
 
 function updateAgentControls() {
   const waiting = agentPending.size > 0;
@@ -1998,7 +2927,9 @@ function updateAgentControls() {
   $("#agent-prepare").disabled = waiting || approved || agentSnapshot?.available !== true;
   $("#agent-review").hidden = !agentReview || approved;
   $("#agent-approve").disabled = waiting || !agentReview || approved;
-  $("#agent-ask").disabled = waiting || !approved;
+  $("#agent-ask").disabled = waiting || !approved || !!agentPrompt;
+  $("#agent-continue").disabled = waiting || !approved || !agentPrompt;
+  $("#agent-dismiss").disabled = waiting;
   $("#agent-cancel").disabled = !asking || agentPending.has("agent_cancel");
   $("#agent-undo").disabled = waiting || !agentChange;
 }
@@ -2014,6 +2945,8 @@ async function refreshAgentAvailability() {
   if (isPrivate()) {
     hideAgent();
     agentReview = undefined;
+    agentConversation = agentSnapshot = undefined;
+    setAgentPrompt(null);
     updateAgentControls();
     return;
   }
@@ -2027,13 +2960,13 @@ async function refreshAgentAvailability() {
 }
 
 function showAgentResult(action, result, epoch) {
+  if (epoch !== agentEpoch || isPrivate()) return;
   switch (action) {
     case "agent_state":
       agentSnapshot = result;
       if (!result?.approved && result?.available !== true) agentStatus.textContent = tr("No agent found.");
       break;
     case "agent_prepare":
-      if (epoch !== agentEpoch) break;
       if (typeof result?.token !== "string" || !result.token
           || typeof result.command !== "string" || !result.command
           || typeof result.folder !== "string" || !result.folder) throw new Error("Invalid agent review");
@@ -2048,6 +2981,7 @@ function showAgentResult(action, result, epoch) {
     case "agent_ask":
       if (result?.needsApproval === true) {
         agentSnapshot = { approved: false, available: true };
+        setAgentPrompt(null);
         throw new Error("Agent needs approval");
       }
       $("#agent-output").textContent = typeof result?.output === "string" ? result.output : "";
@@ -2056,6 +2990,16 @@ function showAgentResult(action, result, epoch) {
         ? result.id : undefined;
       agentStatus.textContent = result?.cancelled ? tr("Agent request canceled.")
         : result?.failed ? tr("Agent action failed.") : "";
+      if (agentConversation && !result?.failed && !result?.cancelled && !result?.canUndo) {
+        for (const kind of ["question", "needsClone"]) {
+          if (typeof result?.[kind] === "string" && result[kind].trim()) {
+            setAgentPrompt({kind, text: result[kind].slice(0, 500)});
+            return;
+          }
+        }
+      }
+      agentConversation = undefined;
+      setAgentPrompt(null);
       break;
     case "agent_cancel":
       if (result !== true && agentPending.has("agent_ask")) throw new Error("Agent did not cancel");
@@ -2134,14 +3078,47 @@ $("#agent-approve").addEventListener("click", () => {
 $("#agent-form").addEventListener("submit", event => {
   event.preventDefault();
   if ($("#agent-ask").disabled || !agentText.value?.trim()) return;
-  return submitAgent("agent_ask", { text: agentText.value });
+  agentConversation = { text: agentText.value, followUps: [] };
+  return submitAgent("agent_ask", { text: agentConversation.text });
+});
+$("#agent-dismiss").addEventListener("click", () => {
+  if ($("#agent-dismiss").disabled) return;
+  agentConversation = undefined;
+  setAgentPrompt(null);
+  updateAgentControls();
+  agentText.focus();
+});
+$("#agent-continuation").addEventListener("submit", event => {
+  event.preventDefault();
+  if ($("#agent-continue").disabled || !agentConversation || !agentPrompt) return;
+  const payload = { ...agentConversation };
+  if (agentPrompt.kind === "question") {
+    const answer = $("#agent-answer").value.trim();
+    if (!answer) return;
+    payload.followUps = [...payload.followUps.slice(-4), { question: agentPrompt.text, answer: answer.slice(0, 1000) }];
+  } else payload.cloneFirst = true;
+  agentConversation = {text: payload.text, followUps: payload.followUps};
+  setAgentPrompt(null);
+  return submitAgent("agent_ask", payload);
 });
 $("#agent-cancel").addEventListener("click", () => submitAgent("agent_cancel"));
 $("#agent-undo").addEventListener("click", () => {
   if (!$("#agent-undo").disabled) return submitAgent("agent_undo", { change: agentChange });
 });
 
-const pluginCall = (op, fields = {}) => bridge.request("plugin", {op, ...fields});
+function showPluginLocation(label) {
+  $("#plugin-location").hidden = !label;
+  $("#plugin-close").hidden = !label;
+  $("#plugin-panel-name").textContent = label ?? "";
+}
+function pluginCall(op, fields = {}) {
+  if (op !== "panel") return bridge.request("plugin", {op, ...fields});
+  showPluginLocation(fields.id);
+  return bridge.request("plugin", {op, ...fields}).catch(error => {
+    showPluginLocation(state?.plugin_panel);
+    throw error;
+  });
+}
 let pluginReview, pluginVersion = 0, themeVersion = 0;
 function clearPluginReview() {
   pluginVersion++;
@@ -2150,17 +3127,23 @@ function clearPluginReview() {
   $("#plugin-pick").disabled = false;
 }
 function pluginError() { $("#plugin-status").textContent = tr("Plugin action failed."); }
+let pluginSheets = [];
+function replacePluginThemes(sheets) {
+  const otherSheets = document.adoptedStyleSheets.filter(sheet => !pluginSheets.includes(sheet));
+  document.adoptedStyleSheets = [...sheets, ...otherSheets];
+  pluginSheets = sheets;
+}
 async function refreshPluginThemes() {
   const version = ++themeVersion;
   try {
     const themes = await pluginCall("themes");
     if (version !== themeVersion || isPrivate()) return;
-    document.adoptedStyleSheets = themes.map(css => {
+    replacePluginThemes(themes.map(css => {
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(css);
       return sheet;
-    });
-  } catch { if (version === themeVersion) document.adoptedStyleSheets = []; }
+    }));
+  } catch { if (version === themeVersion) replacePluginThemes([]); }
 }
 async function loadPlugins() {
   try {

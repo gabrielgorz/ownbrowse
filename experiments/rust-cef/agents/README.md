@@ -7,7 +7,7 @@ children must be private, real directories. Use a root reserved for this
 sidecar, never an Electron directory or any renderer-controlled location.
 The sidecar does not use Electron or consult `OWNBROWSE_HOME` / `OWNBROWSE_DATA`
 to resolve its paths. The provider defaults to `auto` (existing discovery rules).
-No CEF wiring, listener, packaging or renderer API is included.
+The CEF host starts the packaged bridge for approved shell actions.
 
 Send UTF-8 JSON objects terminated by LF (up to 64 Ki UTF-16 code units per
 line). Each request has a positive safe integer `id` and an `op`. Use unique
@@ -20,7 +20,7 @@ Responses can arrive out of order so cancellation can run while an ask is pendin
 | `state` | none | Existing agent state |
 | `prepare` | none | Command review including `folder` and opaque `token` |
 | `approve` | `token` from displayed review | `true` |
-| `ask` | `text`, optional `followUps` (up to five question/answer objects) | Existing ask result, including `needsApproval`, diff or undo ID |
+| `ask` | `text`, optional `followUps` (up to five question/answer objects), optional boolean `cloneFirst` | Existing ask result, including `needsApproval`, diff or undo ID |
 | `cancel` | none | Whether a running request was cancelled |
 | `undo` | `change` (string ID from `ask`) | Restore counts |
 
@@ -29,8 +29,10 @@ sending its token. Repeated prepare returns the same pending review until it
 is consumed. Approval rechecks discovery in the existing core. Tokens are
 one-shot and process-local, but the sealed approval, key and undo history
 survive restart under `cef-data`. Do not run two sidecars for the same root.
-Neither arbitrary commands nor clone requests are accepted by the bridge.
-An ask may return `needsClone`, but cloning is not wired here.
+A result containing `question` or `needsClone` waits for the person. After explicit
+clone confirmation the host retries the request with `cloneFirst`. The bridge
+copies the bundled factory files into `cef-config/interface` inside the agent
+snapshot, so Undo also restores the previous interface.
 
 The CLI remains an external program with the caller's OS identity. Directory
 separation and the existing CLI flags are not an OS sandbox or a network

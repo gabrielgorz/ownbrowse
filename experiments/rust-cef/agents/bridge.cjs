@@ -39,7 +39,20 @@ async function main() {
   const sealKey = fs.readFileSync(keyPath, "utf8");
   if (!keyOk(sealKey)) throw new Error("Invalid CEF agent key");
 
-  const agent = createAgent({ CONFIG, DATA_DIR, TEST_MODE, key: () => sealKey, preferred: () => preferred });
+  function cloneInterface() {
+    const target = path.join(CONFIG, "interface");
+    const existing = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (existing?.isDirectory()) return;
+    if (existing) throw new Error("Invalid interface folder");
+    const staging = fs.mkdtempSync(path.join(CONFIG, ".clone-"));
+    try {
+      for (const name of ["index.html", "shell.js", "style.css", "interface.json"]) {
+        fs.copyFileSync(path.join(__dirname, "../src/customize", name), path.join(staging, name));
+      }
+      fs.renameSync(staging, target);
+    } finally { fs.rmSync(staging, { recursive: true, force: true }); }
+  }
+  const agent = createAgent({ CONFIG, DATA_DIR, TEST_MODE, cloneInterface, key: () => sealKey, preferred: () => preferred });
   let pending;
   const ops = {
     state: () => agent.state(),
@@ -57,11 +70,11 @@ async function main() {
       agent.approve(id);
       return true;
     },
-    ask: ({ text, followUps }) => agent.askFor(text, { followUps }),
+    ask: ({ text, followUps, cloneFirst }) => agent.askFor(text, { followUps, cloneFirst: cloneFirst === true }),
     cancel: () => agent.cancel(),
     undo: ({ change }) => agent.undo(change),
   };
-  const fields = { state: [], prepare: [], approve: ["token"], ask: ["text", "followUps"], cancel: [], undo: ["change"] };
+  const fields = { state: [], prepare: [], approve: ["token"], ask: ["text", "followUps", "cloneFirst"], cancel: [], undo: ["change"] };
   const send = reply => process.stdout.write(JSON.stringify(reply) + "\n");
   async function handle(line) {
     let id = null;
@@ -72,7 +85,7 @@ async function main() {
       if (typeof req.op !== "string" || !Object.hasOwn(ops, req.op) ||
           Object.keys(req).some(k => k !== "id" && k !== "op" && !fields[req.op].includes(k)) ||
           (req.op === "approve" && typeof req.token !== "string") ||
-          (req.op === "ask" && (typeof req.text !== "string" || (Object.hasOwn(req, "followUps") &&
+          (req.op === "ask" && (typeof req.text !== "string" || (Object.hasOwn(req, "cloneFirst") && typeof req.cloneFirst !== "boolean") || (Object.hasOwn(req, "followUps") &&
             (!Array.isArray(req.followUps) || req.followUps.length > 5 || req.followUps.some(f =>
               !f || Object.keys(f).length !== 2 || typeof f.question !== "string" || typeof f.answer !== "string"))))) ||
           (req.op === "undo" && typeof req.change !== "string")) throw new Error("Invalid operation or arguments");

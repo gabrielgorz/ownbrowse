@@ -35,16 +35,21 @@ function launch(request, ResizeObserver, extraRequest = async () => [], preferen
         get firstChild() { return this.children?.[0]; },
         replaceChildren(...children) { this.children = children; },
         setAttribute(key, value) { this.attrs[key] = String(value); },
+        getAttribute(key) { return this.attrs[key] ?? null; },
         removeAttribute(key) { delete this.attrs[key]; },
         addEventListener(event, handle) { this.events[event] = handle; },
-        focus() { this.focused = true; },
+        isConnected: true,
+        focus() { this.focused = true; document.activeElement = this; },
+        select() { this.selected = true; },
+        click() { return this.events.click?.(); },
+        showModal() { this.open = true; }, close() { this.open = false; },
       });
     }
     return elements.get(selector);
   }
   function createElement(tag) {
     return {
-      tag, children: [], events: {}, attrs: {}, dataset: {},
+      tag, contentWindow: tag === "iframe" ? { messages:[], postMessage(data, origin) { this.messages.push({data,origin}); } } : undefined, children: [], events: {}, attrs: {}, dataset: {},
       setAttribute(key, value) { this.attrs[key] = String(value); },
       removeAttribute(key) { delete this.attrs[key]; },
       focus() { this.focused = true; },
@@ -57,6 +62,7 @@ function launch(request, ResizeObserver, extraRequest = async () => [], preferen
   const timers = new Set();
   const document = {
     documentElement: get("html"),
+    getElementById: id => get("#" + id),
     hidden: false, querySelector: get, querySelectorAll: selector => {
       if (selector !== "#favorites-content .favorite-editor") return [];
       function editors(root) {
@@ -72,7 +78,7 @@ function launch(request, ResizeObserver, extraRequest = async () => [], preferen
     return get("document").events.visibilitychange?.();
   };
   vm.runInNewContext(readFileSync(`${__dirname}/shell.js`, "utf8"), {
-    window: { ownbrowse: request && { request: (action, payload) => (action.startsWith("agent_") ? agentRequest : action.startsWith("terminal_") ? terminalRequest : ["preferences", "set_preferences"].includes(action) ? preferencesRequest : ["permissions", "answer_permission", "downloads", "cancel_download"].includes(action) ? extraRequest : request)(action, payload) } }, document, URL, ResizeObserver,
+    window: { addEventListener: (...args) => get("window").addEventListener(...args), ownbrowse: request && { request: (action, payload) => (action.startsWith("agent_") ? agentRequest : action.startsWith("terminal_") ? terminalRequest : ["preferences", "set_preferences"].includes(action) ? preferencesRequest : ["permissions", "answer_permission", "downloads", "cancel_download"].includes(action) ? extraRequest : request)(action, payload) } }, document, URL, ResizeObserver,
     navigator: { language },
     setInterval: run => (timers.add(run), run),
     clearInterval: run => timers.delete(run),
@@ -107,7 +113,7 @@ test("page tools send bounded operations and render history as text", async () =
   const calls = [];
   const get = launch(async (action, payload) => {
     calls.push([action, { ...payload }]);
-    if (action === "history") return [{url: "https://example.test/", title: "<b>Recent</b>"}];
+    if (action === "history_page") return [{url: "https://example.test/", title: "<b>Recent</b>"}];
     if (action === "clear_history") return [];
     return hostState(0, false, ["https://example.test/", ""]);
   });
@@ -129,7 +135,7 @@ test("page tools send bounded operations and render history as text", async () =
   get("#history-query").value = "recent";
   get("#history-search").events.submit({ preventDefault() {} });
   await tick();
-  assert.deepEqual(calls.at(-1), ["history", { query: "recent" }]);
+  assert.deepEqual(calls.at(-1), ["history_page", { query: "recent" }]);
   assert.equal(get("#history-results").children[0].children[0].textContent, "<b>Recent</b>");
   await get("#history-clear").events.click();
   assert.deepEqual(get("#history-results").children, []);
@@ -215,6 +221,11 @@ test("only sends valid HTTP(S) navigation and renders confirmed host state", asy
     assert.equal(address.focused, true);
   }
   assert.equal(calls.length, 1);
+  for (const [input,url] of [["fixture.test/log","https://fixture.test/log"],["localhost:8080","http://localhost:8080/"]]) {
+    address.value = input;
+    await submit();
+    assert.deepEqual(calls.at(-1), ["navigate", JSON.stringify({url})]);
+  }
   address.value = "  https://fixture.test  ";
   submit();
   await tick();
@@ -411,7 +422,7 @@ test("opens a third tab, selects and closes it, and preserves a draft until the 
   assert.equal(tabs()[2].attrs["aria-pressed"], "true");
   assert.equal(address.value, "");
   assert.equal(get("#pane-first").hidden, false);
-  assert.equal(get("#pane-first h1").textContent, "Tab 3 is empty");
+  assert.equal(get("#pane-first h1").textContent, "Welcome to Ownbrowse");
   await tabs()[0].events.click();
   assert.equal(address.value, urls[0]);
   await tabs()[2].events.click();
@@ -455,31 +466,39 @@ test("tab shortcuts respect capacity, the last tab, and extra modifiers", async 
   const get = launch(async (action, payload) => {
     calls.push([action, { ...payload }]);
     if (action === "new_tab") current = hostState(1, false, [null, null]);
+    if (action === "palette_open") return { state: current, tabs: [] };
+    if (action === "palette_close") return false;
     return current;
   });
   await tick();
-  async function key(key, modifiers) {
-    let prevented = false;
-    await get("document").events.keydown({ key, ...modifiers, preventDefault() { prevented = true; } });
-    return prevented;
-  }
+  const shortcut = action => get("document").events["ownbrowse-shortcut"]({detail:{action,page:false}});
   assert.equal(get("#close-tab").attrs["aria-disabled"], "true");
   assert.equal(get("#split").attrs["aria-disabled"], "true");
   await get("#close-tab").events.click();
   await get("#split").events.click();
   assert.deepEqual(calls, [["state", {}]]);
-  assert.equal(await key("w", { metaKey: true }), false);
-  assert.equal(await key("T", { ctrlKey: true, shiftKey: true }), true);
+  await shortcut("close-tab");
+  assert.deepEqual(calls, [["state", {}]]);
+  await shortcut("reopen-tab");
   assert.deepEqual(calls.at(-1), ["reopen_tab", {}]);
-  assert.equal(await key("t", { ctrlKey: true }), true);
+  await shortcut("palette-new-tab");
+  assert.equal(get("#palette").open, true);
+  assert.equal(calls.some(([action]) => action === "new_tab"), false);
+  await get("#palette").events.cancel({ preventDefault() {} });
+  await get("#new-tab").events.click();
   assert.deepEqual(calls.at(-1), ["new_tab", {}]);
-  assert.equal(await key("w", { metaKey: true }), true);
+  await shortcut("close-tab");
   assert.deepEqual(calls.at(-1), ["close_tab", { tab: 1 }]);
-  current = hostState(15, false, Array(16).fill(null));
+  current = hostState(199, false, Array(200).fill(null));
   await get.poll();
-  assert.equal(get("#tabs").children.length, 16);
+  assert.equal(get("#tabs").children.length, 200);
   assert.equal(get("#new-tab").attrs["aria-disabled"], "true");
-  assert.equal(await key("t", { metaKey: true }), false);
+  await shortcut("palette-new-tab");
+  assert.equal(get("#palette").open, true);
+  get("#palette-input").value = "https://full.test/";
+  await get("#palette-input").events.input();
+  assert.equal(get("#palette-list").children.some(row => row.firstChild.textContent === "https://full.test/"), false);
+  await get("#palette").events.cancel({ preventDefault() {} });
   const before = calls.length;
   await get("#new-tab").events.click();
   assert.equal(calls.length, before);
@@ -574,7 +593,7 @@ test("downloads are fetched only when visible, render names literally and cancel
   assert.equal(get("#download-list").children[0], row);
   await row.children[2].events.click();
   assert.deepEqual(calls.at(-1), ["cancel_download", { id: 42 }]);
-  assert.equal(get("#download-list").children[0].children.length, 2);
+  assert.equal(get("#download-list").children[0].children[2].textContent, "Remove from list");
 });
 
 test("late permission lists are discarded after switching tabs and private decisions cannot persist", async () => {
@@ -644,16 +663,23 @@ test("Settings applies confirmed preferences, keeps the address draft and moves 
   get("#pref-tab_layout").value = "top";
   get("#pref-language").value = "en";
   const submit = () => get("#settings-form").events.submit({ preventDefault() {} });
+  assert.equal(get("#pref-spellcheck").checked, true);
+  get("#pref-spellcheck").checked = false;
   get("#pref-search").value = "invalid";
   await submit();
   assert.equal(get("html").dataset.theme, "system");
   assert.match(get("#settings-status").textContent, /salvar/i);
   assert.equal(get("#pref-search").value, "invalid");
   get("#pref-search").value = "https://other.test/?q=%s";
+  get("#pref-history").checked = false;
   await submit();
-  assert.deepEqual(calls.at(-1), ["set_preferences", {
-    theme: "dark", tab_layout: "top", language: "en", search: "https://other.test/?q=%s", agent_provider: "auto",
-  }]);
+  const [savedAction, savedPrefs] = calls.at(-1);
+  assert.equal(savedAction, "set_preferences");
+  for (const [key, value] of Object.entries({
+    theme: "dark", tab_layout: "top", language: "en", search: "https://other.test/?q=%s",
+    agent_provider: "auto", spellcheck: false, history: false, session_per_space: true,
+    restore_tabs: true, sleep_after_min: 30, archive_after_hours: 0,
+  })) assert.equal(savedPrefs[key], value, key);
   assert.equal(get("html").dataset.theme, "light");
   assert.equal(get("#pref-theme").value, "light");
   assert.equal(get("html").lang, "en");
@@ -696,63 +722,94 @@ test("saving open tabs updates Saved spaces without opening tabs and reports hos
   assert.deepEqual(calls.at(-1), ["navigate", { url: "https://saved.test/" }]);
 });
 
-test("terminal requires host availability, submits explicit input and stops polling behind the panel", async () => {
+test("terminal binds xterm input and resize to the visible session and drops it in private", async () => {
   const calls = [];
-  let running = false, approved = false;
-  const profile = () => [{ id: "sh-id", command: "/fixture/sh", cwd: "/fixture/home", installed: true, approved }];
-  let tab = 0;
+  let running = false, approved = false, tab = 0;
+  const profile = () => [{ id:"sh-id", command:"/fixture/sh", cwd:"/fixture/home", args:["two words"], installed:true, approved }];
   const get = launch(async (action, payload) => {
     if (action === "select") tab = payload.tab;
-    return { ...hostState(tab, false, [null, null]), private_tabs: [false, true] };
+    return { ...hostState(tab, false, [null, null]), active_space:1, private_tabs:[false, true] };
   }, undefined, undefined, undefined, "en", async (action, payload) => {
-    calls.push([action, { ...payload }]);
+    calls.push([action, {...payload}]);
     if (action === "terminal_profiles") return profile();
     if (action === "terminal_approve") { approved = true; return profile(); }
-    if (action === "terminal_revoke") { approved = running = false; return profile(); }
-    if (action === "terminal_open") running = approved && payload.profile === "sh-id";
+    if (action === "terminal_revoke") { running = approved = false; return profile(); }
+    if (action === "terminal_open") running = approved;
     if (action === "terminal_close") running = false;
-    return { available: tab === 0, text: running ? "<b>literal output</b>" : "", running };
+    const text = running ? "<b>literal</b>" : "";
+    return {available:true, running, text:payload.after ? "" : text, from:payload.after || 0, end:text.length,
+      session:running ? 3 : undefined, sessions:running ? [{id:3,name:"sh",profile:"sh-id"}] : []};
   });
   await tick();
   const toggle = get("#terminal");
   assert.equal(toggle.disabled, false);
-  assert.deepEqual(calls, [["terminal_state", {}]]);
-  await get.poll();
-  assert.equal(calls.length, 1);
-  await toggle.events.click();
-  assert.equal(get("#terminal-input").disabled, true);
-  assert.match(get("#terminal-review").textContent, /\/fixture\/sh.*without arguments.*\/fixture\/home/);
+  await toggle.click();
+  assert.match(get("#terminal-review").textContent, /fixture\/sh[\s\S]*\["two words"\][\s\S]*fixture\/home/);
   assert.equal(get("#terminal-open").disabled, true);
-  await get("#terminal-open").events.click();
+  await get("#terminal-open").click();
   assert.equal(calls.some(([action]) => action === "terminal_open"), false);
-  await get("#terminal-approve").events.click();
-  assert.equal(calls.some(([action]) => action === "terminal_open"), false);
-  assert.equal(get("#terminal-open").disabled, false);
-  await get("#terminal-open").events.click();
-  assert.deepEqual(calls.at(-1), ["terminal_open", { profile: "sh-id" }]);
-  assert.equal(get("#terminal-output").textContent, "<b>literal output</b>");
-  get("#terminal-input").value = "fixture";
-  await get("#terminal-form").events.submit({ preventDefault() {} });
-  assert.deepEqual(calls.at(-1), ["terminal_write", { text: "fixture\n" }]);
-  await get.poll();
-  assert.deepEqual(calls.at(-1), ["terminal_state", {}]);
+  await get("#terminal-approve").click();
+  await get("#terminal-open").click();
+  assert.deepEqual(calls.at(-1), ["terminal_open", {profile:"sh-id",space:1}]);
+  const frame = get("#terminal-output").firstChild;
+  assert.equal(frame.src, "ownbrowse://terminal/terminal.html");
+  const message = (data, source = frame.contentWindow, origin = "ownbrowse://terminal") =>
+    get("window").events.message({source,origin,data});
+  await message({type:"ready"});
+  await tick();
+  assert.equal(frame.contentWindow.messages[0].data.text, "<b>literal</b>");
+  await message({type:"input", text:"\x03\x1b[A"});
+  assert.deepEqual(calls.at(-1), ["terminal_write", {session:3,text:"\x03\x1b[A"}]);
+  await message({type:"resize", cols:98, rows:35});
+  assert.deepEqual(calls.at(-1), ["terminal_resize", {session:3,cols:98,rows:35}]);
+  let count = calls.length;
+  await message({type:"input", text:"wrong"}, {});
+  await message({type:"input", text:"wrong"}, frame.contentWindow, "ownbrowse://interface");
+  assert.equal(calls.length, count);
   await get("#tabs").children[1].events.click();
   assert.equal(toggle.disabled, true);
   assert.equal(get("#terminal-panel").hidden, true);
-  const hiddenCount = calls.length;
+  count = calls.length;
+  await message({type:"input", text:"late"});
   await get.poll();
-  await toggle.events.click();
-  assert.equal(calls.length, hiddenCount);
+  assert.equal(calls.length, count);
   await get("#tabs").children[0].events.click();
-  await toggle.events.click();
-  await get("#terminal-revoke").events.click();
+  await toggle.click();
+  assert.ok(get("#terminal-output").firstChild);
+  await get("#terminal-close").click();
+  assert.deepEqual(calls.at(-1), ["terminal_close", {session:3}]);
+  assert.equal(get("#terminal-output").firstChild, undefined);
+  await get("#terminal-revoke").click();
   assert.equal(get("#terminal-open").disabled, true);
-  assert.equal(get("#terminal-input").disabled, true);
+});
+
+test("Settings lists terminal profiles and reviews the selected executable and directory", async () => {
+  const calls = [];
+  const rows = [
+    { id: "one", command: "/fixture/sh", cwd: "/fixture/home", installed: true, approved: true },
+    { id: "two", command: "/fixture/bash", cwd: "/fixture/work", installed: true, approved: false },
+    { id: "old", command: "/gone/sh", cwd: "/old/home", installed: false, approved: true },
+  ];
+  const get = launch(async () => hostState(0, false, [null]), undefined, undefined, undefined, "en", async (action, args) => {
+    calls.push([action, { ...args }]);
+    return action === "terminal_profiles" ? rows : { available: true, running: false, text: "" };
+  });
+  await tick();
+  await get("#settings-terminal").events.click();
+  const select = get("#terminal-profile");
+  assert.equal(select.children.length, 3);
+  assert.equal(select.value, "one");
+  select.value = "two";
+  select.events.change();
+  assert.match(get("#terminal-review").textContent, /bash[\s\S]*work/);
+  assert.equal(get("#terminal-open").disabled, true);
   assert.equal(get("#terminal-approve").disabled, false);
-  assert.ok(calls.some(([action, payload]) => action === "terminal_revoke" && payload.profile === "sh-id"));
-  await get("#terminal-close").events.click();
-  assert.deepEqual(calls.at(-1), ["terminal_close", {}]);
-  assert.equal(get("#terminal-panel").hidden, true);
+  select.value = "old";
+  select.events.change();
+  assert.equal(get("#terminal-approve").disabled, true);
+  assert.equal(get("#terminal-open").disabled, true);
+  assert.equal(get("#terminal-revoke").disabled, false);
+  assert.equal(calls.some(([action]) => action === "terminal_open" || action === "terminal_approve"), false);
 });
 
 test("terminal stays disabled when unavailable", async () => {
@@ -1119,4 +1176,240 @@ test("favorite dragging and keyboard reordering send mixed sibling indices after
   drag(rows()[0].firstChild);
   await drop(rows()[2].firstChild, 0);
   assert.deepEqual(edits, []);
+});
+
+test("command bar searches local sources, keeps keyboard selection and restores the address draft", async () => {
+  const calls = [];
+  let releaseHistory;
+  let current = { ...hostState(0, false, ["https://origin.test/", "https://open.test/"]), active_space: 1,
+    spaces: [{id: 1, name: "First"}, {id: 2, name: "Work"}, {id: 3, name: "Private", private: true}] };
+  current.navigation[1].title = "Needle open tab";
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "palette_open") return { state: current, tabs: [
+      {space: 2, tab: 0, url: "https://other.test/", title: "Needle in another space"},
+      {space: 3, tab: 0, url: "https://secret.test/", title: "Needle secret"}] };
+    if (action === "palette_close") return false;
+    if (action === "favorites") return {items: [{url: "https://saved.test/", title: "<b>Needle favorite</b>"}, {url: "https://open.test/", title: "Needle duplicate"}]};
+    if (action === "history") {
+      if (payload.query === "needle") return new Promise(resolve => { releaseHistory = resolve; });
+      return [];
+    }
+    if (action === "switch_space") current = { ...current, ...hostState(0, false, ["https://other.test/"]), active_space: payload.space };
+    return current;
+  });
+  await tick();
+  const input = get("#palette-input"), list = get("#palette-list"), address = get("#address");
+  const labels = () => list.children.map(option => option.firstChild.textContent);
+  const key = key => input.events.keydown({ key, preventDefault() {} });
+  address.value = "unsent address draft";
+  address.events.input();
+  address.focus();
+  await get("document").events["ownbrowse-shortcut"]({detail:{action:"palette-address", page:false}});
+  assert.equal(get("#palette").open, true);
+  assert.equal(input.value, "https://origin.test/");
+  assert.equal(input.selected, true);
+  input.value = "needle";
+  const pending = input.events.input();
+  await key("ArrowDown");
+  const selected = () => list.children.find(option => option.attrs["aria-selected"] === "true");
+  assert.equal(selected().firstChild.textContent, "Needle open tab");
+  releaseHistory([{url:"https://old.test/",title:"Needle history"}, {url:"https://saved.test/",title:"Needle duplicate"}]);
+  await pending;
+  assert.equal(selected().firstChild.textContent, "Needle open tab");
+  assert.deepEqual(labels(), ["needle", "Needle open tab", "Needle in another space", "<b>Needle favorite</b>", "Needle history"]);
+  assert.equal(input.attrs["aria-activedescendant"], selected().id);
+  await get("#palette").events.cancel({preventDefault() {}});
+  assert.equal(get("#palette").open, false);
+  assert.equal(address.value, "unsent address draft");
+  assert.equal(address.focused, true);
+  assert.deepEqual(calls.at(-1), ["palette_close", {restore:true}]);
+  await get("#palette-button").events.click();
+  input.value = "another space";
+  await input.events.input();
+  await key("ArrowDown");
+  await key("Enter");
+  assert.deepEqual(calls.slice(-2), [["switch_space", {space:2}], ["select", {tab:0}]]);
+});
+
+test("command bar discards results on context change and does not query normal libraries from private tabs", async () => {
+  const calls = [];
+  let finish;
+  let current = { ...hostState(0, false, ["https://public.test/"]), active_space: 1 };
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "palette_open") return {state: current, tabs: [{space:1,tab:0,url:"https://public.test/",title:"Public"}]};
+    if (action === "palette_close") return false;
+    if (action === "history") return new Promise(resolve => { finish = resolve; });
+    if (action === "favorites") return {items:[{url:"https://saved.test/",title:"Private search should not see this"}]};
+    return current;
+  });
+  await tick();
+  const input = get("#palette-input");
+  await get("document").events["ownbrowse-palette-new"]();
+  current = { ...hostState(0, false, ["https://private.test/", "https://hidden.test/"]), active_space: 2, private_tabs: [true,false] };
+  await get.poll();
+  assert.equal(get("#palette").open, false);
+  assert.equal(input.value, "");
+  const before = calls.length;
+  await get("document").events["ownbrowse-palette-new"]();
+  input.value = "test";
+  await input.events.input();
+  finish([{url:"https://history.test/",title:"late public record"}]);
+  await tick();
+  const labels = get("#palette-list").children.map(o => o.firstChild.textContent);
+  assert.deepEqual(labels, ["test"]);
+  assert.deepEqual(calls.slice(before), [["palette_open", {from_page:true}]]);
+  await get("#palette").events.cancel({ preventDefault() {} });
+});
+
+test("only an explicit palette selection navigates or creates a tab; host refusal cannot redirect the existing tab", async () => {
+  const calls = [];
+  let current = hostState(0, false, ["https://initial.test/"]), refuse = true;
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "palette_open") return {state: current, tabs: []};
+    if (action === "favorites" || action === "history") return [];
+    if (action === "new_tab") {
+      if (refuse) throw Error("limit");
+      current = hostState(1, false, ["https://initial.test/", ""]);
+    }
+    return current;
+  });
+  await tick();
+  const input = get("#palette-input");
+  const type = async value => { input.value = value; await input.events.input(); };
+  const enter = () => input.events.keydown({key:"Enter",preventDefault() {}});
+  await get("document").events["ownbrowse-palette-new"]();
+  await type("javascript:void(0)");
+  assert.equal(get("#palette-list").children.length, 0);
+  await enter();
+  await type("https://fixture.test/");
+  assert.equal(calls.some(([action]) => ["new_tab","navigate","search"].includes(action)), false);
+  await enter();
+  assert.equal(calls.at(-1)[0], "new_tab");
+  assert.equal(calls.some(([action]) => action === "navigate"), false);
+  refuse = false;
+  await get("document").events["ownbrowse-palette-new"]();
+  await type("my search");
+  await enter();
+  assert.deepEqual(calls.slice(-2), [["new_tab", {}], ["search", {query:"my search"}]]);
+});
+
+test("factory welcome opens guides, import controls and settings locally; issue drafts require consent", async () => {
+  const calls = [];
+  const body = "Ownbrowse version: 0.1.0\nOS: test 1.2\nArchitecture: fixture";
+  let current = hostState(0, false, [null]);
+  const get = launch(async (action, payload) => {
+    calls.push([action, payload]);
+    if (action === "preview_issue") return payload.improvement ? "Request type: Improvement\n\nWhat is your current workaround?" : body;
+    if (action === "new_tab") current = hostState(1, false, [null, null]);
+    if (action === "navigate") current = hostState(1, false, [null, payload.url]);
+    if (action === "favorites") return null;
+    return current;
+  });
+  await tick();
+  assert.equal(get("#pane-first h1").textContent, "Welcome to Ownbrowse");
+  assert.equal(get("#welcome-actions").hidden, false);
+  await get("#welcome-import").click();
+  assert.equal(get("#favorite-manage").open, true);
+  assert.equal(get("#import-favorites").focused, true);
+  get("#welcome-settings").click();
+  assert.equal(get("#settings-panel").hidden, false);
+  get("#welcome-guides").click();
+  assert.equal(get("#help-center").open, true);
+  await get("#help-problem").click();
+  assert.equal(get("#issue-body").textContent, body);
+  assert.equal(get("#issue-cancel").focused, true);
+  get("#issue-cancel").click();
+  await get("#issue-open").click();
+  assert.equal(calls.some(([a]) => ["open_issue","new_tab","navigate"].includes(a)), false);
+  await get("#help-improvement").click();
+  const reviewed = get("#issue-body").textContent;
+  assert.match(reviewed, /current workaround/);
+  assert.doesNotMatch(reviewed, /Architecture|OS:/);
+  await get("#issue-open").click();
+  assert.equal(calls.at(-1)[0], "open_issue");
+  assert.deepEqual({ ...calls.at(-1)[1] }, { body: reviewed });
+});
+
+test("agent questions and cloning require explicit responses and retain the original request", async () => {
+  const calls = [], replies = new Map();
+  let id = 0;
+  const get = launch(async () => hostState(0, false, [""]), undefined, undefined, undefined, undefined, undefined, async (action, payload) => {
+    if (action === "agent_available") return true;
+    if (action === "agent_take") return replies.get(payload.id) ?? null;
+    calls.push([action, JSON.parse(JSON.stringify(payload))]);
+    return ++id;
+  });
+  const finish = async result => { replies.set(id, {ok: true, result}); await get.poll(); };
+  const submit = form => get(form).events.submit({preventDefault() {}});
+  await tick();
+  await get("#agent").click();
+  await finish({approved: true});
+  get("#agent-text").value = "fixture task";
+  await submit("#agent-form");
+  await finish({question: "<Which color?>"});
+  assert.equal(get("#agent-answer").focused, true);
+  assert.equal(get("#agent-prompt").textContent, "<Which color?>");
+  get("#agent-answer").value = "  ";
+  await submit("#agent-continuation");
+  assert.equal(calls.length, 2);
+  get("#agent-text").value = "unsubmitted edit";
+  get("#agent-answer").value = "plum";
+  await submit("#agent-continuation");
+  const payload = {text:"fixture task", followUps:[{question:"<Which color?>", answer:"plum"}]};
+  assert.deepEqual(calls.at(-1), ["agent_ask", payload]);
+  await finish({needsClone: "Change layout"});
+  assert.equal(get("#agent-dismiss").focused, true);
+  assert.equal(calls.length, 3);
+  await submit("#agent-continuation");
+  assert.deepEqual(calls.at(-1), ["agent_ask", {...payload, cloneFirst:true}]);
+  await finish({output: "Done", canUndo:true, id:"1234567890123"});
+  assert.equal(get("#agent-continuation").hidden, true);
+  assert.equal(get("#agent-undo").disabled, false);
+  await submit("#agent-form");
+  await finish({needsClone: "Copy?"});
+  await get("#agent-dismiss").click();
+  assert.equal(get("#agent-continuation").hidden, true);
+  assert.equal(calls.length, 5);
+});
+
+test("Arc sidebar peek, persistent toggle, drag groups and keyboard tab order", async () => {
+  let current = hostState(1, true, ["https://a.test", "https://b.test", "https://c.test"]);
+  current.navigation.forEach((page, i) => page.id = 10 + i);
+  current.pinned_tabs[0] = true;
+  const calls = [];
+  const get = launch(async (action, payload) => {
+    calls.push([action, {...payload}]);
+    if (action === "set_sidebar") return true;
+    if (action === "favorites") return {items:[], folders:[]};
+    return current;
+  }, undefined, undefined, async () => ({theme:"dark",tab_layout:"arc",language:"en",search:"https://search.test/%s",sidebar_collapsed:true}));
+  await tick();
+  const sidebar = get("#tabs-sidebar"), toggle = get("#sidebar-toggle"), edge = get("#sidebar-edge");
+  assert.equal(toggle.hidden, false);
+  assert.equal(sidebar.dataset.display, "collapsed");
+  edge.events.pointerenter();
+  assert.equal(sidebar.dataset.display, "peek");
+  sidebar.events.pointerleave();
+  assert.equal(sidebar.dataset.display, "collapsed");
+  await toggle.click();
+  assert.deepEqual(calls.at(-1), ["set_sidebar", {collapsed:false}]);
+  assert.equal(sidebar.dataset.display, "open");
+  const btn = get("#tabs").children[0], pin = get("#pinned-tabs").children[0];
+  const event = {dataTransfer:{setData() {}}, preventDefault() {}, stopPropagation() {}};
+  pin.events.drop(event);
+  assert.ok(!calls.some(([action]) => action === "reorder_tab"));
+  btn.events.dragstart(event);
+  await pin.events.drop(event);
+  assert.deepEqual(calls.at(-1), ["reorder_tab", {id:11, before:10, pinned:true}]);
+  await btn.events.keydown({...event, key:"ArrowDown", altKey:true});
+  assert.deepEqual(calls.at(-1), ["reorder_tab", {id:11, before:null, pinned:false}]);
+  current = {...current, active_space:2, private_tabs:[true,true,true], pinned_tabs:[false,false,false]};
+  await get.poll();
+  const saved = calls.filter(([action]) => action === "set_sidebar").length;
+  await toggle.click();
+  assert.equal(sidebar.dataset.display, "collapsed");
+  assert.equal(calls.filter(([action]) => action === "set_sidebar").length, saved);
 });

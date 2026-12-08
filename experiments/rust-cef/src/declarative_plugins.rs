@@ -86,7 +86,13 @@ pub struct ApprovedPlugin {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut value = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        value.push(DIGITS[(byte >> 4) as usize] as char);
+        value.push(DIGITS[(byte & 15) as usize] as char);
+    }
+    value
 }
 
 fn unhex(input: &str) -> Option<Vec<u8>> {
@@ -133,8 +139,12 @@ fn web_url(raw: &str) -> Option<Url> {
 }
 
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 40 && !id.starts_with('-') &&
-        id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    !id.is_empty()
+        && id.len() <= 40
+        && !id.starts_with('-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 fn fingerprint(assets: &BTreeMap<String, Vec<u8>>) -> String {
@@ -183,20 +193,51 @@ impl ApprovedPlugin {
         let permits = |permission| manifest.permissions.contains(&permission);
         let entry =
             |name: &str, extension: &str| name.ends_with(extension) && assets.contains_key(name);
-        let valid_title = |s: &str| !s.trim().is_empty() && s.encode_utf16().count() <= 60 && !s.chars().any(char::is_control);
+        let valid_title = |s: &str| {
+            !s.trim().is_empty()
+                && s.encode_utf16().count() <= 60
+                && !s.chars().any(char::is_control)
+        };
         let version = manifest.version.split(['-', '+']).next().unwrap_or("");
         let parts: Vec<_> = version.split('.').collect();
-        let valid_version = parts.len() == 3 && parts.iter().all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-            && manifest.version.len() <= 40 && manifest.version.get(version.len() + 1..).is_none_or(|s|
-                !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b)));
+        let valid_version = parts.len() == 3
+            && parts
+                .iter()
+                .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+            && manifest.version.len() <= 40
+            && manifest.version.get(version.len() + 1..).is_none_or(|s| {
+                !s.is_empty()
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+            });
         let valid_entries = |entries: Vec<(&str, &str)>, limit| {
             let mut seen = std::collections::BTreeSet::new();
-            entries.len() <= limit && entries.into_iter().all(|(id, title)| valid_id(id) && valid_title(title) && seen.insert(id))
+            entries.len() <= limit
+                && entries
+                    .into_iter()
+                    .all(|(id, title)| valid_id(id) && valid_title(title) && seen.insert(id))
         };
-        if !valid_id(&manifest.id) || manifest.id.len() < 2 || !valid_title(&manifest.name) || !valid_version
+        if !valid_id(&manifest.id)
+            || manifest.id.len() < 2
+            || !valid_title(&manifest.name)
+            || !valid_version
             || manifest.permissions.len() > 10
-            || !valid_entries(manifest.commands.iter().map(|c| (c.id.as_str(), c.title.as_str())).collect(), 20)
-            || !valid_entries(manifest.panels.iter().map(|p| (p.id.as_str(), p.title.as_str())).collect(), 5)
+            || !valid_entries(
+                manifest
+                    .commands
+                    .iter()
+                    .map(|c| (c.id.as_str(), c.title.as_str()))
+                    .collect(),
+                20,
+            )
+            || !valid_entries(
+                manifest
+                    .panels
+                    .iter()
+                    .map(|p| (p.id.as_str(), p.title.as_str()))
+                    .collect(),
+                5,
+            )
             || manifest.api != 0
             || manifest.code.is_some() == manifest.commands.is_empty()
             || manifest
@@ -218,10 +259,22 @@ impl ApprovedPlugin {
         Ok(Self { manifest, assets })
     }
 
-    pub(crate) fn fingerprint(&self) -> String { fingerprint(&self.assets) }
+    pub(crate) fn fingerprint(&self) -> String {
+        fingerprint(&self.assets)
+    }
 
     pub(crate) fn bundle(&self) -> Vec<u8> {
-        serde_json::to_vec(&Bundle {files: self.assets.iter().map(|(rel, data)| File { rel: rel.clone(), hex: hex(data) }).collect()}).expect("serializable bundle")
+        serde_json::to_vec(&Bundle {
+            files: self
+                .assets
+                .iter()
+                .map(|(rel, data)| File {
+                    rel: rel.clone(),
+                    hex: hex(data),
+                })
+                .collect(),
+        })
+        .expect("serializable bundle")
     }
 
     pub(crate) fn summary(&self) -> serde_json::Value {

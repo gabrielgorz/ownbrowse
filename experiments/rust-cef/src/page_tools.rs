@@ -1,4 +1,7 @@
-use cef::{Browser, BrowserHost, CefString, ImplBrowser, ImplBrowserHost, ThreadId, ZoomCommand};
+pub(crate) mod zoom;
+mod menu;
+pub(crate) use menu::PageMenu;
+use cef::{Browser, BrowserHost, CefString, ImplBrowser, ImplBrowserHost, ThreadId};
 
 fn page_host(browser: &Browser) -> Result<BrowserHost, &'static str> {
     if cef::currently_on(ThreadId::UI) == 0 {
@@ -40,25 +43,6 @@ pub fn stop_find(browser: &Browser) {
     }
 }
 
-fn zoom_command(step: i32) -> Result<ZoomCommand, &'static str> {
-    match step {
-        -1 => Ok(ZoomCommand::OUT),
-        0 => Ok(ZoomCommand::RESET),
-        1 => Ok(ZoomCommand::IN),
-        _ => Err("Invalid page zoom step"),
-    }
-}
-
-/// Apply Chromium's zoom steps on the CEF UI thread and return the factor (1.0 = 100%).
-pub fn zoom(browser: &Browser, step: i32) -> Result<f64, &'static str> {
-    let command = zoom_command(step)?;
-    let host = page_host(browser)?;
-    if host.can_zoom(command) != 0 {
-        host.zoom(command);
-    }
-    Ok(1.2_f64.powf(host.zoom_level()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,12 +55,35 @@ mod tests {
         assert!(!valid_find_text("a\0b"));
     }
 
-    #[test]
-    fn only_single_steps_and_reset_map_to_zoom_commands() {
-        assert_eq!(zoom_command(-1), Ok(ZoomCommand::OUT));
-        assert_eq!(zoom_command(0), Ok(ZoomCommand::RESET));
-        assert_eq!(zoom_command(1), Ok(ZoomCommand::IN));
-        assert!(zoom_command(-2).is_err());
-        assert!(zoom_command(2).is_err());
+}
+
+fn portuguese() -> bool {
+    crate::host::PREFERENCES.with_borrow(|p| match p.language {
+        crate::preferences::Language::PtBr => true,
+        crate::preferences::Language::En => false,
+        crate::preferences::Language::Auto => std::env::var("LANG").is_ok_and(|s| s.starts_with("pt")),
+    })
+}
+
+pub(crate) fn apply_spellcheck(context: &cef::RequestContext) {
+    use cef::{ImplListValue, ImplPreferenceManager, ImplValue, list_value_create, value_create};
+    let Some(mut value) = value_create() else { return };
+    let enabled = crate::host::PREFERENCES.with_borrow(|p| p.spellcheck);
+    value.set_bool(enabled.into());
+    let mut error = CefString::from("");
+    if context.set_preference(Some(&"browser.enable_spellchecking".into()), Some(&mut value), Some(&mut error)) == 0 {
+        eprintln!("Could not set page spellchecker: {error}");
+    }
+    let dictionaries = CefString::from("spellcheck.dictionaries");
+    if enabled && context.can_set_preference(Some(&dictionaries)) != 0 && let Some(mut list) = list_value_create() {
+        let languages: &[&str] = if portuguese() { &["pt-BR", "en-US"] } else { &["en-US"] };
+        list.set_size(languages.len());
+        for (index, language) in languages.iter().enumerate() {
+            list.set_string(index, Some(&(*language).into()));
+        }
+        value.set_list(Some(&mut list));
+        if context.set_preference(Some(&dictionaries), Some(&mut value), Some(&mut error)) == 0 {
+            eprintln!("Could not set page spellchecker languages: {error}");
+        }
     }
 }

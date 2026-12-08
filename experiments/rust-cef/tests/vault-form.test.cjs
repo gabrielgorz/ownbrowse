@@ -66,6 +66,8 @@ function fixture() {
   const user = new HTMLInputElement('text', 'fixture-user');
   const password = new HTMLInputElement('password', 'fixture-password');
   top.push(user, password);
+  handle('on');
+  offers.length = 0;
   const submit = (owner = formOwner, trusted = true) => {
     const event = new Event('submit', owner, trusted);
     Object.defineProperty(event, 'isTrusted', { value: trusted });
@@ -133,4 +135,22 @@ test('submit refuses empty, invalid, hidden and ambiguous credentials', () => {
   top.push(new HTMLInputElement('password', 'second'));
   submit();
   assert.deepEqual(offers, []);
+});
+
+test('disabled capture reads no submitted secret; Never still permits explicit fill', () => {
+  const { handle, submit, offers, events, password } = fixture();
+  handle('off');
+  offers.length = 0;
+  submit();
+  handle('u','ignored');
+  assert.equal(handle(), undefined);
+  assert.deepEqual(offers, []);
+  assert.deepEqual(events, []);
+  handle('fill');
+  offers.length = 0;
+  submit();
+  assert.equal(handle(), undefined);
+  assert.deepEqual(offers, []);
+  handle('u','saved');
+  assert.equal(password.text,'saved');
 });

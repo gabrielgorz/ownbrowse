@@ -31,14 +31,23 @@ pub enum Language {
     PtBr,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Preferences {
     pub theme: Theme,
     pub tab_layout: TabLayout,
+    pub sidebar_collapsed: bool,
     pub language: Language,
     pub search: String,
+    pub spellcheck: bool,
     pub agent_provider: String,
+    pub password_manager: bool,
+    pub history: bool,
+    pub check_updates: bool,
+    pub session_per_space: bool,
+    pub restore_tabs: bool,
+    pub sleep_after_min: f64,
+    pub archive_after_hours: f64,
 }
 
 impl Default for Preferences {
@@ -46,16 +55,27 @@ impl Default for Preferences {
         Self {
             theme: Theme::default(),
             tab_layout: TabLayout::default(),
+            sidebar_collapsed: false,
             language: Language::default(),
             search: "https://www.google.com/search?q=%s".into(),
+            spellcheck: true,
             agent_provider: "auto".into(),
+            password_manager: true,
+            history: true,
+            check_updates: true,
+            session_per_space: true,
+            restore_tabs: true,
+            sleep_after_min: 30.0,
+            archive_after_hours: 0.0,
         }
     }
 }
 
 impl Preferences {
     pub fn accepts(&self) -> bool {
-        self.search.len() <= 2048 && valid_search(&self.search)
+        (0.0..=10080.0).contains(&self.sleep_after_min)
+            && (0.0..=8760.0).contains(&self.archive_after_hours)
+            && self.search.len() <= 2048 && valid_search(&self.search)
             && matches!(self.agent_provider.as_str(), "auto" | "codex" | "claude" | "copilot" | "gemini" | "off")
     }
 
@@ -113,11 +133,22 @@ pub fn read(cef_data_dir: &Path) -> io::Result<Preferences> {
     let path = preferences_path(cef_data_dir)?;
     let data = match fs::read(path) {
         Ok(data) => data,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Preferences::default()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => b"{}".to_vec(),
         Err(error) => return Err(error),
     };
     let preferences: Preferences = serde_json::from_slice(&data)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    #[cfg(feature = "native-vault")]
+    let preferences = {
+        #[derive(Deserialize)]
+        struct VaultField { password_manager: Option<bool> }
+        let mut preferences = preferences;
+        if serde_json::from_slice::<VaultField>(&data)?.password_manager.is_none() {
+            preferences.password_manager = crate::vault_settings::Policy::load(cef_data_dir)
+                .is_ok_and(|p| p.settings.password_manager);
+        }
+        preferences
+    };
     if !preferences.accepts() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -172,7 +203,7 @@ mod tests {
         let saved = fs::read(&path).unwrap();
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),
-            serde_json::json!({"theme":"system","tab_layout":"top","language":"pt-BR","search":"https://example.test/?q=%s","agent_provider":"auto"})
+            serde_json::to_value(&prefs).unwrap()
         );
 
         for invalid in [

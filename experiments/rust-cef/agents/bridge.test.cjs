@@ -26,6 +26,10 @@ test("closed stdio protocol, isolated approval, edit, undo and cancel", { timeou
     process.stdin.on("data", d => prompt += d);
     process.stdin.on("end", () => {
       if (prompt.includes("hold request")) return setInterval(() => {}, 1000);
+      if (prompt.includes("fixture conversation")) {
+        if (!prompt.includes("A: plum")) return console.log("QUESTION: Which color?");
+        if (!require("node:fs").existsSync("interface/interface.json")) return console.log("NEEDS_CLONE: Restyle navigation");
+      }
       require("node:fs").writeFileSync("style.css", "synthetic");
     });
   `);
@@ -63,6 +67,20 @@ test("closed stdio protocol, isolated approval, edit, undo and cancel", { timeou
   const cancelled = await client.read(), asked = await client.read();
   assert.deepEqual(cancelled, { id: 4, ok: true, result: true });
   assert.equal(asked.result.reason, "cancelled");
+  const prompt = {text: "fixture conversation"};
+  assert.equal((await client.request("ask", prompt)).result.question, "Which color?");
+  prompt.followUps = [{question: "Which color?", answer: "plum"}];
+  assert.equal((await client.request("ask", prompt)).result.needsClone, "Restyle navigation");
+  assert.equal(fs.existsSync(path.join(review.folder, "interface")), false);
+  const cloned = (await client.request("ask", {...prompt, cloneFirst: true})).result;
+  for (const name of ["index.html", "style.css", "shell.js", "interface.json"]) {
+    assert.equal(fs.readFileSync(path.join(review.folder, "interface", name), "utf8"),
+      fs.readFileSync(path.join(__dirname, "../src/customize", name), "utf8"));
+  }
+  assert.ok(cloned.canUndo);
+  await client.request("undo", {change: cloned.id});
+  assert.equal(fs.existsSync(path.join(review.folder, "interface/interface.json")), false);
+  assert.equal(fs.existsSync(path.join(review.folder, "style.css")), false);
   await client.stop();
   assert.equal(fs.existsSync(env.OWNBROWSE_HOME), false);
   assert.equal(fs.existsSync(env.OWNBROWSE_DATA), false);

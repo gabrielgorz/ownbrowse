@@ -15,13 +15,17 @@ use std::{
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Profile {
-    pub(super) command: PathBuf,
+    pub(crate) command: PathBuf,
     pub(super) cwd: PathBuf,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) args: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) name: String,
 }
 
 impl Profile {
     fn id(&self) -> String {
-        // Version 1 runs the executable directly with no arguments.
+        // Empty optional fields preserve approvals written by the original shell-only host.
         let bytes = serde_json::to_vec(&(1, self)).expect("validated UTF-8 paths");
         digest::digest(&digest::SHA256, &bytes)
             .as_ref()
@@ -81,10 +85,48 @@ fn candidates(get: impl Fn(&str) -> Option<OsString>) -> Vec<Profile> {
             profiles.push(Profile {
                 command,
                 cwd: cwd.clone(),
+                args: vec![], name: String::new(),
             });
         }
     }
     profiles
+}
+
+fn catalog(root: &Path, home: &Path) -> io::Result<Vec<Profile>> {
+    use std::process::{Command, Stdio};
+    let fixture = std::env::var_os("OWNBROWSE_CEF_TERMINAL_SHELL").is_some();
+    let mut document = None;
+    for name in ["terminais.json", "terminals.json"] {
+        match crate::customize::read_config(root, name, MAX_BYTES) {
+            Ok(text) => { document = Some(text); break; }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    if fixture && document.is_none() { return Ok(Vec::new()); }
+    let dir = crate::update_host::tools_directory()?;
+    let node = crate::update_host::node_command(&dir, "OWNBROWSE_CEF_TERMINAL_NODE")?;
+    let tools = dir.join("toolchain");
+    let mut cmd = Command::new(node);
+    cmd.arg(tools.join("experiments/rust-cef/terminal/catalog.cjs"))
+        .arg(home).arg(if fixture { "fixture" } else { "installed" })
+        .env_clear().current_dir(tools)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    for key in ["PATH", "SystemRoot"] {
+        if let Some(value) = std::env::var_os(key) { cmd.env(key, value); }
+    }
+    let mut child = cmd.spawn()?;
+    let write = child.stdin.take().unwrap().write_all(document.as_deref().unwrap_or("null").as_bytes());
+    let result = child.wait_with_output()?;
+    write?;
+    if !result.status.success() { return Err(invalid()); }
+    let proposed: Vec<Profile> = serde_json::from_slice(&result.stdout)?;
+    Ok(proposed.into_iter().filter_map(|mut p| {
+        if !usable(&p.cwd) || !usable(&p.command) { return None; }
+        p.cwd = p.cwd.canonicalize().ok()?;
+        p.command = super::executable(&p.command).ok()?;
+        (usable(&p.cwd) && p.cwd.is_dir() && usable(&p.command)).then_some(p)
+    }).collect())
 }
 
 const LEDGER: &str = "terminals-approved.v1";
@@ -140,7 +182,14 @@ pub(crate) struct Profiles {
 
 impl Profiles {
     pub(crate) fn load(root: &Path) -> io::Result<Self> {
-        Self::read(root, candidates(|key| std::env::var_os(key)))
+        let mut installed = candidates(|key| std::env::var_os(key));
+        if let Some(first) = installed.first() {
+            let more = catalog(root, &first.cwd)?;
+            for profile in more {
+                if !installed.contains(&profile) { installed.push(profile); }
+            }
+        }
+        Self::read(root, installed)
     }
 
     fn read(root: &Path, installed: Vec<Profile>) -> io::Result<Self> {
@@ -174,7 +223,7 @@ impl Profiles {
             .chain(missing)
             .map(|p| {
                 json!({
-                    "id": p.id(), "command": p.command, "cwd": p.cwd,
+                    "id": p.id(), "command": p.command, "cwd": p.cwd, "args": p.args, "name": p.name,
                     "installed": self.installed.contains(p), "approved": self.approved.contains(p),
                 })
             })
@@ -232,6 +281,7 @@ mod tests {
         let profile = Profile {
             command: std::env::current_exe().unwrap(),
             cwd: temp.path().into(),
+            name: String::new(), args: vec![],
         };
         let id = profile.id();
         let installed = vec![profile.clone()];
@@ -247,6 +297,8 @@ mod tests {
         profiles.update(temp.path(), &id, true).unwrap();
         let profiles = Profiles::read(temp.path(), installed.clone()).unwrap();
         assert_eq!(profiles.authorized(&id).unwrap(), &profile);
+        let changed_args = Profile { args: vec!["-i".into()], ..profile.clone() };
+        assert!(Profiles::read(temp.path(), vec![changed_args.clone()]).unwrap().authorized(&changed_args.id()).is_err());
         let other = Profile {
             cwd: temp.path().join("changed"),
             ..profile
@@ -274,6 +326,7 @@ mod tests {
         let profile = Profile {
             command: std::env::current_exe().unwrap(),
             cwd: root.path().into(),
+            name: String::new(), args: vec![],
         };
         let installed = vec![profile.clone()];
         let mut profiles = Profiles::read(root.path(), installed.clone()).unwrap();

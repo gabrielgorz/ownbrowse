@@ -1,9 +1,11 @@
 const { isNewer, selectUpdate, verifyCandidate } = require("./rules.cjs");
-const { packages, maxPackageBytes } = require("./packages.cjs");
+const { packagesFor, maxPackageBytes } = require("./packages.cjs");
+
+const { stableDownloads } = require("../../../site/downloads.js");
 
 const repo = "gabrielgorz/ownbrowse";
 const releasesUrl = `https://api.github.com/repos/${repo}/releases?per_page=30`;
-const tagPrefix = "experimental-rust-cef-";
+const latestUrl = `https://api.github.com/repos/${repo}/releases/latest`;
 const cdn = new Set(["release-assets.githubusercontent.com", "objects.githubusercontent.com"]);
 
 function assetUrl(tag, file) {
@@ -42,13 +44,19 @@ async function read(fetcher, address, limit, expected, allowCdn = false, timeout
   return bytes ?? Buffer.concat(chunks, size);
 }
 
-function createUpdateSource(fetcher = fetch) {
+function createUpdateSource(fetcher = fetch, channel = "experimental") {
+  if (!["experimental","stable"].includes(channel)) throw Error("Unknown update channel");
+  const stable = channel === "stable";
+  const tagPrefix = stable ? "v" : "experimental-rust-cef-";
   const checked = new WeakMap();
 
   async function checkUpdate({ target, current }) {
-    const matching = packages.filter(pkg => pkg.platform === target?.platform && pkg.arch === target?.arch);
-    if (!matching.length) return null;
-    const releases = JSON.parse(await read(fetcher, releasesUrl, 2 * 1024 * 1024));
+    const matches = pkg => pkg.platform === target?.platform && pkg.arch === target?.arch &&
+      (!stable || pkg.platform !== "linux" || pkg.type === (target.portable ? "AppImage" : "deb"));
+    if (!packagesFor("0.0.0", channel).some(matches)) return null;
+    const metadata = JSON.parse(await read(fetcher, stable ? latestUrl : releasesUrl, 2 * 1024 * 1024));
+    if (stable && !stableDownloads(metadata)) return null;
+    const releases = stable ? [metadata] : metadata;
     if (!Array.isArray(releases)) throw new Error("Invalid release list");
     let chosen, version, pkg;
     for (const release of releases) {
@@ -57,7 +65,7 @@ function createUpdateSource(fetcher = fetch) {
           !Array.isArray(release.assets)) continue;
       const candidateVersion = release.tag_name.slice(tagPrefix.length);
       if (!isNewer(candidateVersion, version ?? current)) continue;
-      const candidatePackage = matching.find(({ file, manifestFile }) =>
+      const candidatePackage = packagesFor(candidateVersion, channel).filter(matches).find(({ file, manifestFile }) =>
         release.assets.some(asset => asset?.name === file) &&
         release.assets.some(asset => asset?.name === manifestFile));
       if (candidatePackage) [chosen, version, pkg] = [release, candidateVersion, candidatePackage];
@@ -68,7 +76,7 @@ function createUpdateSource(fetcher = fetch) {
         manifests[0].size <= 0 || manifests[0].size > 4096) throw new Error("Invalid manifest asset");
     const manifest = JSON.parse(await read(fetcher, assetUrl(chosen.tag_name, pkg.manifestFile),
       manifests[0].size, manifests[0].size, true));
-    const input = { release: chosen, manifest, target: { ...target }, current };
+    const input = { channel, release: chosen, manifest, target: { ...target }, current };
     const candidate = selectUpdate(input);
     if (!candidate || candidate.type !== pkg.type || candidate.size > maxPackageBytes) {
       throw new Error("Invalid update manifest");

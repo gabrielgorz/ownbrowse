@@ -71,6 +71,16 @@ pub(crate) struct Login {
     pub(crate) note: String,
 }
 
+#[cfg(feature = "native-vault")]
+impl Drop for Login {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.username.zeroize();
+        self.password.zeroize();
+        self.note.zeroize();
+    }
+}
+
 impl Login {
     pub(crate) fn valid(&self) -> bool {
         !self.password.is_empty()
@@ -140,7 +150,9 @@ pub(crate) struct Entry {
 pub(crate) fn new_id() -> Result<String, Error> {
     use ring::rand::{SecureRandom, SystemRandom};
     let mut bytes = [0; 16];
-    SystemRandom::new().fill(&mut bytes).map_err(|_| Error::Unavailable)?;
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| Error::Unavailable)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
@@ -158,8 +170,14 @@ impl<'a> Vault<'a> {
     }
 
     pub(crate) fn get(&self, id: &str, origin: &str) -> Result<Option<Login>, Error> {
-        if !valid_key(id, origin) { return Err(Error::InvalidInput); }
-        Ok(self.entries()?.into_iter().find(|e| e.id == id && e.origin == origin).map(|e| e.login))
+        if !valid_key(id, origin) {
+            return Err(Error::InvalidInput);
+        }
+        Ok(self
+            .entries()?
+            .into_iter()
+            .find(|e| e.id == id && e.origin == origin)
+            .map(|e| e.login))
     }
 
     pub(crate) fn entries(&self) -> Result<Vec<Entry>, Error> {
@@ -167,13 +185,19 @@ impl<'a> Vault<'a> {
     }
 
     pub(crate) fn put(&self, id: &str, origin: &str, login: &Login) -> Result<(), Error> {
-        if !valid_key(id, origin) || !login.valid() { return Err(Error::InvalidInput); }
+        if !valid_key(id, origin) || !login.valid() {
+            return Err(Error::InvalidInput);
+        }
         let (mut disk, _) = self.load()?;
         if let Some(existing) = disk.records.iter_mut().find(|r| r.id == id) {
-            if existing.origin != origin { return Err(Error::InvalidInput); }
+            if existing.origin != origin {
+                return Err(Error::InvalidInput);
+            }
             *existing = self.seal_record(id, origin, login)?;
         } else {
-            if disk.records.len() == MAX_RECORDS { return Err(Error::Limit); }
+            if disk.records.len() == MAX_RECORDS {
+                return Err(Error::Limit);
+            }
             disk.records.push(self.seal_record(id, origin, login)?);
         }
         self.save(&disk)
@@ -182,27 +206,42 @@ impl<'a> Vault<'a> {
     // Import is one atomic write. An exhausted keyring or record limit leaves the vault intact.
     pub(crate) fn import(&self, rows: Vec<(String, Login)>) -> Result<usize, Error> {
         let (mut disk, entries) = self.load()?;
-        let mut keys: HashSet<_> = entries.into_iter().map(|e| (e.origin, e.login.username.clone())).collect();
+        let mut keys: HashSet<_> = entries
+            .into_iter()
+            .map(|e| (e.origin, e.login.username.clone()))
+            .collect();
         let mut ids: HashSet<_> = disk.records.iter().map(|r| r.id.clone()).collect();
         let old = disk.records.len();
         for (origin, login) in rows {
-            if !keys.insert((origin.clone(), login.username.clone())) { continue; }
+            if !keys.insert((origin.clone(), login.username.clone())) {
+                continue;
+            }
             let id = new_id()?;
-            if !valid_key(&id, &origin) || !login.valid() || !ids.insert(id.clone()) { return Err(Error::InvalidInput); }
-            if disk.records.len() == MAX_RECORDS { return Err(Error::Limit); }
+            if !valid_key(&id, &origin) || !login.valid() || !ids.insert(id.clone()) {
+                return Err(Error::InvalidInput);
+            }
+            if disk.records.len() == MAX_RECORDS {
+                return Err(Error::Limit);
+            }
             disk.records.push(self.seal_record(&id, &origin, &login)?);
         }
         let count = disk.records.len() - old;
-        if count > 0 { self.save(&disk)?; }
+        if count > 0 {
+            self.save(&disk)?;
+        }
         Ok(count)
     }
 
     pub(crate) fn delete(&self, id: &str, origin: &str) -> Result<bool, Error> {
-        if !valid_key(id, origin) { return Err(Error::InvalidInput); }
+        if !valid_key(id, origin) {
+            return Err(Error::InvalidInput);
+        }
         let (mut disk, _) = self.load()?;
         let old = disk.records.len();
         disk.records.retain(|r| r.id != id || r.origin != origin);
-        if old == disk.records.len() { return Ok(false); }
+        if old == disk.records.len() {
+            return Ok(false);
+        }
         self.save(&disk)?;
         Ok(true)
     }
@@ -218,6 +257,8 @@ impl<'a> Vault<'a> {
                 BackendError::Unavailable => Error::Unavailable,
                 BackendError::Rejected => Error::Corrupt,
             })?;
+        #[cfg(feature = "native-vault")]
+        let bytes = zeroize::Zeroizing::new(bytes);
         if bytes.len() > MAX_ENVELOPE {
             return Err(Error::Corrupt);
         }
@@ -241,6 +282,8 @@ impl<'a> Vault<'a> {
             login,
         })
         .map_err(|_| Error::SealFailed)?;
+        #[cfg(feature = "native-vault")]
+        let bytes = zeroize::Zeroizing::new(bytes);
         let blob = self.backend.seal(&bytes).map_err(|error| match error {
             BackendError::Unavailable => Error::Unavailable,
             BackendError::Rejected => Error::SealFailed,
@@ -292,7 +335,11 @@ impl<'a> Vault<'a> {
                 return Err(Error::Corrupt);
             }
             let login = self.open_record(record)?;
-            entries.push(Entry { id: record.id.clone(), origin: record.origin.clone(), login });
+            entries.push(Entry {
+                id: record.id.clone(),
+                origin: record.origin.clone(),
+                login,
+            });
         }
         Ok((disk, entries))
     }

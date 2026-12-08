@@ -67,6 +67,7 @@ unsafe extern "system" {
         flags: u32,
         console: *mut RawHandle,
     ) -> i32;
+    fn ResizePseudoConsole(console: RawHandle, size: Coord) -> i32;
     fn ClosePseudoConsole(console: RawHandle);
     fn InitializeProcThreadAttributeList(
         list: *mut c_void,
@@ -97,6 +98,7 @@ unsafe extern "system" {
         startup: *mut StartupInfoEx,
         process: *mut ProcessInfo,
     ) -> i32;
+    fn GetExitCodeProcess(process: RawHandle, code:*mut u32) -> i32;
     fn WaitForSingleObject(object: RawHandle, milliseconds: u32) -> u32;
     fn TerminateProcess(process: RawHandle, exit_code: u32) -> i32;
 }
@@ -185,13 +187,45 @@ fn executable(path: &Path) -> io::Result<PathBuf> {
     Ok(shell)
 }
 
+// CreateProcessW takes one command line. Quote each argv element using the CRT convention.
+fn command_line(application: &[u16], args: &[String]) -> io::Result<Vec<u16>> {
+    let quote = b'"' as u16;
+    let slash = b'\\' as u16;
+    let mut line = vec![quote];
+    line.extend_from_slice(&application[..application.len() - 1]);
+    line.push(quote);
+    for arg in args {
+        if arg.contains('\0') { return Err(io::ErrorKind::InvalidInput.into()); }
+        line.push(b' ' as u16);
+        if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
+            line.extend(arg.encode_utf16());
+            continue;
+        }
+        line.push(quote);
+        let mut escapes = 0;
+        for unit in arg.encode_utf16() {
+            if unit == slash { escapes += 1; continue; }
+            let count = if unit == quote { 2 * escapes + 1 } else { escapes };
+            line.extend(std::iter::repeat_n(slash, count));
+            line.push(unit);
+            escapes = 0;
+        }
+        line.extend(std::iter::repeat_n(slash, 2 * escapes));
+        line.push(quote);
+    }
+    line.push(0);
+    Ok(line)
+}
+
 pub struct TerminalSnapshot {
     pub text: String,
     pub running: bool,
+    pub code: Option<i64>,
 }
 
 pub struct Terminal {
     process: Option<Arc<OwnedHandle>>,
+    console: Arc<Mutex<Option<PseudoConsole>>>,
     input: Option<SyncSender<String>>,
     writer: Option<JoinHandle<()>>,
     reader: Option<JoinHandle<()>>,
@@ -205,21 +239,17 @@ impl Terminal {
             .into_iter()
             .filter_map(|key| std::env::var_os(key).map(|value| (key, value)))
             .collect();
-        Self::spawn(&profile.command, "", &profile.cwd, &env)
+        Self::spawn(&profile.command, &profile.args, &profile.cwd, &env)
     }
 
     fn spawn(
         shell: &Path,
-        fixed_args: &str,
+        args: &[String],
         cwd: &Path,
         env: &[(&str, std::ffi::OsString)],
     ) -> io::Result<Self> {
         let application = wide(shell.as_os_str())?;
-        let mut command = vec![u16::from(b'"')];
-        command.extend_from_slice(&application[..application.len() - 1]);
-        command.push(u16::from(b'"'));
-        command.extend(fixed_args.encode_utf16());
-        command.push(0);
+        let mut command = command_line(&application, args)?;
         let cwd = wide(cwd.as_os_str())?;
         // The static keys supplied by callers are ordered case-insensitively.
         let mut environment = Vec::new();
@@ -238,6 +268,7 @@ impl Terminal {
         let state = Arc::new(Mutex::new(TerminalSnapshot {
             text: String::new(),
             running: true,
+            code: None,
         }));
         let reader_state = Arc::clone(&state);
         // Keep draining on a separate thread even while ClosePseudoConsole runs.
@@ -276,6 +307,7 @@ impl Terminal {
         }
         let mut terminal = Self {
             process: None,
+            console: Arc::default(),
             input: None,
             writer: None,
             reader: Some(reader),
@@ -332,9 +364,14 @@ impl Terminal {
         drop(unsafe { OwnedHandle::from_raw_handle(process.thread) });
         let process = Arc::new(unsafe { OwnedHandle::from_raw_handle(process.process) });
         terminal.process = Some(Arc::clone(&process));
+        let slot = Arc::clone(&terminal.console);
+        *slot.lock().unwrap() = Some(console);
+        let exit = Arc::clone(&terminal.output);
         terminal.waiter = Some(thread::Builder::new().spawn(move || {
             unsafe { WaitForSingleObject(process.as_raw_handle(), u32::MAX) };
-            drop(console);
+            let mut code = 0;
+            if unsafe { GetExitCodeProcess(process.as_raw_handle(), &mut code) } != 0 { exit.lock().unwrap().code = Some(code.into()); }
+            slot.lock().unwrap().take();
         })?);
         Ok(terminal)
     }
@@ -345,11 +382,22 @@ impl Terminal {
         }
         let input = self.input.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
         input
-            .try_send(text.replace('\n', "\r"))
+            .try_send(text.to_owned())
             .map_err(|error| match error {
                 TrySendError::Full(_) => io::ErrorKind::WouldBlock.into(),
                 TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe.into(),
             })
+    }
+
+    pub fn resize(&self, cols:u16, rows:u16) -> io::Result<()> {
+        if !(2..=500).contains(&cols) || !(1..=300).contains(&rows) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let slot = self.console.lock().unwrap();
+        let console = slot.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
+        let hr = unsafe { ResizePseudoConsole(console.0, Coord { x:cols as i16, y:rows as i16 }) };
+        if hr < 0 { return Err(io::Error::other(format!("ResizePseudoConsole: {hr:#x}"))); }
+        Ok(())
     }
 
     pub fn poll(&self) -> TerminalSnapshot {
@@ -357,6 +405,7 @@ impl Terminal {
         TerminalSnapshot {
             text: std::mem::take(&mut output.text),
             running: output.running,
+            code: output.code,
         }
     }
 
@@ -375,6 +424,7 @@ impl Terminal {
                 unsafe { WaitForSingleObject(process.as_raw_handle(), u32::MAX) };
             }
         }
+        self.console.lock().unwrap().take();
         if let Some(writer) = self.writer.take() {
             let _ = writer.join();
         }
@@ -458,11 +508,13 @@ mod tests {
         assert!(executable(&invalid).is_err());
 
         let env = [("SystemRoot", root)];
-        assert!(Terminal::spawn(&invalid, "", &cwd, &env).is_err());
-        let mut terminal = Terminal::spawn(&cmd, " /d /q", &cwd, &env)?;
+        assert!(Terminal::spawn(&invalid, &[], &cwd, &env).is_err());
+        let mut terminal = Terminal::spawn(&cmd, &["/d".into(), "/q".into()], &cwd, &env)?;
         assert!(terminal.running());
         assert!(terminal.write(&"x".repeat(MAX_INPUT + 1)).is_err());
-        terminal.write("set OB_PROOF=proof\necho PTY_%OB_PROOF%\nexit\n")?;
+        terminal.resize(110, 39)?;
+        assert!(terminal.resize(0, 0).is_err());
+        terminal.write("set OB_PROOF=proof\recho PTY_%OB_PROOF%\rexit\r")?;
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut text = String::new();
         loop {
@@ -479,7 +531,7 @@ mod tests {
         terminal.close();
         assert!(terminal.write("closed").is_err());
 
-        let mut terminal = Terminal::spawn(&cmd, " /d /q", &cwd, &env)?;
+        let mut terminal = Terminal::spawn(&cmd, &["/d".into(), "/q".into()], &cwd, &env)?;
         terminal.close();
         terminal.close();
         assert!(!terminal.running());
@@ -491,6 +543,7 @@ mod tests {
         let state = Mutex::new(TerminalSnapshot {
             text: String::new(),
             running: true,
+            code: None,
         });
         assert_eq!(append_output(&state, b"a\xf0\x9f", false), 1);
         append_output(&state, b"\xf0\x9f\x90\x88\xff", false);

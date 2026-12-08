@@ -96,3 +96,31 @@ fn only_command_origins_serve_the_plugin_bridge() {
         None
     );
 }
+
+#[path = "../src/plugin_folder.rs"]
+mod plugin_folder;
+
+#[test]
+fn native_snapshot_matches_the_baseline_review_for_all_packaged_examples() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for id in ["clock-panel", "theme-graphite", "web-shortcuts"] {
+        let folder = root
+            .join("../../examples/plugins")
+            .join(id)
+            .canonicalize()
+            .unwrap();
+        let plugin = plugin_folder::read(&folder).unwrap();
+        let export = Command::new("node")
+            .arg(root.join("plugins/export.cjs"))
+            .arg(folder)
+            .output()
+            .unwrap();
+        assert!(export.status.success());
+        let bundle: serde_json::Value = serde_json::from_slice(&export.stdout).unwrap();
+        assert_eq!(plugin.id(), id);
+        assert_eq!(
+            plugin.fingerprint(),
+            bundle["review"]["hash"].as_str().unwrap()
+        );
+    }
+}

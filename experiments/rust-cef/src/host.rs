@@ -1,12 +1,15 @@
 #[path = "plugin_host.rs"]
 mod plugin_host;
+#[path = "terminal_sessions.rs"]
+mod terminal_sessions;
+#[path="bookmark_import/host.rs"]
+mod import_host;
 use crate::{assets, policy::*, spaces::{NormalSpace, NormalSpaceId, NormalSpaces, Pin, Tab}};
 use cef::{wrapper::message_router::*, *};
 use serde::{Deserialize, Serialize};
 use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc, sync::{Arc, Mutex}};
 #[cfg(feature = "native-vault")]
 use crate::vault_integration as vault;
-type ImportResult = Result<Option<crate::bookmark_import::Preview>, crate::bookmark_import::ImportError>;
 type PermissionRoute = (Rc<crate::permissions::State>, PermissionHandler);
 
 thread_local! {
@@ -18,14 +21,11 @@ thread_local! {
     pub static DATA_DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     pub static PREFERENCES: RefCell<crate::preferences::Preferences> = RefCell::new(crate::preferences::Preferences::default());
     pub static NOTES: RefCell<crate::notes::Notes> = RefCell::new(crate::notes::Notes::default());
+    pub static IDLE_ARCHIVE: RefCell<crate::archive::IdleArchive> = RefCell::new(crate::archive::IdleArchive::default());
     pub static ARCHIVE: RefCell<crate::archive::Archive> = RefCell::new(crate::archive::Archive::default());
     static DOWNLOADS: crate::downloads::Downloads = crate::downloads::Downloads::default();
-    static TERMINAL: RefCell<Option<(String, crate::terminal::Terminal)>> = const { RefCell::new(None) };
-    static TERMINAL_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
     static UPDATE: RefCell<crate::update_host::Update> = const { RefCell::new(crate::update_host::Update::new()) };
     static AGENT: RefCell<Option<crate::agent_bridge::AgentBridge>> = const { RefCell::new(None) };
-    static IMPORT_PICK: RefCell<Option<std::sync::mpsc::Receiver<ImportResult>>> = const { RefCell::new(None) };
-    static IMPORT_PREVIEW: RefCell<Option<crate::bookmark_import::Preview>> = const { RefCell::new(None) };
     #[cfg(feature = "native-vault")]
     static VAULT: RefCell<Option<vault::Integration>> = const { RefCell::new(None) };
     #[cfg(feature = "native-vault")]
@@ -35,39 +35,41 @@ thread_local! {
     #[cfg(feature = "native-vault")]
     static VAULT_RENDERER: vault::Renderer = vault::Renderer::default();
     static LAB: RefCell<Option<Lab>> = const { RefCell::new(None) };
+    static SHARED_CONTENT: RefCell<Option<RequestContext>> = const { RefCell::new(None) };
     static BROWSERS: Cell<usize> = const { Cell::new(0) };
     static INCOMING_URLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static DESTROYED: Cell<bool> = const { Cell::new(false) };
     static STATUS: Cell<i32> = const { Cell::new(0) };
 }
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 struct State {
     tab: usize,
-    split: bool,
+    pair: Option<[usize; 2]>,
     urls: Vec<String>,
     private_tabs: Vec<bool>,
     pinned_tabs: Vec<bool>,
 }
 
-const MAX_TABS: usize = 16;
+const MAX_LOOSE: usize = 200;
+const MAX_PINS: usize = 100;
 
 impl State {
+    fn visible(&self, tab: usize) -> bool {
+        self.pair.map_or(self.tab == tab, |pair| pair.contains(&tab))
+    }
+
     fn select(&mut self, tab: usize) -> Result<(), &'static str> {
         if tab >= self.urls.len() { return Err("Invalid tab"); }
         self.tab = tab;
-        // Split shows only the first two slots. Switching outside the pair exits it.
-        self.split &= tab < 2;
+        self.pair = self.pair.filter(|pair| pair.contains(&tab));
         Ok(())
     }
 
-    fn set_split(&mut self, enabled: bool) -> Result<(), &'static str> {
-        if enabled {
-            if self.urls.len() < 2 { return Err("Split requires two tabs"); }
-            if self.private_tabs.iter().take(2).any(|private| *private) { return Err("Private tabs cannot be split"); }
-            if self.tab >= 2 { self.tab = 0; }
-        }
-        self.split = enabled;
+    fn set_split(&mut self, other: usize) -> Result<(), &'static str> {
+        if other == self.tab || self.private_tabs.get(other) != Some(&false)
+            || self.private_tabs.get(self.tab) != Some(&false) { return Err("Invalid split tabs"); }
+        self.pair = Some([self.tab, other]);
         Ok(())
     }
 
@@ -79,14 +81,32 @@ impl State {
         Ok(())
     }
 
+    fn reorder(&mut self, from: usize, to: usize) {
+        let remap = |i| {
+            if i == from { to } else if from < i && i <= to { i - 1 }
+            else if to <= i && i < from { i + 1 } else { i }
+        };
+        self.tab = remap(self.tab);
+        self.pair = self.pair.map(|pair| pair.map(remap));
+        move_slot(&mut self.urls, from, to);
+        move_slot(&mut self.private_tabs, from, to);
+        move_slot(&mut self.pinned_tabs, from, to);
+    }
+
     fn close_tab(&mut self, tab: usize) -> Result<(), &'static str> {
         if tab >= self.urls.len() { return Err("Invalid tab"); }
         if self.urls.len() == 1 { return Err("Cannot close the last tab"); }
         self.urls.remove(tab);
         if tab < self.private_tabs.len() { self.private_tabs.remove(tab); }
         if tab < self.pinned_tabs.len() { self.pinned_tabs.remove(tab); }
-        // Closing exits split. Keep the active view or select the nearest surviving tab.
-        self.split = false;
+        if let Some(pair) = self.pair {
+            if pair.contains(&tab) {
+                self.tab = if tab == pair[0] { pair[1] } else { pair[0] };
+                self.pair = None;
+            } else {
+                self.pair = Some(pair.map(|i| i - usize::from(tab < i)));
+            }
+        }
         self.tab = (self.tab - usize::from(tab < self.tab)).min(self.urls.len() - 1);
         Ok(())
     }
@@ -94,6 +114,9 @@ impl State {
 
 #[derive(Default, Serialize)]
 struct NavigationState {
+    id: u64,
+    sleeping: bool,
+    failure: Option<&'static str>,
     url: String,
     title: String,
     back: bool,
@@ -101,8 +124,18 @@ struct NavigationState {
     zoom: Option<f64>,
 }
 
+fn move_slot<T>(items: &mut Vec<T>, from: usize, to: usize) {
+    let item = items.remove(from);
+    items.insert(to, item);
+}
+
 #[derive(Serialize)]
 struct ShellState<'a> {
+    split: bool,
+    can_add_tab: bool,
+    handoff_error: bool,
+    #[cfg(feature = "native-vault")]
+    vault_hint: Option<serde_json::Value>,
     plugin_panel: Option<String>,
     plugin_notice: String,
     #[serde(flatten)]
@@ -128,7 +161,7 @@ enum PageCommand {
     Reload(Browser),
     Find(Browser, String, bool, bool),
     StopFind(Browser),
-    Zoom(Browser, i32),
+    Zoom(Browser, i32, bool),
     Print(Browser),
 }
 
@@ -141,7 +174,7 @@ impl PageCommand {
             Self::Reload(browser) => browser.reload(),
             Self::Find(browser, text, forward, next) => crate::page_tools::find(&browser, &text, forward, next)?,
             Self::StopFind(browser) => crate::page_tools::stop_find(&browser),
-            Self::Zoom(browser, step) => { crate::page_tools::zoom(&browser, step)?; }
+            Self::Zoom(browser, step, private) => crate::page_tools::zoom::change(&browser, step, private)?,
             Self::Print(browser) => browser.host().ok_or("Page view unavailable")?.print(),
         }
         Ok(())
@@ -151,17 +184,29 @@ impl PageCommand {
 #[derive(Deserialize)]
 #[serde(tag = "action", content = "payload", rename_all = "snake_case", deny_unknown_fields)]
 enum Action {
+    Customize(crate::customize::Request),
+    CloneControl(crate::customize::Control),
     Plugin(plugin_host::Request),
     State {},
+    PreviewIssue { improvement: bool, portuguese: bool },
+    OpenIssue { body: String },
+    DiscardIssue {},
     PaletteOpen { from_page: bool },
     PaletteClose { restore: bool },
+    #[cfg(feature = "native-vault")]
+    VaultManage(vault::Request),
     VaultState {},
     VaultSave {},
     VaultFill {},
     Favorites {},
     FavoriteIcon { url: String },
+    BoostReview { url: String },
+    ApproveProposal { url: String, stamp: String },
     ApproveBoost { name: String, url: String, css: String },
     RevokeBoost { name: String, url: String },
+    DiscoverImportProfiles {},
+    ReadImportProfile { id: String },
+    ApplyBrowserImport { category: import_host::Category },
     ImportFavorites {},
     ImportFavoritesStatus {},
     ConfirmImportFavorites {},
@@ -173,14 +218,17 @@ enum Action {
     CreateSpace { name: String, private: bool },
     SwitchSpace { space: i64 },
     DeleteSpace { space: i64 },
-    TerminalState {},
+    TerminalState { session: Option<u64>, after: Option<u64> },
     TerminalProfiles {},
-    TerminalApprove { profile: String },
-    TerminalRevoke { profile: String },
-    TerminalOpen { profile: String },
-    TerminalWrite { text: String },
-    TerminalClose {},
-    UpdateCheck {},
+    TerminalApprove { profile: String, space:i64 },
+    TerminalRevoke { profile: String, space:i64 },
+    TerminalOpen { profile: String, space:i64 },
+    TerminalWrite { session:u64, text: String },
+    TerminalResize { session:u64, cols:u16, rows:u16 },
+    TerminalClose { session:u64 },
+    UpdateCheck { #[serde(default)] automatic: bool },
+    UpdateOpen {},
+    UpdateDismiss {},
     UpdateDownload {},
     UpdatePoll {},
     UpdateReveal {},
@@ -188,23 +236,42 @@ enum Action {
     AgentState {},
     AgentPrepare {},
     AgentApprove { token: String },
-    AgentAsk { text: String },
+    AgentAsk {
+        text: String,
+        #[serde(default, rename = "followUps")] follow_ups: Vec<crate::agent_bridge::FollowUp>,
+        #[serde(default, rename = "cloneFirst")] clone_first: bool,
+    },
     AgentCancel {},
     AgentUndo { change: String },
     AgentTake { id: u64 },
     History { query: String },
+    HistoryPage { query: String, #[serde(default)] offset: usize },
+    RemoveHistory { url: String, time: u64, query: String },
+    RemoveHistoryDay { start: u64, end: u64, query: String },
     ClearHistory {},
     Downloads {},
     CancelDownload { id: u32 },
     ShowDownload { id: u32 },
+    OpenDownload { id: u32 },
+    RemoveDownload { id: u32 },
+    ClearFinishedDownloads {},
     Permissions {},
     AnswerPermission(crate::permissions::Answer),
     SitePermissions {},
     RevokeSitePermissions { origin: String },
     Preferences {},
     SetPreferences(crate::preferences::Preferences),
-    Note {},
-    SetNote { url: String, text: String },
+    Note { name: String },
+    NotesList { #[serde(default)] query: String },
+    CreateNote { text: String, url: Option<String> },
+    RemoveNote { name: String, revision: String },
+    IdleList {},
+    IdleClear {},
+    IdleOpen { url: String, at: u64 },
+    ArchiveList {},
+    ArchiveClear {},
+    ArchiveOpen { url: String, space: i64 },
+    SetNote { name: String, revision: String, text: String },
     ReopenTab {},
     Navigate { url: String },
     Search { query: String },
@@ -219,8 +286,11 @@ enum Action {
     NewPrivateTab {},
     CloseTab { tab: usize },
     SetTabPinned { tab: usize, pinned: bool },
+    ReorderTab { id: u64, before: Option<u64>, pinned: bool },
+    SetSidebar { collapsed: bool },
     Select { tab: usize },
-    Split { enabled: bool },
+    Split { enabled: bool, other: Option<u64> },
+    Retry { id: u64 },
     Area(ContentArea),
 }
 
@@ -250,16 +320,29 @@ impl ContentArea {
     }
 }
 
+struct TabSlot {
+    id: u64,
+    live: Option<(BrowserView, OverlayController)>,
+    title: String,
+    last_used: std::time::Instant,
+    failure: Option<&'static str>,
+    played_audio: bool,
+}
+
+impl TabSlot {
+    fn new(title: String) -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), live: None, title,
+            last_used: std::time::Instant::now(), failure: None, played_audio: false }
+    }
+}
+
 struct LiveSpace {
     info: SpaceInfo,
     context: RequestContext,
     permissions: PermissionRoute,
     downloads: crate::downloads::Downloads,
-    views: Vec<BrowserView>,
-    panes: Vec<OverlayController>,
-    tab_permissions: Vec<Rc<crate::permissions::State>>,
-    tab_downloads: Vec<crate::downloads::Downloads>,
-    suspended: Vec<Option<Pin>>,
+    slots: Vec<TabSlot>,
     state: State,
 }
 
@@ -307,11 +390,12 @@ wrap_task! {
 }
 
 wrap_request_context_handler! {
-    struct ContextReady { task: Task }
+    struct ContextReady { task: Option<Task> }
     impl RequestContextHandler {
-        fn on_request_context_initialized(&self, _context: Option<&mut RequestContext>) {
+        fn on_request_context_initialized(&self, context: Option<&mut RequestContext>) {
+            if let Some(context) = context { crate::page_tools::apply_spellcheck(context); }
             // An in-memory context can notify inline, before the creating Lab call returns.
-            post_task(ThreadId::UI, Some(&mut self.task.clone()));
+            if let Some(mut task) = self.task.clone() { post_task(ThreadId::UI, Some(&mut task)); }
         }
     }
 }
@@ -319,51 +403,53 @@ wrap_request_context_handler! {
 impl LiveSpace {
     fn new(space: NormalSpace, private: bool, empty_tabs: usize, ready: Option<Box<dyn FnOnce()>>) -> Option<Self> {
         let mut settings = RequestContextSettings::default();
-        if !private && let Some(root) = DATA_DIR.with_borrow(Clone::clone) {
-            let path = root.join("chromium").join(format!("space-{}", space.id.0));
-            crate::private_dir(&path).ok()?;
+        let share = !private && PREFERENCES.with_borrow(|prefs| !prefs.session_per_space);
+        let space_dir = DATA_DIR.with_borrow(Clone::clone).filter(|_| !private)
+            .map(|root| root.join("chromium").join(if share { "shared".into() } else { format!("space-{}", space.id.0) }));
+        if let Some(path) = &space_dir {
+            crate::private_dir(path).ok()?;
             settings.cache_path = path.to_str()?.into();
         }
         let run = Rc::new(RefCell::new(None));
-        let mut handler = ready.as_ref().map(|_| ContextReady::new(ContextReadyTask::new(run.clone())));
-        let context = request_context_create_context(Some(&settings), handler.as_mut())?;
-        let permissions = crate::permissions::State::for_context(context.clone(), private)?;
+        let task = ready.as_ref().map(|_| ContextReadyTask::new(run.clone()));
+        let mut handler = ContextReady::new(task);
+        let context = if share {
+            SHARED_CONTENT.with_borrow_mut(|shared| {
+                if let Some(existing) = shared {
+                    return request_context_cef_create_context_shared(Some(existing), Some(&mut handler));
+                }
+                let first = request_context_create_context(Some(&settings), Some(&mut handler))?;
+                *shared = Some(first.clone());
+                Some(first)
+            })?
+        } else { request_context_create_context(Some(&settings), Some(&mut handler))? };
+        let permissions = crate::permissions::State::for_context(context.clone(), private, space_dir.as_deref(), share)?;
         *run.borrow_mut() = ready;
         let downloads = if private { crate::downloads::Downloads::default() } else { DOWNLOADS.with(Clone::clone) };
         let mut state = State::default();
-        let mut suspended = Vec::new();
+        let mut slots = Vec::new();
+        let restore = PREFERENCES.with_borrow(|p| p.restore_tabs);
         for (page, pinned, active) in space.pinned_tabs.into_iter().map(|pin| (pin, true, false))
-            .chain(space.tabs.into_iter().map(|tab| (Pin { url: tab.url, title: tab.title }, false, tab.active))) {
+            .chain(space.tabs.into_iter().filter(|_| restore).map(|tab| (Pin { url: tab.url, title: tab.title }, false, tab.active))) {
             if active { state.tab = state.urls.len(); }
             state.urls.push(page.url.clone());
             state.pinned_tabs.push(pinned);
-            suspended.push(Some(page));
+            slots.push(TabSlot::new(page.title));
         }
         if state.urls.is_empty() {
             state.urls.resize(empty_tabs, String::new());
             state.pinned_tabs.resize(empty_tabs, false);
-            suspended.resize(empty_tabs, None);
+            slots.resize_with(empty_tabs, || TabSlot::new(String::new()));
         }
         state.private_tabs.resize(state.urls.len(), private);
         Some(Self {
             info: SpaceInfo { id: space.id.0, name: space.name, color: space.color, private },
-            tab_permissions: vec![permissions.0.clone(); state.urls.len()],
-            tab_downloads: vec![downloads.clone(); state.urls.len()],
-            context, permissions, downloads, views: Vec::new(), panes: Vec::new(), suspended, state,
+            context, permissions, downloads, slots, state,
         })
     }
 
-    fn attach(&mut self, window: &Window) -> Result<(), &'static str> {
-        while self.views.len() < self.state.urls.len() {
-            let (view, pane) = self.make_tab(window)?;
-            self.views.push(view);
-            self.panes.push(pane);
-        }
-        Ok(())
-    }
-
-    fn make_tab(&mut self, window: &Window) -> Result<(BrowserView, OverlayController), &'static str> {
-        let view = site_view(&mut self.context, self.info.private, &self.permissions, self.downloads.clone())
+    fn make_tab(&mut self, window: &Window, url: &str) -> Result<(BrowserView, OverlayController), &'static str> {
+        let view = site_view(&mut self.context, self.info.private, &self.permissions, self.downloads.clone(), url)
             .ok_or("Cannot create tab view")?;
         let pane = window.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1)
             .ok_or("Cannot attach tab view")?;
@@ -372,48 +458,74 @@ impl LiveSpace {
     }
 
     fn content_browser(&self, tab: usize) -> Option<Browser> {
-        self.views.get(tab)?.browser()
+        self.slots.get(tab)?.live.as_ref()?.0.browser()
     }
 
-    fn new_tab(&mut self, window: &Window) -> Result<(), &'static str> {
-        if self.state.urls.len() >= MAX_TABS { return Err("Tab limit reached"); }
-        let (view, pane) = self.make_tab(window)?;
-        self.views.push(view);
-        self.panes.push(pane);
-        self.state.tab = self.state.urls.len();
-        self.state.urls.push(String::new());
-        self.state.private_tabs.push(self.info.private);
-        self.state.pinned_tabs.push(false);
-        self.tab_permissions.push(self.permissions.0.clone());
-        self.tab_downloads.push(self.downloads.clone());
-        self.suspended.push(None);
-        self.state.split = false;
+    fn browser_tab(&self, id: i32) -> Option<usize> {
+        (0..self.slots.len()).find(|&i| self.content_browser(i).is_some_and(|b| b.identifier() == id))
+    }
+
+    fn wake(&mut self, window: &Window, tab: usize) -> Result<(), &'static str> {
+        if self.slots[tab].live.is_none() {
+            let url = self.state.urls[tab].clone();
+            self.slots[tab].live = Some(self.make_tab(window, &url)?);
+        }
+        self.slots[tab].last_used = std::time::Instant::now();
         Ok(())
+    }
+
+    fn touch_visible(&mut self) {
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            if self.state.visible(i) { slot.last_used = std::time::Instant::now(); }
+        }
+    }
+
+    fn select(&mut self, window: &Window, tab: usize) -> Result<(), &'static str> {
+        if tab >= self.slots.len() { return Err("Invalid tab"); }
+        self.wake(window, tab)?;
+        self.touch_visible();
+        self.state.select(tab)
+    }
+
+    fn push_tab(&mut self, page: Pin, pinned: bool) {
+        self.slots.push(TabSlot::new(page.title));
+        self.state.urls.push(page.url);
+        self.state.private_tabs.push(self.info.private);
+        self.state.pinned_tabs.push(pinned);
+    }
+
+    fn new_tab(&mut self, window: &Window, page: Pin) -> Result<(), &'static str> {
+        let live = self.make_tab(window, &page.url)?;
+        self.touch_visible();
+        self.state.tab = self.slots.len();
+        self.state.pair = None;
+        self.push_tab(page, false);
+        self.slots[self.state.tab].live = Some(live);
+        Ok(())
+    }
+
+    fn page_at(&self, index: usize) -> Option<Pin> {
+        let slot = self.slots.get(index)?;
+        let browser = self.content_browser(index);
+        let entry = browser.as_ref().and_then(|b| b.host()?.visible_navigation_entry());
+        let live_url = browser.and_then(|b| b.main_frame()).and_then(|f| web_url(&CefString::from(&f.url()).to_string()));
+        let url = if slot.failure.is_some() { None } else { live_url }.or_else(|| web_url(&self.state.urls[index]))?;
+        let title = entry.filter(|e| web_url(&CefString::from(&e.url()).to_string()).as_ref() == Some(&url))
+            .map(|e| CefString::from(&e.title()).to_string()).filter(|t| !t.is_empty()).unwrap_or_else(|| slot.title.clone());
+        let mut units = 0;
+        let title = title.chars().take_while(|c| { units += c.len_utf16(); units <= 200 }).collect();
+        Some(Pin { url, title })
     }
 
     fn snapshot(&self) -> NormalSpace {
         debug_assert!(!self.info.private);
         let mut pinned_tabs = Vec::new();
         let mut tabs = Vec::new();
-        for (index, saved) in self.suspended.iter().enumerate() {
-            let page = saved.clone().or_else(|| {
-                let browser = self.content_browser(index)?;
-                let frame = browser.main_frame()?;
-                let url = web_url(&CefString::from(&frame.url()).to_string())
-                    .or_else(|| web_url(&self.state.urls[index]))?;
-                let title = browser.host().and_then(|host| host.visible_navigation_entry())
-                    .map(|entry| CefString::from(&entry.title()).to_string()).unwrap_or_default();
-                let mut length = 0;
-                let title = title.chars().take_while(|ch| {
-                    length += ch.len_utf16();
-                    length <= 200
-                }).collect();
-                Some(Pin { url, title })
-            });
-            if let Some(page) = page {
+        for index in 0..self.slots.len() {
+            if let Some(page) = self.page_at(index) {
                 if self.state.pinned_tabs[index] {
                     pinned_tabs.push(page);
-                } else {
+                } else if PREFERENCES.with_borrow(|p| p.restore_tabs) {
                     tabs.push(Tab { url: page.url, title: page.title, active: index == self.state.tab });
                 }
             }
@@ -422,16 +534,10 @@ impl LiveSpace {
             color: self.info.color.clone(), pinned_tabs, tabs }
     }
 
-    fn wake(&mut self, tab: usize) -> Result<Option<PageCommand>, &'static str> {
-        let Some(page) = self.suspended.get(tab).and_then(Option::as_ref) else { return Ok(None) };
-        let frame = self.content_browser(tab).and_then(|browser| browser.main_frame()).ok_or("Page view unavailable")?;
-        let url = CefString::from(page.url.as_str());
-        self.suspended[tab] = None;
-        Ok(Some(PageCommand::Load(frame, url)))
-    }
 }
 
 struct Lab {
+    handoff_error: bool,
     shell: BrowserView,
     palette_open: bool,
     palette_page: Option<i32>,
@@ -463,9 +569,26 @@ impl Lab {
         self.active.content_browser(tab)
     }
 
+    fn visible_page(&self, source: &Browser) -> Option<usize> {
+        self.active.slots.iter().position(|slot| slot.live.as_ref().is_some_and(|(view, pane)|
+            pane.is_visible() != 0 && view.browser().is_some_and(|b| b.identifier() == source.identifier())))
+    }
+
+    fn retry(&mut self, tab: usize) -> Result<PageCommand, &'static str> {
+        if self.active.slots[tab].failure.is_none() { return Err("No failed page"); }
+        let url = web_url(&self.active.state.urls[tab]).ok_or("Invalid retry address")?;
+        let browser = self.content_browser(tab).ok_or("Page unavailable")?;
+        self.active.slots[tab].failure = None;
+        Ok(PageCommand::Load(browser.main_frame().ok_or("Page frame unavailable")?, url.as_str().into()))
+    }
+
     fn live_url(&self, tab: usize) -> Option<String> {
         let frame = self.content_browser(tab)?.main_frame()?;
         web_url(&CefString::from(&frame.url()).to_string())
+    }
+
+    fn live_spaces_mut(&mut self) -> impl Iterator<Item = &mut LiveSpace> {
+        std::iter::once(&mut self.active).chain(&mut self.inactive)
     }
 
     fn live_spaces(&self) -> impl Iterator<Item = &LiveSpace> {
@@ -473,17 +596,28 @@ impl Lab {
     }
 
     fn check_slots(&self, count: usize) -> Result<(), &'static str> {
-        if self.live_spaces().map(|space| space.state.urls.len()).sum::<usize>()
-            + usize::from(self.pending_space.is_some()) + count > 200 {
+        if self.live_spaces().map(|space| space.state.pinned_tabs.iter().filter(|pin| !**pin).count()).sum::<usize>()
+            + usize::from(self.pending_space.is_some()) + count > MAX_LOOSE {
             return Err("Total tab limit reached");
         }
         Ok(())
     }
 
+    fn pin_tab(&mut self, tab: usize, pinned: bool) -> Result<(), &'static str> {
+        let web_page = self.active.page_at(tab).is_some();
+        if self.active.state.pinned_tabs.get(tab) == Some(&!pinned) {
+            if pinned && self.active.state.pinned_tabs.iter().filter(|p| **p).count() >= MAX_PINS {
+                return Err("Too many pinned tabs");
+            }
+            if !pinned { self.check_slots(1)?; }
+        }
+        self.active.state.set_tab_pinned(tab, pinned, web_page)
+    }
+
     fn new_tab(&mut self) -> Result<(), &'static str> {
         self.check_slots(1)?;
         let window = self.window().ok_or("Window unavailable")?;
-        self.active.new_tab(&window)
+        self.active.new_tab(&window, Pin { url: String::new(), title: String::new() })
     }
 
     fn prepare_space(&mut self, name: &str, private: bool, ready: Option<Box<dyn FnOnce()>>) -> Result<(), &'static str> {
@@ -504,13 +638,15 @@ impl Lab {
     fn activate_prepared_space(&mut self) -> Result<(), &'static str> {
         let mut space = self.pending_space.take().ok_or("Space unavailable")?;
         let window = self.window().ok_or("Window unavailable")?;
-        space.attach(&window)?;
+        space.wake(&window, space.state.tab)?;
         self.activate(space);
         Ok(())
     }
 
     fn activate(&mut self, space: LiveSpace) {
-        for pane in &self.active.panes { pane.set_visible(0); }
+        self.active.touch_visible();
+        for (_, pane) in self.active.slots.iter().filter_map(|slot| slot.live.as_ref()) { pane.set_visible(0); }
+        self.active.state.pair = None;
         if !space.info.private { self.last_normal = NormalSpaceId(space.info.id); }
         self.inactive.push(std::mem::replace(&mut self.active, space));
     }
@@ -520,11 +656,10 @@ impl Lab {
         let index = self.inactive.iter().position(|space| space.info.id == id).ok_or("Unknown space")?;
         let window = self.window().ok_or("Window unavailable")?;
         let space = &mut self.inactive[index];
-        space.attach(&window)?;
-        let navigation = space.wake(space.state.tab)?;
+        space.wake(&window, space.state.tab)?;
         let space = self.inactive.remove(index);
         self.activate(space);
-        Ok(navigation)
+        Ok(None)
     }
 
     fn delete_space(&mut self, id: i64) -> Result<(LiveSpace, Option<PageCommand>), &'static str> {
@@ -541,7 +676,7 @@ impl Lab {
                 let window = self.window().ok_or("Window unavailable")?;
                 let fallback = self.inactive.iter_mut()
                     .find(|space| Some(space.info.id) == replacement).ok_or("Unknown space")?;
-                fallback.attach(&window)?;
+                fallback.wake(&window, fallback.state.tab)?;
             }
             let mut snapshot = self.normal_snapshot();
             snapshot.spaces.retain(|space| space.id.0 != id);
@@ -553,6 +688,7 @@ impl Lab {
                 match std::fs::File::create_new(marker) {
                     Ok(_) => {}
                     Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                     Err(error) => return Err(error),
                 }
                 crate::spaces::save(root, &snapshot)
@@ -598,51 +734,49 @@ impl Lab {
         let urls: Vec<_> = space.pinned_tabs.into_iter().map(|pin| (pin, true, false))
             .chain(space.tabs.into_iter().map(|tab| (crate::spaces::Pin { url: tab.url, title: tab.title }, false, tab.active))).collect();
         if urls.is_empty() { return Err("The saved space has no open pages"); }
-        if self.active.state.urls.len() + urls.len() > MAX_TABS { return Err("The saved space exceeds the remaining tab slots"); }
+        let pins = urls.iter().filter(|(_, pinned, _)| *pinned).count();
+        if pins + self.active.state.pinned_tabs.iter().filter(|p| **p).count() > MAX_PINS {
+            return Err("Too many pinned tabs");
+        }
         if urls.iter().any(|(page, _, _)| web_url(&page.url).is_none()) { return Err("Invalid saved URL"); }
-        self.check_slots(urls.len())?;
+        self.check_slots(urls.len() - pins)?;
         let active = urls.iter().position(|(_, _, active)| *active).unwrap_or(0);
         let window = self.window().ok_or("Window unavailable")?;
-        let mut tabs: Vec<(BrowserView, OverlayController, crate::spaces::Pin, bool)> = Vec::new();
-        for (page, pinned, _) in urls {
-            let Ok((view, pane)) = self.active.make_tab(&window) else {
-                for (_, pane, _, _) in tabs { pane.destroy(); }
-                return Err("Cannot restore tab view");
-            };
-            tabs.push((view, pane, page, pinned));
-        }
-        let index = self.active.state.urls.len() + active;
-        for (view, pane, page, pinned) in tabs {
-            self.active.views.push(view);
-            self.active.panes.push(pane);
-            self.active.state.urls.push(page.url.clone());
-            self.active.state.private_tabs.push(false);
-            self.active.state.pinned_tabs.push(pinned);
-            self.active.tab_permissions.push(self.active.permissions.0.clone());
-            self.active.tab_downloads.push(self.active.downloads.clone());
-            self.active.suspended.push(Some(page));
-        }
-        self.active.state.split = false;
+        let live = self.active.make_tab(&window, &urls[active].0.url)?;
+        let index = self.active.slots.len() + active;
+        self.active.touch_visible();
+        for (page, pinned, _) in urls { self.active.push_tab(page, pinned); }
+        self.active.state.pair = None;
         self.active.state.select(index)?;
-        self.active.wake(index)
+        self.active.slots[index].live = Some(live);
+        Ok(None)
     }
 
     fn shell_state(&self) -> Result<String, &'static str> {
         let navigation = (0..self.active.state.urls.len()).map(|tab| {
-            let Some(browser) = self.content_browser(tab) else { return NavigationState::default() };
+            let slot = &self.active.slots[tab];
+            let base = NavigationState { id: slot.id, sleeping: slot.live.is_none(), failure: slot.failure,
+                title: slot.title.clone(), url: self.active.state.urls[tab].clone(), ..Default::default() };
+            let Some(browser) = self.content_browser(tab) else { return base };
             let url = browser.main_frame()
                 .and_then(|frame| web_url(&CefString::from(&frame.url()).to_string()))
-                .unwrap_or_default();
+                .filter(|_| slot.failure.is_none()).unwrap_or_else(|| base.url.clone());
             let zoom = browser.host().map(|host| 1.2_f64.powf(host.zoom_level())).filter(|value| value.is_finite());
             let title = browser.host().and_then(|host| host.visible_navigation_entry())
                 .filter(|entry| web_url(&CefString::from(&entry.url()).to_string()).as_ref() == Some(&url))
                 .map(|entry| CefString::from(&entry.title()).to_string().chars().take(256).collect())
-                .unwrap_or_default();
-            NavigationState { url, title, back: browser.can_go_back() != 0, forward: browser.can_go_forward() != 0, zoom }
+                .filter(|t: &String| !t.is_empty()).unwrap_or_else(|| base.title.clone());
+            NavigationState { url, title, back: browser.can_go_back() != 0, forward: browser.can_go_forward() != 0, zoom, ..base }
         }).collect();
         let mut spaces: Vec<_> = self.live_spaces().map(|space| space.info.clone()).collect();
         spaces.sort_by_key(|space| space.id);
-        serde_json::to_string(&ShellState { plugin_panel: plugin_host::panel_name(), plugin_notice: plugin_host::notice(), state: &self.active.state, navigation, active_space: self.active.info.id,
+        serde_json::to_string(&ShellState {
+            split: self.active.state.pair.is_some(), can_add_tab: self.check_slots(1).is_ok(), handoff_error: self.handoff_error,
+            #[cfg(feature = "native-vault")]
+            vault_hint: if plugin_host::panel_open() || self.active.info.private || self.active.state.private_tabs.get(self.active.state.tab) != Some(&false) { None } else {
+                self.content_browser(self.active.state.tab).and_then(|b| VAULT.with_borrow(|slot| Some(slot.as_ref()?.hint(&b))))
+            },
+            plugin_panel: plugin_host::panel_name(), plugin_notice: plugin_host::notice(), state: &self.active.state, navigation, active_space: self.active.info.id,
             spaces, favorites_writable: self.favorites_writable && !self.active.info.private }).map_err(|_| "Cannot encode state")
     }
 
@@ -656,15 +790,16 @@ impl Lab {
         );
         let area = if self.palette_open { Rect::default() } else { area };
         let panel = plugin_host::layout(&area);
-        let left = if self.active.state.split { area.width / 2 } else { area.width };
-        for (tab, pane) in self.active.panes.iter().enumerate() {
-            let offset = if self.active.state.split && tab == 1 { left } else { 0 };
-            let width = if self.active.state.split && tab == 1 { area.width - left } else { left };
+        let left = if self.active.state.pair.is_some() { area.width / 2 } else { area.width };
+        for (tab, slot) in self.active.slots.iter().enumerate() {
+            let Some((_, pane)) = &slot.live else { continue };
+            let offset = if self.active.state.pair.is_some_and(|pair| pair[1] == tab) { left } else { 0 };
+            let width = if self.active.state.pair.is_some_and(|pair| pair[1] == tab) { area.width - left } else { left };
             let has_area = width > 0 && area.height > 0;
             if has_area {
                 pane.set_bounds(Some(&Rect { x: area.x + offset, y: area.y, width, height: area.height }));
             }
-            pane.set_visible(i32::from(!panel && has_area && !self.active.state.urls[tab].is_empty() && (if self.active.state.split { tab < 2 } else { self.active.state.tab == tab })));
+            pane.set_visible(i32::from(!panel && has_area && !self.active.state.urls[tab].is_empty() && slot.failure.is_none() && self.active.state.visible(tab)));
         }
     }
 }
@@ -684,13 +819,59 @@ fn shell_action(browser: Option<Browser>, frame: Option<Frame>, request: &str) -
     if !actual_shell_sender(&browser, &frame) { return Err("Unexpected sender"); }
     if request.len() > 128 * 1024 { return Err("Request too large"); }
     let action = serde_json::from_str::<Action>(request).map_err(|_| "Unknown action or invalid payload")?;
-    if request.len() > 8192 && !matches!(action, Action::SetNote { .. } | Action::ApproveBoost { .. }) {
+    #[cfg(feature = "native-vault")]
+    if matches!(action, Action::VaultManage(vault::Request::Edit { .. })) { return Ok(action); }
+    if request.len() > 8192 && !matches!(action, Action::AgentAsk { .. } | Action::Navigate { .. } | Action::TerminalWrite { .. } | Action::SetNote { .. } | Action::CreateNote { .. } | Action::ApproveBoost { .. } | Action::Customize(crate::customize::Request::Save { .. })) {
         return Err("Request too large");
     }
     Ok(action)
 }
 
+fn install_preferences(lab:&mut Lab, preferences:crate::preferences::Preferences) -> Result<(), &'static str> {
+    let restore = preferences.restore_tabs;
+    let previous = PREFERENCES.with(|slot| slot.replace(preferences));
+    if !restore && previous.restore_tabs {
+        strip_loose_tabs(&mut lab.session);
+        lab.persist_spaces().map_err(|_| "Cannot save tab restoration preference")?;
+    }
+    #[cfg(feature = "native-vault")]
+    PREFERENCES.with_borrow(|p| {
+        if previous.password_manager != p.password_manager {
+            VAULT.with_borrow_mut(|s| { if let Some(v) = s { v.set_enabled(p.password_manager); } });
+        }
+    });
+    if PREFERENCES.with_borrow(|p| previous.spellcheck != p.spellcheck || previous.language != p.language) {
+        for space in lab.live_spaces().chain(&lab.pending_space) {
+            crate::page_tools::apply_spellcheck(&space.context);
+        }
+    }
+    if PREFERENCES.with_borrow(|p| previous.agent_provider != p.agent_provider) {
+        let _ = AGENT.with(|slot| slot.take());
+    }
+    Ok(())
+}
+
 fn command(action: Action) -> Result<String, &'static str> {
+    if let Action::CloneControl(control) = action {
+        if !LAB.with_borrow(|lab| lab.as_ref().is_some_and(|lab| !lab.active.info.private)) {
+            return Err("Clone controls unavailable");
+        }
+        use crate::customize::Control;
+        let action = match control {
+            Control::State {} => None, Control::Back {} => Some(Action::Back {}),
+            Control::Forward {} => Some(Action::Forward {}), Control::Reload {} => Some(Action::Reload {}),
+            Control::NewTab {} => Some(Action::NewTab {}), Control::Select { tab } => Some(Action::Select { tab }),
+            Control::Navigate { url } => Some(Action::Navigate { url }),
+            Control::Close {} => LAB.with_borrow(|lab| lab.as_ref().map(|l| Action::CloseTab {tab:l.active.state.tab})),
+        };
+        if let Some(action) = action { command(action)?; }
+        return LAB.with_borrow(|lab| {
+            let lab = lab.as_ref().ok_or("Window unavailable")?;
+            Ok(serde_json::json!({"tab":lab.active.state.tab,"count":lab.active.state.urls.len()}).to_string())
+        });
+    }
+    #[cfg(feature = "native-vault")]
+    if matches!(action, Action::State {} | Action::VaultState {}) { poll_vault(); }
     if let Action::Plugin(request) = action { return plugin_host::handle(request); }
     if matches!(action, Action::SwitchSpace{..} | Action::CreateSpace{..} | Action::NewPrivateTab{} | Action::DeleteSpace{..}) {
         plugin_host::clear();
@@ -698,7 +879,9 @@ fn command(action: Action) -> Result<String, &'static str> {
         plugin_host::close_panel();
     }
     match action {
-        Action::VaultState {} => return Ok(format!(r#"{{"available":{}}}"#, vault_available())),
+        #[cfg(feature = "native-vault")]
+        Action::VaultManage(request) => return vault_manage(request),
+        Action::VaultState {} => return Ok(vault_state()),
         Action::VaultSave {} | Action::VaultFill {} =>
             return Ok(format!(r#"{{"accepted":{}}}"#, request_vault(matches!(action, Action::VaultSave {})))),
         _ => {}
@@ -706,25 +889,48 @@ fn command(action: Action) -> Result<String, &'static str> {
     #[cfg(feature = "native-vault")]
     let previous_vault_browser = active_vault_browser().map(|browser| browser.identifier());
     let mut navigation = None;
-    let mut second_navigation = None;
     let mut closed = None;
     let mut deleted = None;
     let mut answer = None;
     let response = LAB.with_borrow_mut(|lab| {
         let lab = lab.as_mut().ok_or("Window unavailable")?;
         let save_normal = !lab.active.info.private && matches!(action,
-            Action::CloseTab { .. } | Action::RestoreSession { .. } | Action::ReopenTab {} |
-            Action::Select { .. } | Action::Split { .. } | Action::SetTabPinned { .. });
+            Action::CloseTab { .. } | Action::RestoreSession { .. } | Action::ReopenTab {} | Action::ArchiveOpen { .. } |
+            Action::Select { .. } | Action::Split { .. } | Action::SetTabPinned { .. } | Action::ReorderTab { .. });
         let previous_normal = lab.last_normal;
         let mut save_metadata = false;
         match action {
             Action::State {} => return lab.shell_state(),
+            Action::PreviewIssue { improvement, portuguese } => return Ok(crate::help::preview(improvement, portuguese)),
+            Action::DiscardIssue {} => { crate::help::discard(); return Ok("null".into()); }
+            Action::OpenIssue { body } => {
+                let url = crate::help::consume(&body).ok_or("Review the issue first")?;
+                crate::help::open(&url).map_err(|_| "Cannot open system browser")?;
+                return Ok("true".into());
+            }
+            Action::CloneControl(_) => unreachable!(),
+            Action::Customize(request) => {
+                if lab.active.info.private { return Err("Customization unavailable in private space"); }
+                if AGENT.with_borrow(|bridge| bridge.as_ref().is_some_and(|b| b.pending())) {
+                    return Err("Wait for the agent before changing customization files");
+                }
+                let root = DATA_DIR.with_borrow(Clone::clone).ok_or("No CEF data directory")?;
+                let result=crate::customize::handle(&root, request).map_err(|_| "Could not apply interface customization")?;
+                let mut state:serde_json::Value=serde_json::from_str(&result).map_err(|_| "Invalid customization state")?;
+                match crate::customize::effective_preferences(&root) {
+                    Ok(prefs) => {
+                        state["preferences"]=serde_json::to_value(&prefs).map_err(|_| "Invalid preferences")?;
+                        if PREFERENCES.with_borrow(|current|current!=&prefs) { install_preferences(lab,prefs)?; }
+                    }
+                    Err(_) => state["invalid"]=true.into(),
+                }
+                return Ok(state.to_string());
+            }
             Action::PaletteOpen { from_page } => {
                 if !lab.palette_open {
                     if from_page {
-                        let tab = lab.active.views.iter().enumerate().position(|(tab, view)|
-                            lab.active.panes[tab].is_visible() != 0 && view.browser().is_some_and(|b| Some(b.identifier()) == lab.palette_page)
-                        ).ok_or("Command bar source is no longer visible")?;
+                        let tab = lab.active.slots.iter().position(|s| s.live.as_ref().is_some_and(|(v,p)|
+                            p.is_visible() != 0 && v.browser().is_some_and(|b| Some(b.identifier()) == lab.palette_page))).ok_or("Command bar source is no longer visible")?;
                         lab.active.state.select(tab)?;
                     } else {
                         lab.palette_page = None;
@@ -732,13 +938,25 @@ fn command(action: Action) -> Result<String, &'static str> {
                     lab.palette_open = true;
                     lab.shell.request_focus();
                 }
+                if let Some(window) = lab.window() { lab.layout(&window); }
+                let mut tabs = Vec::new();
+                if !lab.active.info.private {
+                    for space in lab.inactive.iter().filter(|space| !space.info.private) {
+                        for tab in 0..space.state.urls.len() {
+                            if !space.state.private_tabs[tab] && let Some(page) = space.page_at(tab) {
+                                tabs.push(serde_json::json!({"space": space.info.id, "tab": tab, "url": page.url, "title": page.title}));
+                            }
+                        }
+                    }
+                }
+                return Ok(format!(r#"{{"state":{},"tabs":{}}}"#, lab.shell_state()?, serde_json::Value::Array(tabs)));
             }
             Action::PaletteClose { restore } => {
                 lab.palette_open = false;
                 if let Some(window) = lab.window() { lab.layout(&window); }
                 let origin = lab.palette_page.take();
                 if restore && let Some(id) = origin {
-                    for (view, pane) in lab.active.views.iter().zip(&lab.active.panes) {
+                    for (view, pane) in lab.active.slots.iter().filter_map(|s| s.live.as_ref()) {
                         if pane.is_visible() != 0 && view.browser().is_some_and(|b| b.identifier() == id) {
                             view.request_focus();
                             return Ok("true".into());
@@ -748,6 +966,8 @@ fn command(action: Action) -> Result<String, &'static str> {
                 return Ok("false".into());
             }
             Action::Plugin(_) => unreachable!(),
+            #[cfg(feature = "native-vault")]
+            Action::VaultManage(_) => unreachable!(),
             Action::VaultState {} | Action::VaultSave {} | Action::VaultFill {} => unreachable!(),
             Action::FavoriteIcon { url } => {
                 let known = lab.favorites.as_ref().and_then(|v| v["items"].as_array())
@@ -758,6 +978,20 @@ fn command(action: Action) -> Result<String, &'static str> {
             }
             Action::Favorites {} => {
                 return serde_json::to_string(&lab.favorites).map_err(|_| "Cannot encode favorites");
+            }
+            Action::BoostReview { ref url } | Action::ApproveProposal { ref url, .. } => {
+                let tab=lab.active.state.tab;
+                if lab.active.info.private || lab.active.state.private_tabs[tab] || lab.live_url(tab).as_ref()!=Some(url) {
+                    return Err("Boost requires the reviewed normal page");
+                }
+                let root=DATA_DIR.with_borrow(Clone::clone).ok_or("No CEF data directory")?;
+                let mut store=crate::boosts::Store::profile(&root).map_err(|_| "Cannot open boosts")?;
+                if let Action::ApproveProposal { ref stamp,.. }=action {
+                    store.approve_review(&root,url,stamp).map_err(|_| "Boost changed; review again")?;
+                    navigation=Some(PageCommand::Reload(lab.content_browser(tab).ok_or("Page unavailable")?));
+                    return Ok("true".into());
+                }
+                return store.review(&root,url).map(|v|v.to_string()).map_err(|_| "Could not list boost proposals");
             }
             Action::ApproveBoost { ref name, ref url, .. } | Action::RevokeBoost { ref name, ref url } => {
                 let tab = lab.active.state.tab;
@@ -777,50 +1011,9 @@ fn command(action: Action) -> Result<String, &'static str> {
                 navigation = Some(PageCommand::Reload(lab.content_browser(tab).ok_or("Page view unavailable")?));
                 return Ok("null".into());
             }
-            Action::CancelImportFavorites {} => {
-                IMPORT_PICK.with_borrow_mut(|slot| { slot.take(); });
-                IMPORT_PREVIEW.with_borrow_mut(|slot| { slot.take(); });
-                return Ok("null".into());
-            }
-            Action::ImportFavorites {} | Action::ImportFavoritesStatus {} | Action::ConfirmImportFavorites {} => {
-                if lab.active.state.private_tabs[lab.active.state.tab] || std::env::var_os("OWNBROWSE_CEF_FAVORITES").is_some() {
-                    return Err("Import unavailable in this context");
-                }
-                let dir = DATA_DIR.with_borrow(Clone::clone).ok_or("Select a dedicated CEF data directory first")?;
-                match action {
-                    Action::ImportFavorites {} => {
-                        if IMPORT_PICK.with_borrow(Option::is_some) || IMPORT_PREVIEW.with_borrow(Option::is_some) {
-                            return Err("An import is already open");
-                        }
-                        let host = lab.shell.browser().and_then(|browser| browser.host()).ok_or("Shell unavailable")?;
-                        let (tx, rx) = std::sync::mpsc::channel();
-                        IMPORT_PICK.with_borrow_mut(|slot| *slot = Some(rx));
-                        crate::bookmark_import::pick(&host, move |result| { let _ = tx.send(result); });
-                        return Ok("null".into());
-                    }
-                    Action::ImportFavoritesStatus {} => {
-                        let result = IMPORT_PICK.with_borrow(|slot| slot.as_ref().map(|rx| rx.try_recv()));
-                        match result {
-                            Some(Err(std::sync::mpsc::TryRecvError::Empty)) => return Ok(r#"{"pending":true}"#.into()),
-                            _ => IMPORT_PICK.with_borrow_mut(|slot| { slot.take(); }),
-                        }
-                        if let Some(Ok(Ok(Some(preview)))) = result {
-                            IMPORT_PREVIEW.with_borrow_mut(|slot| *slot = Some(preview));
-                        } else if matches!(result, Some(Ok(Err(_)) | Err(_))) {
-                            return Err("Cannot read the selected bookmarks export");
-                        }
-                        return IMPORT_PREVIEW.with_borrow(|slot| serde_json::to_string(&slot.as_ref()
-                            .map(|preview| serde_json::json!({"count":preview.count(),"folderCount":preview.folder_count(),"sample":preview.sample()})))
-                            .map_err(|_| "Cannot encode import preview"));
-                    }
-                    _ => {
-                        let preview = IMPORT_PREVIEW.with_borrow_mut(Option::take).ok_or("No import to confirm")?;
-                        lab.favorites = Some(preview.confirm(&dir).map_err(|_| "Cannot save imported favorites")?);
-                        lab.favorites_writable = true;
-                        return serde_json::to_string(&lab.favorites).map_err(|_| "Cannot encode favorites");
-                    }
-                }
-            }
+            Action::ImportFavorites {} | Action::ImportFavoritesStatus {} | Action::ConfirmImportFavorites {}
+            | Action::CancelImportFavorites {} | Action::DiscoverImportProfiles {} | Action::ReadImportProfile { .. }
+            | Action::ApplyBrowserImport { .. } => return import_host::handle(lab, action),
             Action::FavoriteEdit(edit) => {
                 if lab.active.state.private_tabs.get(lab.active.state.tab) == Some(&true) { return Err("Private tabs cannot change favorites"); }
                 let current = lab.favorites.as_ref().ok_or("No favorites snapshot")?;
@@ -861,42 +1054,59 @@ fn command(action: Action) -> Result<String, &'static str> {
                 deleted = Some(removed);
                 navigation = wake;
             }
-            Action::TerminalState {} | Action::TerminalProfiles {} | Action::TerminalApprove { .. }
-            | Action::TerminalRevoke { .. } | Action::TerminalOpen { .. } | Action::TerminalWrite { .. } | Action::TerminalClose {} => {
-                return terminal_action(action, lab.active.state.private_tabs[lab.active.state.tab]);
+            Action::TerminalState { .. } | Action::TerminalProfiles {} | Action::TerminalApprove { .. }
+            | Action::TerminalRevoke { .. } | Action::TerminalOpen { .. } | Action::TerminalWrite { .. } | Action::TerminalResize { .. } | Action::TerminalClose { .. } => {
+                return terminal_sessions::action(action, lab.active.info.id, lab.active.info.private || lab.active.state.private_tabs[lab.active.state.tab]);
             }
-            Action::UpdateCheck {} | Action::UpdateDownload {} | Action::UpdatePoll {} | Action::UpdateReveal {} => {
-                if lab.active.info.private || std::env::var_os("OWNBROWSE_CEF_UI_DIR").is_some() {
+            Action::UpdateCheck { .. } | Action::UpdateDownload {} | Action::UpdatePoll {} | Action::UpdateReveal {}
+            | Action::UpdateOpen {} | Action::UpdateDismiss {} => {
+                if lab.active.info.private || lab.active.state.private_tabs[lab.active.state.tab]
+                    || std::env::var_os("OWNBROWSE_CEF_UI_DIR").is_some() {
                     return Err("Updates unavailable in this context");
                 }
+                let root = DATA_DIR.with_borrow(Clone::clone).ok_or("No CEF data directory")?;
                 return UPDATE.with_borrow_mut(|update| {
-                    match action {
-                        Action::UpdatePoll {} => return serde_json::to_string(&update.poll()).map_err(|_| "Cannot read update state"),
-                        Action::UpdateReveal {} => {
-                            let root = DATA_DIR.with_borrow(Clone::clone).ok_or("No CEF data directory")?;
-                            crate::update_host::Update::reveal(&root.join("updates")).map_err(|_| "Cannot open update folder")?;
+                    let (mode, automatic) = match action {
+                        Action::UpdatePoll {} => return Ok(update.poll(&root).to_string()),
+                        Action::UpdateDismiss {} => {
+                            update.dismiss(&root).map_err(|_| "Cannot dismiss update")?;
+                            return Ok("true".into());
                         }
-                        Action::UpdateDownload {} => {
-                            let root = DATA_DIR.with_borrow(Clone::clone).ok_or("Select a dedicated CEF data directory first")?;
-                            let directory = root.join("updates");
-                            match std::fs::create_dir(&directory) {
-                                Ok(()) => {}
-                                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                                Err(_) => return Err("Cannot create update directory"),
-                            }
-                            if !std::fs::symlink_metadata(&directory).is_ok_and(|meta| meta.is_dir()) {
-                                return Err("Invalid update directory");
-                            }
-                            update.start(Some(directory)).map_err(|_| "Cannot download update")?;
+                        Action::UpdateCheck { automatic } => {
+                            if automatic && !PREFERENCES.with_borrow(|p| p.check_updates) { return Ok("false".into()); }
+                            ("check", automatic)
                         }
-                        _ => update.start(None).map_err(|_| "Cannot check updates")?,
-                    }
-                    Ok("null".into())
+                        Action::UpdateOpen {} => ("open", false),
+                        Action::UpdateReveal {} => ("reveal", false),
+                        _ => ("download", false),
+                    };
+                    update.start(&root, mode, automatic).map(|started| started.to_string()).map_err(|_| "Cannot start update operation")
                 });
             }
             Action::AgentAvailable {} | Action::AgentState {} | Action::AgentPrepare {} | Action::AgentApprove { .. } |
             Action::AgentAsk { .. } | Action::AgentCancel {} | Action::AgentUndo { .. } | Action::AgentTake { .. } => {
                 return agent_action(action, lab.active.state.private_tabs[lab.active.state.tab]);
+            }
+            Action::HistoryPage { ref query, .. } | Action::RemoveHistory { ref query, .. } | Action::RemoveHistoryDay { ref query, .. } => {
+                if lab.active.info.private { return Err("History unavailable in private spaces"); }
+                return HISTORY.with_borrow_mut(|history| {
+                    let history = history.as_mut().ok_or("History unavailable")?;
+                    let offset = match &action {
+                        Action::HistoryPage { offset, .. } => *offset,
+                        Action::RemoveHistory { url, time, .. } => {
+                            if !history.remove(url, *time).map_err(|_| "Cannot delete history entry")? {
+                                return Err("History entry changed");
+                            }
+                            0
+                        }
+                        Action::RemoveHistoryDay { start, end, .. } => {
+                            history.remove_day(*start, *end).map_err(|_| "Cannot delete history day")?;
+                            0
+                        }
+                        _ => unreachable!(),
+                    };
+                    serde_json::to_string(&history.matching(query, offset, 101)).map_err(|_| "Cannot encode history")
+                });
             }
             Action::History { query } => {
                 return HISTORY.with_borrow(|history| {
@@ -912,22 +1122,33 @@ fn command(action: Action) -> Result<String, &'static str> {
                 });
             }
             Action::Downloads {} => {
-                return serde_json::to_string(&lab.active.tab_downloads[lab.active.state.tab].snapshot()).map_err(|_| "Cannot encode downloads");
+                return serde_json::to_string(&lab.active.downloads.snapshot()).map_err(|_| "Cannot encode downloads");
             }
             Action::ShowDownload { id } => {
-                let folder = lab.active.tab_downloads[lab.active.state.tab].folder(id)
+                let folder = lab.active.downloads.folder(id)
                     .ok_or("Download is not available")?;
                 crate::update_host::Update::reveal(&folder).map_err(|_| "Cannot show downloaded file")?;
                 return Ok("true".into());
             }
+            Action::OpenDownload { id } => {
+                let path = lab.active.downloads.document(id).ok_or("Cannot open this file")?;
+                crate::update_host::Update::open_path(&path).map_err(|_| "Could not open document")?;
+                return Ok("true".into());
+            }
+            Action::RemoveDownload { id: _ } | Action::ClearFinishedDownloads {} => {
+                let downloads = &lab.active.downloads;
+                let id = if let Action::RemoveDownload { id } = action { Some(id) } else { None };
+                if !downloads.remove_finished(id) { return Err("Cannot remove an active download"); }
+                return serde_json::to_string(&downloads.snapshot()).map_err(|_| "Cannot encode downloads");
+            }
             Action::CancelDownload { id } => {
-                let downloads = &lab.active.tab_downloads[lab.active.state.tab];
+                let downloads = &lab.active.downloads;
                 if !downloads.cancel(id) { return Err("Download is not cancelable"); }
                 return serde_json::to_string(&downloads.snapshot()).map_err(|_| "Cannot encode downloads");
             }
             Action::Permissions {} => {
                 let browser = lab.content_browser(lab.active.state.tab).ok_or("Page view unavailable")?;
-                let prompts: Vec<_> = lab.active.tab_permissions[lab.active.state.tab].poll().into_iter()
+                let prompts: Vec<_> = lab.active.permissions.0.poll().into_iter()
                     .filter(|prompt| prompt.browser == browser.identifier()).collect();
                 return serde_json::to_string(&prompts).map_err(|_| "Cannot encode permissions");
             }
@@ -935,7 +1156,7 @@ fn command(action: Action) -> Result<String, &'static str> {
                 if lab.active.info.private { return Err("Site permission settings unavailable in private spaces"); }
                 let site = lab.live_url(lab.active.state.tab).and_then(|raw| crate::permissions::site_origin(&raw))
                     .ok_or("No supported site in the active tab")?;
-                let broker = &lab.active.tab_permissions[lab.active.state.tab];
+                let broker = &lab.active.permissions.0;
                 if let Action::RevokeSitePermissions { origin } = action {
                     if site != origin { return Err("The selected site changed"); }
                     broker.revoke(&site).map_err(|_| "Could not forget site permissions")?;
@@ -950,7 +1171,20 @@ fn command(action: Action) -> Result<String, &'static str> {
             }
             Action::AnswerPermission(payload) => {
                 let browser = lab.content_browser(lab.active.state.tab).ok_or("Page view unavailable")?;
-                answer = Some((lab.active.tab_permissions[lab.active.state.tab].clone(), browser.identifier(), payload));
+                answer = Some((lab.active.permissions.0.clone(), browser.identifier(), payload));
+                return Ok("true".into());
+            }
+            Action::SetSidebar { collapsed } => {
+                if lab.active.info.private { return Err("Private sidebar state is temporary"); }
+                DATA_DIR.with_borrow(|dir| -> std::io::Result<()> {
+                    if let Some(dir) = dir {
+                        let mut base = crate::preferences::read(dir)?;
+                        base.sidebar_collapsed = collapsed;
+                        crate::preferences::update(dir, &base)?;
+                    }
+                    Ok(())
+                }).map_err(|_| "Cannot save sidebar state")?;
+                PREFERENCES.with_borrow_mut(|prefs| prefs.sidebar_collapsed = collapsed);
                 return Ok("true".into());
             }
             Action::Preferences {} => return PREFERENCES.with_borrow(|value|
@@ -959,45 +1193,88 @@ fn command(action: Action) -> Result<String, &'static str> {
                 if !preferences.accepts() { return Err("Invalid preferences"); }
                 DATA_DIR.with_borrow(|dir| -> Result<(), &'static str> {
                     if let Some(dir) = dir {
+                        crate::customize::sync_settings(dir,&preferences).map_err(|_| "Cannot synchronize user settings")?;
                         crate::preferences::update(dir, &preferences).map_err(|_| "Cannot save preferences")?;
                     }
                     Ok(())
                 })?;
                 let reply = serde_json::to_string(&preferences).map_err(|_| "Cannot encode preferences")?;
-                let previous = PREFERENCES.with(|slot| slot.replace(preferences));
-                if PREFERENCES.with_borrow(|p| previous.agent_provider != p.agent_provider) {
-                    let _ = AGENT.with(|slot| slot.take());
-                }
+                install_preferences(lab,preferences)?;
                 return Ok(reply);
             }
-            Action::Note {} | Action::SetNote { .. } => {
-                if lab.active.state.private_tabs[lab.active.state.tab] { return Err("Notes unavailable in private tabs"); }
-                let url = lab.live_url(lab.active.state.tab).ok_or("No page for a note")?;
+            Action::NotesList { .. } | Action::Note { .. } | Action::CreateNote { .. }
+            | Action::SetNote { .. } | Action::RemoveNote { .. } => {
+                let tab = lab.active.state.tab;
+                if lab.active.info.private || lab.active.state.private_tabs[tab] {
+                    return Err("Notes unavailable in private tabs");
+                }
                 return NOTES.with_borrow_mut(|notes| {
-                    if let Action::SetNote { url: expected, text } = action {
-                        if url != expected { return Err("The page changed before saving the note"); }
-                        notes.set(&url,&text).map_err(|_| "Cannot save note")?;
-                    }
-                    serde_json::to_string(&serde_json::json!({"url":url,"text":notes.get(&url).unwrap_or_default()}))
-                        .map_err(|_| "Cannot encode note")
+                    let result = match action {
+                        Action::NotesList { query } => serde_json::to_string(&notes.list(&query).map_err(|_| "Cannot list notes")?),
+                        Action::Note { name } => serde_json::to_string(&notes.get(&name).map_err(|_| "Cannot read note")?),
+                        Action::CreateNote { text, url } => {
+                            let page = if let Some(expected) = url {
+                                if lab.live_url(tab).as_ref() != Some(&expected) { return Err("The page changed before saving the note"); }
+                                lab.active.page_at(tab).filter(|p| p.url == expected).ok_or("Page unavailable").map(Some)?
+                            } else { None };
+                            let note = notes.create(&text, page.as_ref().map(|p| (p.url.as_str(), p.title.as_str())))
+                                .map_err(|_| "Cannot create note")?;
+                            serde_json::to_string(&note)
+                        }
+                        Action::SetNote { name, revision, text } => serde_json::to_string(
+                            &notes.edit(&name, &revision, &text).map_err(|_| "Cannot edit note")?),
+                        Action::RemoveNote { name, revision } => {
+                            notes.remove(&name, &revision).map_err(|_| "Cannot archive note")?;
+                            return Ok("true".into());
+                        }
+                        _ => unreachable!(),
+                    };
+                    result.map_err(|_| "Cannot encode notes")
                 });
             }
-            Action::ReopenTab {} => {
+            Action::IdleList {} | Action::IdleClear {} => {
+                if lab.active.info.private { return Err("Archive unavailable in private spaces"); }
+                return IDLE_ARCHIVE.with_borrow_mut(|archive| {
+                    if matches!(action, Action::IdleClear {}) { archive.clear().map_err(|_| "Cannot clear idle archive")?; }
+                    serde_json::to_string(archive.list()).map_err(|_| "Cannot encode idle archive")
+                });
+            }
+            Action::IdleOpen { ref url, at } => {
+                if lab.active.info.private { return Err("Archive unavailable in private spaces"); }
+                let page = IDLE_ARCHIVE.with_borrow(|a| a.list().iter().find(|t| t.url == *url && t.at == at)
+                    .map(|t| Pin { url: t.url.clone(), title: t.title.clone() })).ok_or("Archived tab no longer available")?;
+                lab.check_slots(1)?;
+                let window = lab.window().ok_or("Window unavailable")?;
+                lab.active.new_tab(&window, page)?;
+                lab.persist_spaces().map_err(|_| "Cannot save reopened tab")?;
+                IDLE_ARCHIVE.with_borrow_mut(|a| a.forget(url, at)).map_err(|_| "Cannot update idle archive")?;
+            }
+            Action::ArchiveList {} | Action::ArchiveClear {} => {
+                if lab.active.info.private { return Err("Archive unavailable in private tabs"); }
+                return ARCHIVE.with_borrow_mut(|archive| {
+                    if matches!(action,Action::ArchiveClear {}) { archive.clear().map_err(|_| "Cannot clear archive")?; }
+                    let tabs: Vec<_> = archive.list().filter(|tab| lab.live_spaces().any(|s| !s.info.private && s.info.id == tab.space.0)).collect();
+                    serde_json::to_string(&tabs).map_err(|_| "Cannot encode archive")
+                });
+            }
+            Action::ReopenTab {} | Action::ArchiveOpen { .. } => {
                 if lab.active.state.private_tabs[lab.active.state.tab] { return Err("Archive unavailable in private tabs"); }
-                if lab.active.state.urls.len() >= MAX_TABS { return Err("Tab limit reached"); }
-                let tab = ARCHIVE.with_borrow_mut(|archive| archive.reopen()).map_err(|_| "Cannot read closed tabs")?
+                lab.check_slots(1)?;
+                let tab = ARCHIVE.with_borrow_mut(|archive| match &action {
+                    Action::ArchiveOpen { url, space } => archive.take(url,NormalSpaceId(*space)),
+                    _ => archive.reopen(),
+                }).map_err(|_| "Cannot read closed tabs")?
                     .ok_or("No closed tab")?;
                 let opened = (|| {
-                    lab.check_slots(1)?;
+                    let page = Pin { url: tab.url.clone(), title: tab.title.clone() };
                     let window = lab.window().ok_or("Window unavailable")?;
                     if lab.active.info.id == tab.space.0 {
-                        return lab.active.new_tab(&window);
+                        return lab.active.new_tab(&window, page);
                     }
                     let index = lab.inactive.iter().position(|space| !space.info.private && space.info.id == tab.space.0)
                         .ok_or("The closed tab's space no longer exists")?;
                     let space = &mut lab.inactive[index];
-                    space.attach(&window)?;
-                    space.new_tab(&window)?;
+                    space.new_tab(&window, page)?;
                     let space = lab.inactive.remove(index);
                     lab.activate(space);
                     Ok(())
@@ -1006,9 +1283,6 @@ fn command(action: Action) -> Result<String, &'static str> {
                     let _ = ARCHIVE.with_borrow_mut(|archive| archive.record(&tab.url, &tab.title, tab.space, false));
                     return Err(error);
                 }
-                lab.active.state.urls[lab.active.state.tab] = tab.url.clone();
-                lab.active.suspended[lab.active.state.tab] = Some(crate::spaces::Pin { url: tab.url, title: tab.title });
-                navigation = lab.active.wake(lab.active.state.tab)?;
             }
             Action::NewTab {} => lab.new_tab()?,
             Action::NewPrivateTab {} => {
@@ -1016,19 +1290,31 @@ fn command(action: Action) -> Result<String, &'static str> {
                     lab.new_tab()?;
                 } else if let Some(id) = lab.inactive.iter().find(|space| space.info.private).map(|space| space.info.id) {
                     lab.check_slots(1)?;
-                    if lab.inactive.iter().any(|space| space.info.id == id && space.state.urls.len() >= MAX_TABS) {
-                        return Err("Tab limit reached");
-                    }
-                    lab.switch_space(id)?;
-                    lab.new_tab()?;
+                    let i = lab.inactive.iter().position(|s| s.info.id == id).unwrap();
+                    let window = lab.window().ok_or("Window unavailable")?;
+                    lab.inactive[i].new_tab(&window, Pin { url: String::new(), title: String::new() })?;
+                    let space = lab.inactive.remove(i);
+                    lab.activate(space);
                 } else {
                     lab.prepare_space("Private", true, None)?;
                     lab.activate_prepared_space()?;
                 }
             }
-            Action::SetTabPinned { tab, pinned } => {
-                let web_page = lab.live_url(tab).is_some() || lab.active.suspended.get(tab).is_some_and(Option::is_some);
-                lab.active.state.set_tab_pinned(tab, pinned, web_page)?;
+            Action::SetTabPinned { tab, pinned } => lab.pin_tab(tab, pinned)?,
+            Action::ReorderTab { id, before, pinned } => {
+                let slots = &lab.active.slots;
+                let from = slots.iter().position(|s| s.id == id).ok_or("Tab no longer exists")?;
+                let insertion = if let Some(target) = before {
+                    let i = slots.iter().position(|s| s.id == target).ok_or("Drop target no longer exists")?;
+                    if lab.active.state.pinned_tabs[i] != pinned { return Err("Drop target changed group"); }
+                    i
+                } else {
+                    lab.active.state.pinned_tabs.iter().rposition(|&p| p == pinned).map_or(slots.len(), |i| i + 1)
+                };
+                if lab.active.state.pinned_tabs[from] != pinned { lab.pin_tab(from, pinned)?; }
+                let to = insertion - usize::from(insertion > from);
+                lab.active.state.reorder(from, to);
+                move_slot(&mut lab.active.slots, from, to);
             }
             Action::CloseTab { tab } if tab == 0 && lab.active.info.private && lab.active.state.urls.len() == 1 => {
                 let (removed, wake) = lab.delete_space(lab.active.info.id)?;
@@ -1039,28 +1325,41 @@ fn command(action: Action) -> Result<String, &'static str> {
                 let save = lab.active.state.private_tabs.get(tab) == Some(&false)
                     && lab.active.state.pinned_tabs.get(tab) == Some(&false)
                     && lab.active.state.urls.len() > 1;
-                let url = save.then(|| lab.live_url(tab).or_else(|| lab.active.suspended[tab].as_ref().map(|page| page.url.clone()))).flatten();
-                lab.active.state.close_tab(tab)?;
-                lab.active.tab_permissions.remove(tab);
-                lab.active.tab_downloads.remove(tab);
-                lab.active.suspended.remove(tab);
-                closed = Some((lab.active.panes.remove(tab), lab.active.views.remove(tab)));
-                if let Some(url) = url {
-                    let _ = ARCHIVE.with_borrow_mut(|archive| archive.record(&url, "", NormalSpaceId(lab.active.info.id), false));
+                let page = save.then(|| lab.active.page_at(tab)).flatten();
+                let window = lab.window().ok_or("Window unavailable")?;
+                let mut after = lab.active.state.clone();
+                after.close_tab(tab)?;
+                let survivor = after.tab + usize::from(after.tab >= tab);
+                lab.active.wake(&window, survivor)?;
+                lab.active.state = after;
+                closed = lab.active.slots.remove(tab).live;
+                if let Some(page) = page {
+                    let _ = ARCHIVE.with_borrow_mut(|a| a.record(&page.url, &page.title, NormalSpaceId(lab.active.info.id), false));
                 }
-                navigation = lab.active.wake(lab.active.state.tab)?;
             }
             Action::Select { tab } => {
-                lab.active.state.select(tab)?;
-                navigation = lab.active.wake(tab)?;
+                let window = lab.window().ok_or("Window unavailable")?;
+                lab.active.select(&window, tab)?;
             }
-            Action::Split { enabled } => {
-                lab.active.state.set_split(enabled)?;
+            Action::Split { enabled, other } => {
+                lab.active.touch_visible();
                 if enabled {
-                    navigation = lab.active.wake(lab.active.state.tab)?;
-                    let other = 1 - lab.active.state.tab;
-                    second_navigation = lab.active.wake(other)?;
-                }
+                    let tab = lab.active.state.tab;
+                    let other = match other {
+                        Some(id) => lab.active.slots.iter().position(|slot| slot.id == id).ok_or("Unknown split tab")?,
+                        None => usize::from(tab == 0),
+                    };
+                    let window = lab.window().ok_or("Window unavailable")?;
+                    let mut state = lab.active.state.clone();
+                    state.set_split(other)?;
+                    lab.active.wake(&window, other)?;
+                    lab.active.state = state;
+                } else { lab.active.state.pair = None; }
+            }
+            Action::Retry { id } => {
+                let tab = lab.active.slots.iter().position(|slot| slot.id == id).ok_or("Unknown tab")?;
+                if !lab.active.state.visible(tab) { return Err("Tab is not visible"); }
+                navigation = Some(lab.retry(tab)?);
             }
             Action::Area(area) if area.valid() => lab.area = Some(area),
             Action::Area(_) => return Err("Invalid content area"),
@@ -1070,10 +1369,11 @@ fn command(action: Action) -> Result<String, &'static str> {
                 navigation = match action {
                     Action::Back {} if browser.can_go_back() != 0 => Some(PageCommand::Back(browser)),
                     Action::Forward {} if browser.can_go_forward() != 0 => Some(PageCommand::Forward(browser)),
+                    Action::Reload {} if lab.active.slots[lab.active.state.tab].failure.is_some() => Some(lab.retry(lab.active.state.tab)?),
                     Action::Reload {} if !lab.active.state.urls[lab.active.state.tab].is_empty() => Some(PageCommand::Reload(browser)),
                     Action::Find { text, forward, next } => Some(PageCommand::Find(browser, text, forward, next)),
                     Action::StopFind {} => Some(PageCommand::StopFind(browser)),
-                    Action::Zoom { step } => Some(PageCommand::Zoom(browser, step)),
+                    Action::Zoom { step } => Some(PageCommand::Zoom(browser, step, lab.active.info.private)),
                     Action::Print {} if !lab.active.state.urls[lab.active.state.tab].is_empty() => Some(PageCommand::Print(browser)),
                     _ => None,
                 };
@@ -1088,7 +1388,7 @@ fn command(action: Action) -> Result<String, &'static str> {
                 let frame = lab.content_browser(lab.active.state.tab).and_then(|b| b.main_frame()).ok_or("Page view unavailable")?;
                 navigation = Some(PageCommand::Load(frame, CefString::from(url.as_str())));
                 lab.active.state.urls[lab.active.state.tab] = url;
-                lab.active.suspended[lab.active.state.tab] = None;
+                lab.active.slots[lab.active.state.tab].failure = None;
             }
         }
         if (save_normal || save_metadata || lab.last_normal != previous_normal) && lab.persist_spaces().is_err() {
@@ -1099,18 +1399,16 @@ fn command(action: Action) -> Result<String, &'static str> {
     });
     #[cfg(feature = "native-vault")]
     if previous_vault_browser != active_vault_browser().map(|browser| browser.identifier()) {
-        VAULT_SELECTION.set(VAULT_SELECTION.get().wrapping_add(1));
-        VAULT.with_borrow_mut(|slot| {
-            if let Some(vault) = slot { vault.cancel_delivery(); }
-        });
+        cancel_vault_delivery();
     }
-    if let Some((pane, view)) = closed {
+    if let Some((view, pane)) = closed {
         // Destroy detaches the view. Release our reference so CEF can close its browser.
         pane.destroy();
         drop(view);
     }
     if let Some(space) = deleted {
-        for pane in &space.panes { pane.destroy(); }
+        terminal_sessions::close_space(space.info.id);
+        for (_, pane) in space.slots.into_iter().filter_map(|slot| slot.live) { pane.destroy(); }
     }
     let response = response?;
     if let Some((broker, browser, payload)) = answer
@@ -1118,93 +1416,122 @@ fn command(action: Action) -> Result<String, &'static str> {
         return Err("Permission request no longer available");
     }
     if let Some(navigation) = navigation { navigation.run()?; }
-    if let Some(navigation) = second_navigation { navigation.run()?; }
     Ok(response)
 }
 
 #[cfg(feature = "native-vault")]
+fn cancel_vault_delivery() {
+    VAULT_SELECTION.set(VAULT_SELECTION.get().wrapping_add(1));
+    VAULT.with_borrow_mut(|slot| { if let Some(vault) = slot { vault.cancel_delivery(); } });
+}
+
+#[cfg(feature = "native-vault")]
 fn active_vault_browser() -> Option<Browser> {
+    if plugin_host::panel_open() { return None; }
     LAB.with(|slot| {
         let lab = slot.try_borrow().ok()?;
         let lab = lab.as_ref()?;
         let index = lab.active.state.tab;
-        (lab.active.state.private_tabs.get(index) == Some(&false))
+        (!lab.active.info.private && lab.active.state.private_tabs.get(index) == Some(&false))
             .then(|| lab.content_browser(index)).flatten()
     })
 }
 
 #[cfg(feature = "native-vault")]
-fn vault_invalidate(browser: Option<&Browser>) {
+fn vault_invalidate(browser: Option<&Browser>, destination: Option<&str>) {
     if let Some(browser) = browser {
         VAULT.with_borrow_mut(|slot| {
-            if let Some(vault) = slot { vault.invalidate(browser.identifier()); }
+            if let Some(vault) = slot { vault.invalidate(browser.identifier(), destination); }
         });
     }
 }
 
-fn vault_available() -> bool {
+fn vault_state() -> String {
     #[cfg(feature = "native-vault")]
-    {
-        return active_vault_browser().is_some_and(|browser|
-            VAULT.with_borrow(|slot| slot.as_ref().is_some_and(|vault| vault.target(&browser).is_some())));
+    if let Some(browser) = active_vault_browser() && let Some(state) = VAULT.with_borrow(|slot| slot.as_ref().map(|v| v.state(&browser))) {
+        return state.to_string();
     }
-    #[cfg(not(feature = "native-vault"))]
+    r#"{"available":false}"#.into()
+}
+
+#[cfg(feature = "native-vault")]
+fn vault_window_active() -> bool {
+    LAB.with_borrow(|slot| slot.as_ref().and_then(|l| l.window()).is_some_and(|w| w.is_active() != 0))
+}
+
+#[cfg(feature = "native-vault")]
+fn vault_tr(text: &'static str) -> &'static str {
+    let pt = PREFERENCES.with_borrow(|p| match p.language {
+        crate::preferences::Language::PtBr => true,
+        crate::preferences::Language::En => false,
+        crate::preferences::Language::Auto => std::env::var("LANG").is_ok_and(|s| s.starts_with("pt")),
+    });
+    if !pt { return text; }
+    match text {
+        "Save login" => "Salvar login", "Fill login" => "Preencher login", "Update login" => "Atualizar login",
+        "Never save" => "Nunca salvar", "Reveal password" => "Revelar senha", "Copy password" => "Copiar senha",
+        "Edit login" => "Editar login", "Delete login permanently" => "Excluir login permanentemente",
+        "Export passwords as a plaintext CSV" => "Exportar senhas em um CSV sem criptografia",
+        "Import logins" => "Importar logins", "Cancel" => "Cancelar", "Close" => "Fechar", _ => text,
+    }
+}
+
+#[cfg(feature = "native-vault")]
+fn vault_manage(request: vault::Request) -> Result<String, &'static str> {
+    if VAULT_PROMPT.get() { return Err("Password confirmation in progress"); }
+    let browser = active_vault_browser().ok_or("Password manager unavailable")?;
+    let confirmation = VAULT.with_borrow(|slot| slot.as_ref().ok_or("Password manager unavailable")?.confirmation(&browser,&request))?;
+    if let Some((action, detail)) = confirmation {
+        if !vault_window_active() { return Err("Password manager unavailable"); }
+        let selection = VAULT_SELECTION.get();
+        let action = vault_tr(action);
+        VAULT_PROMPT.set(true);
+        let accepted = crate::vault_dialog::alert(&format!("{action}?\n{detail}"),Some(action),vault_tr("Cancel"))
+            && (!matches!(request,vault::Request::Reveal { .. } | vault::Request::Copy { .. }) || crate::vault_dialog::authenticate(action));
+        VAULT_PROMPT.set(false);
+        if !accepted || selection != VAULT_SELECTION.get() || !vault_window_active()
+            || active_vault_browser().is_none_or(|b| b.identifier() != browser.identifier()) {
+            return Err("Password request not approved");
+        }
+    }
+    if let vault::Request::Enabled { value } = &request {
+        let mut prefs = DATA_DIR.with_borrow(|dir| crate::preferences::read(dir.as_ref().ok_or("Missing data directory")?)
+            .map_err(|_| "Cannot read preferences"))?;
+        prefs.password_manager = *value;
+        command(Action::SetPreferences(prefs))?;
+    }
+    VAULT.with_borrow_mut(|slot| {
+        let vault = slot.as_mut().ok_or("Password manager unavailable")?;
+        vault.manage(&browser, request)?;
+        Ok(vault.state(&browser).to_string())
+    })
+}
+
+fn request_vault(save: bool) -> bool {
+    #[cfg(feature = "native-vault")]
+    if let Some(browser) = active_vault_browser() && !VAULT_PROMPT.get() && vault_window_active() {
+        if save {
+            return VAULT.with_borrow_mut(|slot| slot.as_mut().is_some_and(|v| v.capture(&browser)));
+        }
+        let selection = VAULT.with_borrow(|slot| slot.as_ref()?.single_choice(&browser));
+        return selection.is_some_and(|request| vault_manage(request).is_ok());
+    }
     false
 }
 
-#[cfg(not(feature = "native-vault"))]
-fn request_vault(_save: bool) -> bool { false }
-
 #[cfg(feature = "native-vault")]
-fn request_vault(save: bool) -> bool {
-    let Some(browser) = active_vault_browser() else { return false; };
-    let Some(target) = VAULT.with_borrow(|slot| slot.as_ref()?.idle_target(&browser)) else { return false; };
-    let Some(active) = confirm_vault(&target, save) else { return false; };
-    VAULT.with_borrow_mut(|slot| slot.as_mut().is_some_and(|vault|
-        vault.approve(&active, &target, if save { vault::Action::Save } else { vault::Action::Fill })))
-}
-
-#[cfg(feature = "native-vault")]
-fn confirm_vault(target: &vault::Target, save: bool) -> Option<Browser> {
-    if VAULT_PROMPT.get() { return None; }
-    let window = LAB.with_borrow(|slot| slot.as_ref()?.window())?;
-    if window.is_active() == 0 { return None; }
-    let selection = VAULT_SELECTION.get();
-    VAULT_PROMPT.set(true);
-    let confirmed = vault::confirm(target.origin(), save);
-    VAULT_PROMPT.set(false);
-    if !confirmed || VAULT_SELECTION.get() != selection { return None; }
-    let active = active_vault_browser()?;
-    let window = LAB.with_borrow(|slot| slot.as_ref()?.window())?;
-    if window.is_active() == 0 { return None; }
-    (post_delayed_task(ThreadId::UI, Some(&mut VaultPoll::new()), 50) != 0).then_some(active)
-}
-
-#[cfg(feature = "native-vault")]
-wrap_task! {
-    struct VaultOffer {}
-    impl Task {
-        fn execute(&self) {
-            let Some(browser) = active_vault_browser() else { return; };
-            let Some(offer) = VAULT.with_borrow_mut(|slot| slot.as_mut()?.take_offer(&browser)) else { return; };
-            let Some(active) = confirm_vault(&offer.target, true) else { return; };
-            VAULT.with_borrow_mut(|slot| {
-                if let Some(vault) = slot { vault.approve_offer(&active, offer); }
-            });
-        }
-    }
-}
-
-#[cfg(feature = "native-vault")]
-wrap_task! {
-    struct VaultPoll {}
-    impl Task {
-        fn execute(&self) {
-            let active = active_vault_browser();
-            let pending = VAULT.with_borrow_mut(|slot|
-                slot.as_mut().is_some_and(|vault| vault.poll(active.as_ref())));
-            if pending { post_delayed_task(ThreadId::UI, Some(&mut VaultPoll::new()), 50); }
-        }
+fn poll_vault() {
+    if VAULT_PROMPT.get() { return; }
+    let active = active_vault_browser();
+    let secret = VAULT.with_borrow_mut(|slot| slot.as_mut()?.poll(active.as_ref()));
+    if let Some((copy,secret)) = secret && vault_window_active() {
+        VAULT_PROMPT.set(true);
+        if copy {
+            if !crate::vault_dialog::copy(&secret) {
+                VAULT.with_borrow_mut(|slot| { if let Some(v) = slot { v.copy_failed(); } });
+            }
+        } else { crate::vault_dialog::alert(&secret,None,vault_tr("Close")); }
+        VAULT_PROMPT.set(false);
     }
 }
 
@@ -1254,7 +1581,7 @@ fn agent_action(action: Action, private: bool) -> Result<String, &'static str> {
                 Action::AgentState {} => Request::State,
                 Action::AgentPrepare {} => Request::Prepare,
                 Action::AgentApprove { token } => Request::Approve { token },
-                Action::AgentAsk { text } => Request::Ask { text, follow_ups: Vec::new() },
+                Action::AgentAsk { text, follow_ups, clone_first } => Request::Ask { text, follow_ups, clone_first },
                 Action::AgentCancel {} => return bridge.cancel().map(|id| id.to_string()).map_err(|_| "Cannot cancel agent request"),
                 Action::AgentUndo { change } => Request::Undo { change },
                 _ => return Err("Invalid agent operation"),
@@ -1263,77 +1590,6 @@ fn agent_action(action: Action, private: bool) -> Result<String, &'static str> {
             Ok(id.to_string())
         })
     }
-}
-
-fn terminal_action(action: Action, private: bool) -> Result<String, &'static str> {
-    let fixture_shell = std::env::var_os("OWNBROWSE_CEF_TERMINAL_SHELL").is_some();
-    let trusted_ui = std::env::var_os("OWNBROWSE_CEF_UI_DIR").is_none() || fixture_shell;
-    let Some(dir) = DATA_DIR.with_borrow(Clone::clone).filter(|_| !private && trusted_ui) else {
-        return match action {
-            Action::TerminalState {} => Ok(r#"{"available":false,"text":"","running":false}"#.into()),
-            _ => Err("Terminal unavailable"),
-        };
-    };
-    let profiles = || crate::terminal::profiles::Profiles::load(&dir).map_err(|_| "Cannot verify terminal profiles");
-    match action {
-        Action::TerminalState {} => {}
-        Action::TerminalProfiles {} => return Ok(profiles()?.list().to_string()),
-        Action::TerminalApprove { profile } => {
-            let mut store = profiles()?;
-            store.update(&dir, &profile, true).map_err(|_| "Cannot approve terminal profile")?;
-            return Ok(store.list().to_string());
-        }
-        Action::TerminalRevoke { profile } => {
-            let mut store = profiles()?;
-            store.update(&dir, &profile, false).map_err(|_| "Cannot revoke terminal profile")?;
-            TERMINAL.with_borrow_mut(|slot| {
-                if slot.as_ref().is_some_and(|(id, _)| id == &profile) {
-                    slot.take();
-                    TERMINAL_TEXT.with_borrow_mut(String::clear);
-                }
-            });
-            return Ok(store.list().to_string());
-        }
-        Action::TerminalOpen { profile } => {
-            let store = profiles()?;
-            let selected = store.authorized(&profile).map_err(|_| "Review and approve this terminal profile first")?;
-            TERMINAL.with_borrow_mut(|slot| -> Result<(), &'static str> {
-                if let Some((id, terminal)) = slot.as_ref() && terminal.running() {
-                    return if id == &profile { Ok(()) } else { Err("Another terminal is open") };
-                }
-                slot.take();
-                *slot = Some((profile, crate::terminal::Terminal::open(selected)
-                    .map_err(|_| "Cannot open the selected local shell")?));
-                TERMINAL_TEXT.with_borrow_mut(String::clear);
-                Ok(())
-            })?;
-        }
-        Action::TerminalWrite { text } => {
-            TERMINAL.with_borrow(|slot| slot.as_ref().ok_or("Terminal is closed")?.1.write(&text)
-                .map_err(|_| "Cannot send terminal input"))?;
-        }
-        Action::TerminalClose {} => {
-            TERMINAL.with(|slot| slot.take());
-            TERMINAL_TEXT.with_borrow_mut(String::clear);
-        }
-        _ => return Err("Terminal unavailable"),
-    }
-    let packet = TERMINAL.with_borrow(|slot| slot.as_ref().map(|(_, terminal)| terminal.poll()));
-    let mut running = false;
-    if let Some(packet) = packet {
-        running = packet.running;
-        TERMINAL_TEXT.with_borrow_mut(|text| {
-            text.push_str(&packet.text);
-            if text.len() > 65536 {
-                let start = (text.len() - 65536..text.len()).find(|offset| text.is_char_boundary(*offset)).unwrap_or(text.len());
-                text.drain(..start);
-            }
-        });
-        if !running { TERMINAL.with(|slot| slot.take()); }
-    }
-    TERMINAL_TEXT.with_borrow(|text|
-        serde_json::to_string(&serde_json::json!({ "available": true, "text": text, "running": running }))
-            .map_err(|_| "Cannot encode terminal output"))
 }
 
 fn reply(callback: &Mutex<dyn BrowserSideCallback>, result: Result<String, &'static str>) {
@@ -1468,17 +1724,34 @@ type PaletteOsEvent<'a> = Option<&'a mut cef::sys::XEvent>;
 #[cfg(target_os = "windows")]
 type PaletteOsEvent<'a> = Option<&'a mut cef::sys::MSG>;
 
-fn palette_shortcut(event: &KeyEvent) -> Option<&'static str> {
-    use cef::sys::cef_event_flags_t as Flags;
-    let modifier = if cfg!(target_os = "macos") { Flags::EVENTFLAG_COMMAND_DOWN } else { Flags::EVENTFLAG_CONTROL_DOWN };
-    let modifiers = Flags::EVENTFLAG_COMMAND_DOWN | Flags::EVENTFLAG_CONTROL_DOWN | Flags::EVENTFLAG_SHIFT_DOWN
-        | Flags::EVENTFLAG_ALT_DOWN | Flags::EVENTFLAG_ALTGR_DOWN;
-    if !matches!(event.type_, KeyEventType::RAWKEYDOWN | KeyEventType::KEYDOWN)
-        || event.modifiers & modifiers.0 as u32 != modifier.0 as u32 { return None; }
-    match event.windows_key_code {
-        76 => Some("document.dispatchEvent(new Event('ownbrowse-palette-current'))"),
-        84 => Some("document.dispatchEvent(new Event('ownbrowse-palette-new'))"),
-        _ => None,
+wrap_client! { struct InterfaceInspector {} impl Client {} }
+
+// Native accelerators come from the Site view under the keyboard or from the shell.
+pub(crate) fn page_shortcut(source: &Browser, action: &str) -> bool {
+    let target = LAB.with_borrow(|slot| {
+        let lab = slot.as_ref()?;
+        let from_shell = lab.shell.browser().is_some_and(|b| b.identifier() == source.identifier());
+        let tab = if from_shell { lab.active.state.tab } else { lab.visible_page(source)? };
+        Some((lab.active.content_browser(tab)?, lab.active.info.private))
+    });
+    let Some((browser, private)) = target else { return false };
+    let command = match action {
+        "zoom-in" => PageCommand::Zoom(browser, 1, private),
+        "zoom-out" => PageCommand::Zoom(browser, -1, private),
+        "zoom-reset" => PageCommand::Zoom(browser, 0, private),
+        "print-page" => PageCommand::Print(browser),
+        "reopen-tab" => { let _ = command(Action::ReopenTab {}); return true; },
+        _ => return false,
+    };
+    if let Err(reason) = command.run() { eprintln!("{reason}"); }
+    true
+}
+
+pub(crate) fn menu_open_tab(source: &Browser, url: String) {
+    if LAB.with_borrow(|slot| slot.as_ref().and_then(|lab| lab.visible_page(source))).is_some()
+        && web_url(&url).is_some()
+        && command(Action::NewTab {}).is_ok() {
+        let _ = command(Action::Navigate { url });
     }
 }
 
@@ -1487,21 +1760,30 @@ wrap_keyboard_handler! {
     impl KeyboardHandler {
         fn on_pre_key_event(&self, browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: PaletteOsEvent<'_>, _shortcut: Option<&mut i32>) -> i32 {
             let (Some(browser), Some(event)) = (browser, event) else { return 0 };
-            let Some(script) = palette_shortcut(event) else { return 0 };
-            let id = browser.identifier();
-            let frame = LAB.with_borrow_mut(|slot| {
-                let lab = slot.as_mut()?;
-                let visible = lab.active.views.iter().zip(&lab.active.panes).any(|(view, pane)|
-                    pane.is_visible() != 0 && view.browser().is_some_and(|b| b.identifier() == id));
-                if !visible { return None; }
-                let frame = lab.shell.browser()?.main_frame().filter(shell_frame)?;
-                lab.palette_page = Some(id);
-                Some(frame)
+            let Some(action) = crate::customize::keys::action(event) else { return 0 };
+            let id=browser.identifier();
+            let target=LAB.with_borrow_mut(|slot| {
+                let lab=slot.as_mut()?;
+                let shell=lab.shell.browser()?;
+                let page=lab.visible_page(browser);
+                if page.is_none() && shell.identifier()!=id { return None; }
+                let frame=shell.main_frame().filter(shell_frame)?;
+                if let Some(tab)=page {
+                    if matches!(action,"palette-new-tab"|"palette-address"|"focus-address") { lab.palette_page=Some(id); }
+                    else { let _=lab.active.state.select(tab); }
+                }
+                Some((shell,frame,page.is_some()))
             });
-            let Some(frame) = frame else { return 0 };
-            if event.modifiers & cef::sys::cef_event_flags_t::EVENTFLAG_IS_REPEAT.0 as u32 == 0 {
-                frame.execute_java_script(Some(&script.into()), Some(&SHELL_URL.into()), 1);
+            let Some((shell,frame,from_page))=target else {return 0};
+            if event.modifiers & cef::sys::cef_event_flags_t::EVENTFLAG_IS_REPEAT.0 as u32 != 0 {return 1;}
+            if matches!(action,"zoom-in"|"zoom-out"|"zoom-reset"|"print-page"|"reopen-tab") && page_shortcut(browser,action) { return 1; }
+            if action=="inspect-interface" {
+                if let Some(host)=shell.host() {host.show_dev_tools(None,Some(&mut InterfaceInspector::new()),Some(&BrowserSettings::default()),None);}
+                return 1;
             }
+            let detail=serde_json::json!({"action":action,"page":from_page});
+            let script=format!("document.dispatchEvent(new CustomEvent('ownbrowse-shortcut',{{detail:{detail}}}))");
+            frame.execute_java_script(Some(&script.as_str().into()),Some(&SHELL_URL.into()),1);
             1
         }
     }
@@ -1510,8 +1792,11 @@ wrap_keyboard_handler! {
 wrap_client! {
     struct LabClient { router: Option<Arc<BrowserSideRouter>>, private: bool, permissions: Option<PermissionRoute>, downloads: Option<crate::downloads::Downloads> }
     impl Client {
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            self.router.is_none().then(crate::page_tools::PageMenu::new)
+        }
         fn keyboard_handler(&self) -> Option<KeyboardHandler> {
-            self.router.is_none().then(PagePaletteKeys::new)
+            Some(PagePaletteKeys::new())
         }
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
             Some(Lifetime::new(self.router.clone(), self.permissions.as_ref().map(|route| route.0.clone())))
@@ -1525,8 +1810,14 @@ wrap_client! {
         fn display_handler(&self) -> Option<DisplayHandler> {
             (self.router.is_none() && !self.private).then(crate::favicons::Icons::new)
         }
+        fn audio_handler(&self) -> Option<AudioHandler> {
+            self.router.is_none().then(PageAudio::new)
+        }
+        fn focus_handler(&self) -> Option<FocusHandler> {
+            self.router.is_none().then(PageFocus::new)
+        }
         fn load_handler(&self) -> Option<LoadHandler> {
-            (self.router.is_none() && !self.private).then(HistoryLoad::new)
+            self.router.is_none().then(|| HistoryLoad::new(self.private))
         }
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(self.downloads.as_ref().map_or_else(NoDownloads::new, |downloads| downloads.handler()))
@@ -1541,8 +1832,7 @@ wrap_client! {
                 if !self.private && let Some(message) = message {
                     let active = active_vault_browser().is_some_and(|active| active.identifier() == browser.identifier());
                     return VAULT.with_borrow_mut(|slot| slot.as_mut().is_some_and(|vault|
-                        vault.on_message(browser, frame, source, message, active && !VAULT_PROMPT.get(),
-                            || post_task(ThreadId::UI, Some(&mut VaultOffer::new())) != 0))).into();
+                        vault.on_message(browser, frame, source, message, active && !VAULT_PROMPT.get()))).into();
                 }
                 return 0;
             };
@@ -1563,12 +1853,80 @@ wrap_frame_handler! {
     }
 }
 
+fn with_site_tab(browser: &Browser, update: impl FnOnce(&mut LiveSpace, usize)) {
+    LAB.with(|slot| {
+        let Ok(mut borrow) = slot.try_borrow_mut() else { return };
+        let Some(lab) = borrow.as_mut() else { return };
+        for space in lab.live_spaces_mut() {
+            if let Some(tab) = space.browser_tab(browser.identifier()) {
+                update(space, tab);
+                break;
+            }
+        }
+    });
+}
+
+fn sync_layout() {
+    LAB.with(|slot| {
+        if let Ok(lab) = slot.try_borrow() && let Some(lab) = lab.as_ref()
+            && let Some(window) = lab.window() { lab.layout(&window); }
+    });
+}
+
+wrap_audio_handler! {
+    struct PageAudio;
+    impl AudioHandler {
+        fn audio_parameters(&self, browser: Option<&mut Browser>, _params: Option<&mut AudioParameters>) -> i32 {
+            // Alloy reports audible onset here. Decline capture so sound keeps playing normally.
+            if let Some(browser) = browser { with_site_tab(browser, |s, i| s.slots[i].played_audio = true); }
+            0
+        }
+    }
+}
+
+wrap_focus_handler! {
+    struct PageFocus;
+    impl FocusHandler {
+        fn on_got_focus(&self, browser: Option<&mut Browser>) {
+            let Some(browser) = browser else { return };
+            LAB.with(|slot| {
+                if let Ok(mut lab) = slot.try_borrow_mut() && let Some(lab) = lab.as_mut()
+                    && lab.active.state.pair.is_some() && let Some(i) = lab.visible_page(browser) {
+                    lab.active.touch_visible();
+                    let _ = lab.active.state.select(i);
+                }
+            });
+        }
+    }
+}
+
 wrap_load_handler! {
-    struct HistoryLoad {}
+    struct HistoryLoad { private: bool }
     impl LoadHandler {
+        fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition: TransitionType) {
+            if let (Some(browser), Some(frame)) = (browser, frame) && frame.is_main() != 0 {
+                if let Some(url) = web_url(&CefString::from(&frame.url()).to_string()) {
+                    with_site_tab(browser, |s,i| {
+                        if s.slots[i].failure.is_none() { s.state.urls[i] = url.clone(); }
+                        s.slots[i].played_audio = false;
+                    });
+                    if !self.private { crate::page_tools::zoom::restore(browser, &url); }
+                }
+            }
+        }
+        fn on_load_error(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, code: Errorcode,
+            _description: Option<&CefString>, failed_url: Option<&CefString>) {
+            if code == Errorcode::ABORTED || !frame.is_some_and(|f| f.is_main() != 0) { return; }
+            let (Some(browser),Some(url)) = (browser, failed_url.and_then(|s| web_url(&s.to_string()))) else { return };
+            with_site_tab(browser, |space,tab| {
+                space.state.urls[tab] = url;
+                space.slots[tab].failure = Some("load");
+            });
+            sync_layout();
+        }
         fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, status_code: i32) {
             let (Some(browser),Some(frame)) = (browser,frame) else { return };
-            if frame.is_main() == 0 || !(200..400).contains(&status_code) { return; }
+            if self.private || frame.is_main() == 0 || !(200..400).contains(&status_code) { return; }
             let Some(url) = web_url(&CefString::from(&frame.url()).to_string()) else { return };
             DATA_DIR.with_borrow(|root| {
                 if let Some(root) = root
@@ -1583,14 +1941,13 @@ wrap_load_handler! {
                 if let Ok(lab) = slot.try_borrow()
                     && let Some(lab) = lab.as_ref()
                     && lab.live_spaces().filter(|space| !space.info.private).any(|space|
-                        space.views.iter().any(|view| view.browser().is_some_and(|view_browser|
-                            view_browser.identifier() == browser.identifier())))
+                        space.browser_tab(browser.identifier()).is_some())
                     && lab.persist_spaces().is_err() {
                     eprintln!("Could not persist Ownbrowse spaces");
                 }
             });
             HISTORY.with_borrow_mut(|history| {
-                if let Some(history) = history
+                if PREFERENCES.with_borrow(|prefs| prefs.history) && let Some(history) = history
                     && history.visit(&url,&title).is_err() {
                     eprintln!("Could not record Ownbrowse history");
                 }
@@ -1606,8 +1963,12 @@ wrap_request_handler! {
             let Some(request) = request else { return 1 };
             let url = CefString::from(&request.url()).to_string();
             let allowed = if let Some(router) = &self.router {
-                let allowed = url == SHELL_URL && frame.as_ref().is_some_and(|frame| frame.is_main() != 0);
-                if allowed { router.on_before_browse(browser.cloned(), frame.cloned()); }
+                let allowed = frame.as_ref().is_some_and(|frame| if frame.is_main() != 0 {
+                    url == SHELL_URL
+                } else {
+                    (url == assets::TERMINAL_URL || crate::customize::asset(&url) == Some(("index.html", "text/html"))) && frame.parent().is_some_and(|parent| shell_frame(&parent))
+                });
+                if allowed && url == SHELL_URL { router.on_before_browse(browser.cloned(), frame.cloned()); }
                 allowed
             } else {
                 if let (Some(broker), Some(browser), Some(frame)) = (&self.permissions, browser.as_ref(), frame.as_ref()) {
@@ -1615,9 +1976,17 @@ wrap_request_handler! {
                     else { broker.cancel_frame(browser.identifier(), &CefString::from(&frame.identifier()).to_string()); }
                 }
                 let allowed = url == "about:blank" || web_url(&url).is_some();
+                if frame.as_ref().is_some_and(|frame| frame.is_main() != 0)
+                    && let Some(browser) = browser.as_deref() && let Some(dest) = web_url(&url) {
+                    with_site_tab(browser, |space, tab| {
+                        if space.state.urls[tab] != dest { space.slots[tab].title.clear(); }
+                        space.state.urls[tab] = dest;
+                        space.slots[tab].failure = None;
+                    });
+                }
                 #[cfg(feature = "native-vault")]
                 if allowed && frame.as_ref().is_some_and(|frame| frame.is_main() != 0) {
-                    vault_invalidate(browser.as_deref());
+                    vault_invalidate(browser.as_deref(), Some(&url));
                 }
                 allowed
             };
@@ -1629,8 +1998,18 @@ wrap_request_handler! {
         }
         fn on_render_process_terminated(&self, browser: Option<&mut Browser>, _status: TerminationStatus, _error: i32, _message: Option<&CefString>) {
             #[cfg(feature = "native-vault")]
-            vault_invalidate(browser.as_deref());
+            vault_invalidate(browser.as_deref(), None);
             if let Some(router) = &self.router { router.on_render_process_terminated(browser.cloned()); }
+            else if let Some(browser) = browser {
+                with_site_tab(browser, |s, i| {
+                    if let Some(page) = s.page_at(i) {
+                        s.state.urls[i] = page.url;
+                        s.slots[i].title = page.title;
+                        s.slots[i].failure = Some("crash");
+                    }
+                });
+                sync_layout();
+            }
         }
     }
 }
@@ -1668,7 +2047,7 @@ wrap_life_span_handler! {
                 broker.cancel_browser(browser.identifier());
             }
             #[cfg(feature = "native-vault")]
-            vault_invalidate(browser.as_deref());
+            vault_invalidate(browser.as_deref(), None);
             if let Some(router) = &self.router { router.on_before_close(browser.cloned()); }
             BROWSERS.set(BROWSERS.get().saturating_sub(1));
             if DESTROYED.get() && BROWSERS.get() == 0 { quit_message_loop(); }
@@ -1700,10 +2079,9 @@ wrap_window_delegate! {
             window.add_child_view(Some(&mut View::from(&shell)));
             let navigation = LAB.with_borrow_mut(|lab| {
                 let lab = lab.as_mut().expect("window lab");
-                lab.active.attach(window)?;
-                lab.active.wake(lab.active.state.tab)
+                lab.active.wake(window, lab.active.state.tab)
             });
-            match navigation.and_then(|command| command.map_or(Ok(()), PageCommand::run)) {
+            match navigation {
                 Ok(()) => {}
                 Err(error) => {
                     eprintln!("{error}");
@@ -1713,6 +2091,7 @@ wrap_window_delegate! {
                 }
             }
             window.show();
+            post_delayed_task(ThreadId::UI, Some(&mut IdleSweep::new()), 5000);
             if INCOMING_URLS.with_borrow(|queue| !queue.is_empty()) { post_task(ThreadId::UI, Some(&mut OpenExternal::new())); }
             LAB.with_borrow(|lab| { if let Some(lab) = lab { lab.layout(window); } });
         }
@@ -1724,14 +2103,15 @@ wrap_window_delegate! {
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
             DESTROYED.set(true);
             plugin_host::clear();
-            let _ = TERMINAL.with(|slot| slot.take());
+            terminal_sessions::shutdown();
             let _ = AGENT.with(|slot| slot.take());
             #[cfg(feature = "native-vault")]
-            let _ = VAULT.with(|slot| slot.take());
+            { crate::vault_dialog::clear(); let _ = VAULT.with(|slot| slot.take()); }
             let lab = LAB.with(|lab| lab.take());
+            SHARED_CONTENT.with(|slot| slot.take());
             if let Some(lab) = lab {
                 for space in lab.live_spaces() {
-                    for broker in &space.tab_permissions { broker.shutdown(); }
+                    space.permissions.0.shutdown();
                 }
             }
             if BROWSERS.get() == 0 { quit_message_loop(); }
@@ -1747,7 +2127,7 @@ wrap_window_delegate! {
     }
 }
 
-fn site_view(context: &mut RequestContext, private: bool, permissions: &PermissionRoute, downloads: crate::downloads::Downloads) -> Option<BrowserView> {
+fn site_view(context: &mut RequestContext, private: bool, permissions: &PermissionRoute, downloads: crate::downloads::Downloads, url: &str) -> Option<BrowserView> {
     #[cfg(feature = "native-vault")]
     let mut extra = if !private && VAULT.with_borrow(Option::is_some) {
         let extra = dictionary_value_create()?;
@@ -1756,15 +2136,26 @@ fn site_view(context: &mut RequestContext, private: bool, permissions: &Permissi
     } else { None };
     #[cfg(not(feature = "native-vault"))]
     let mut extra = None;
-    browser_view_create(Some(&mut LabClient::new(None, private, Some(permissions.clone()), Some(downloads))), Some(&"about:blank".into()),
+    browser_view_create(Some(&mut LabClient::new(None, private, Some(permissions.clone()), Some(downloads))), Some(&if url.is_empty() { "about:blank" } else { url }.into()),
         Some(&BrowserSettings::default()), extra.as_mut(), Some(context), Some(&mut AlloyView::new()))
 }
 
+fn strip_loose_tabs(session: &mut Option<serde_json::Value>) {
+    if let Some(spaces) = session.as_mut().and_then(|s| s["spaces"].as_array_mut()) {
+        for space in spaces { space["tabs"] = serde_json::json!([]); }
+    }
+}
+
 fn open_window() -> Option<()> {
+    DATA_DIR.with_borrow(|dir| if let Some(root)=dir {
+        if crate::customize::initialize(root).is_err() {eprintln!("Could not initialize CEF customization guide");}
+        let _=crate::customize::handle(root,crate::customize::Request::State{});
+        if let Ok(prefs)=crate::customize::effective_preferences(root) { PREFERENCES.with(|p|p.replace(prefs)); }
+    });
     DATA_DIR.with_borrow(|dir| { if let Some(root) = dir { plugin_host::open(root); } });
     #[cfg(feature = "native-vault")]
     if vault::native_confirmation_available() && std::env::var_os("OWNBROWSE_CEF_UI_DIR").is_none() {
-        let integration = DATA_DIR.with_borrow(|dir| dir.clone().and_then(|dir| vault::Integration::new(dir).ok()));
+        let integration = DATA_DIR.with_borrow(|dir| dir.clone().and_then(|dir| vault::Integration::new(dir, PREFERENCES.with_borrow(|p| p.password_manager)).ok()));
         VAULT.with(|slot| slot.replace(integration));
     }
     let router = BrowserSideRouter::new(MessageRouterConfig::default());
@@ -1772,12 +2163,18 @@ fn open_window() -> Option<()> {
     let root = UI_DIR.with(|dir| dir.take())?;
     let mut shell_context = request_context_create_context(Some(&RequestContextSettings::default()), None)?;
     if shell_context.register_scheme_handler_factory(Some(&"ownbrowse".into()), Some(&"shell".into()), Some(&mut assets::ShellAssets::new(root))) != 1 { return None; }
+    let terminal_ui = crate::update_host::tools_directory().ok()?.join("terminal-ui");
+    if shell_context.register_scheme_handler_factory(Some(&"ownbrowse".into()), Some(&"terminal".into()), Some(&mut assets::ShellAssets::new(terminal_ui))) != 1 { return None; }
+    if let Some(dir) = DATA_DIR.with_borrow(Clone::clone)
+        && shell_context.register_scheme_handler_factory(Some(&"ownbrowse".into()), Some(&"interface".into()),
+            Some(&mut assets::CloneAssets::new(dir))) != 1 { return None; }
     let mut client = LabClient::new(Some(router), false, None, None);
     let shell = browser_view_create(Some(&mut client), Some(&SHELL_URL.into()), Some(&BrowserSettings::default()),
         None, Some(&mut shell_context), Some(&mut AlloyView::new()))?;
     let favorites = FAVORITES.with_borrow_mut(Option::take);
     let favorites_copy = FAVORITES_COPY.with_borrow_mut(Option::take);
-    let session = SESSION.with_borrow_mut(Option::take);
+    let mut session = SESSION.with_borrow_mut(Option::take);
+    if !PREFERENCES.with_borrow(|p| p.restore_tabs) { strip_loose_tabs(&mut session); }
     let saved = DATA_DIR.with_borrow(|dir| match dir {
         Some(dir) => match crate::spaces::load(dir) {
             Ok(saved) => Ok(Some(saved)),
@@ -1788,6 +2185,7 @@ fn open_window() -> Option<()> {
     }).ok()?;
     if let Some(root) = DATA_DIR.with_borrow(Clone::clone) {
         prune_deleted_caches(&root, saved.as_ref()).ok()?;
+        crate::page_tools::zoom::load(&root);
     }
     let is_new = saved.is_none();
     let saved = if let Some(saved) = saved { saved } else {
@@ -1820,7 +2218,7 @@ fn open_window() -> Option<()> {
         .and_then(|duration| i64::try_from(duration.as_millis()).ok()).unwrap_or(2);
     let next_id = inactive.iter().map(|space| space.info.id).chain([active.info.id, clock_id]).max()? + 1;
     let favorites_writable = favorites_copy.is_some() || (favorites.is_some() && std::env::var_os("OWNBROWSE_CEF_FAVORITES").is_none());
-    LAB.with(|lab| lab.replace(Some(Lab { shell, palette_open: false, palette_page: None, active, inactive, pending_space: None, last_normal, next_id, area: None,
+    LAB.with(|lab| lab.replace(Some(Lab { handoff_error: false, shell, palette_open: false, palette_page: None, active, inactive, pending_space: None, last_normal, next_id, area: None,
         favorites, favorites_copy, favorites_writable, session })));
     Some(())
 }
@@ -1849,7 +2247,6 @@ wrap_task! {
                     if lab.active.info.private {
                         let id = lab.last_normal.0;
                         let i = lab.inactive.iter().position(|s| s.info.id == id && !s.info.private)?;
-                        lab.inactive[i].attach(&window).ok()?;
                         let space = lab.inactive.remove(i);
                         lab.activate(space);
                     }
@@ -1866,6 +2263,54 @@ wrap_task! {
                     window.show(); window.activate();
                 }
             }
+        }
+    }
+}
+
+wrap_task! {
+    struct IdleSweep;
+    impl Task {
+        fn execute(&self) {
+            if DESTROYED.get() { return; }
+            let (sleep, archive) = PREFERENCES.with_borrow(|p| (p.sleep_after_min * 60.0, p.archive_after_hours * 3600.0));
+            if sleep > 0.0 || archive > 0.0 {
+                let mut retired = Vec::new();
+                LAB.with_borrow_mut(|lab| {
+                    let Some(lab) = lab else { return };
+                    let active = lab.active.info.id;
+                    let mut changed = false;
+                    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+                    for space in lab.live_spaces_mut() {
+                        for i in (0..space.slots.len()).rev() {
+                            let slot = &space.slots[i];
+                            if (space.info.id == active && space.state.visible(i)) || slot.failure.is_some()
+                                || slot.played_audio || space.content_browser(i).is_some_and(|b| b.is_loading() != 0) { continue; }
+                            let age = slot.last_used.elapsed().as_secs_f64();
+                            let remove = archive > 0.0 && age >= archive && !space.info.private && !space.state.pinned_tabs[i];
+                            if !remove && !(sleep > 0.0 && age >= sleep && slot.live.is_some()) { continue; }
+                            let page = space.page_at(i);
+                            if remove && let Some(page) = &page {
+                                if IDLE_ARCHIVE.with_borrow_mut(|a| a.record(page, at)).is_err() { continue; }
+                                if let Some(live) = space.slots[i].live.take() { retired.push(live); }
+                                if space.slots.len() == 1 {
+                                    space.state.urls[i].clear();
+                                    space.slots[i] = TabSlot::new(String::new());
+                                } else {
+                                    space.state.close_tab(i).expect("valid idle tab");
+                                    space.slots.remove(i);
+                                }
+                                changed = true;
+                            } else if sleep > 0.0 && age >= sleep && let Some(live) = space.slots[i].live.take() {
+                                if let Some(page) = page { space.state.urls[i] = page.url; space.slots[i].title = page.title; }
+                                retired.push(live);
+                            }
+                        }
+                    }
+                    if changed && lab.persist_spaces().is_err() { eprintln!("Cannot persist archived tab removal"); }
+                });
+                for (_, pane) in retired { pane.destroy(); }
+            }
+            post_delayed_task(ThreadId::UI, Some(&mut IdleSweep::new()), 5000);
         }
     }
 }
@@ -1899,6 +2344,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn palette_open_rejects_forged_browser_field() {
+        assert!(serde_json::from_value::<Action>(serde_json::json!({"action":"palette_open", "payload":{"from_page":true,"browser":3}})).is_err());
+    }
+
+    #[test]
     fn reclaims_only_deleted_profiles_after_the_session_save() {
         let root = tempfile::tempdir().unwrap();
         let cache = root.path().join("chromium");
@@ -1926,24 +2376,35 @@ mod tests {
 
     #[test]
     fn tab_selection_tracks_split_and_removed_slots() {
-        let mut state = State { tab: 1, split: true, urls: vec!["one".into(), "two".into(), "three".into()], ..State::default() };
+        let mut state = State { tab: 2, urls: vec![String::new(); 4], private_tabs: vec![false; 4], ..State::default() };
+        state.set_split(1).unwrap();
+        assert_eq!(state.pair, Some([2,1]));
+        state.close_tab(0).unwrap();
+        assert_eq!((state.tab, state.pair), (1, Some([1,0])));
         state.select(0).unwrap();
-        assert!(state.split);
-        assert!(state.select(usize::MAX).is_err());
-        assert!(state.close_tab(3).is_err());
-        assert!(state.split);
+        assert!(state.pair.is_some());
+        assert!(state.select(99).is_err());
         state.select(2).unwrap();
-        assert!(!state.split);
-        state.set_split(true).unwrap();
-        assert_eq!((state.tab, state.split), (0, true));
-        state.select(1).unwrap();
-        state.close_tab(0).unwrap();
-        assert_eq!((state.tab, state.split), (0, false));
-        assert_eq!(state.urls, ["two", "three"]);
-        state.close_tab(0).unwrap();
-        assert_eq!(state.urls, ["three"]);
+        assert!(state.pair.is_none());
+        assert!(state.set_split(2).is_err());
+        state.set_split(0).unwrap();
+        state.close_tab(2).unwrap();
+        assert_eq!((state.tab, state.pair), (0, None));
+        state.close_tab(1).unwrap();
         assert!(state.close_tab(0).is_err());
-        assert!(state.set_split(true).is_err());
+    }
+
+    #[test]
+    fn reordering_keeps_active_and_split_tabs_attached_to_their_pages() {
+        let mut state = State { urls: ["a","b","c","d"].map(String::from).into(),
+            tab: 1, pair: Some([1,3]), pinned_tabs: vec![true,false,false,false], private_tabs: vec![false;4] };
+        state.reorder(1,3);
+        assert_eq!(state.urls, ["a","c","d","b"]);
+        assert_eq!((state.tab,state.pair), (3,Some([3,2])));
+        state.reorder(2,0);
+        assert_eq!(state.urls, ["d","a","c","b"]);
+        assert_eq!((state.tab,state.pair), (3,Some([3,0])));
+        assert_eq!(state.pinned_tabs, [false,true,false,false]);
     }
 
     #[test]

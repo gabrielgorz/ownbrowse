@@ -74,6 +74,14 @@ SHELL = """
     await visit('reused-read');
     await create('Private', true);
     await visit('private-restart');
+    await request('switch_space', {space:first});
+    await request('set_preferences', {...prefs, session_per_space:false});
+    await create('Shared A');
+    await visit('shared-write','shared');
+    await create('Shared B');
+    await visit('shared-read');
+    await create('Private while sharing',true);
+    await visit('shared-private');
   }
   await go('/done/' + PHASE);
 })().catch(e => window.ownbrowse.request('navigate', {url:ORIGIN+'/error?message='+encodeURIComponent(e.message)}));
@@ -145,7 +153,7 @@ def run(app):
         server.shutdown()
         expected = {"first-write": "", "second-write": "", "deleted-write": "", "private-write": "",
                     "private-read": "private", "second-read": "second", "first-read": "first",
-                    "reused-read": "", "private-restart": ""}
+                    "reused-read": "", "private-restart": "", "shared-write": "", "shared-read":"shared", "shared-private":""}
         assert proofs == {step: {"cookie": ["space=" + value if value else ""], "storage": [value],
                                  "bridge": ["undefined/undefined"]} for step, value in expected.items()}, proofs
         print("PASS: two launches, preferences, session, history, favorites, persistent cookie and localStorage"

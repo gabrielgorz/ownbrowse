@@ -1,11 +1,8 @@
 use crate::declarative_plugins::{ApprovedPlugin, PluginAsset, PluginOperation, plugin_asset};
 use cef::{
-    wrapper::{
-        message_router::{
-            BrowserSideCallback, BrowserSideHandler, BrowserSideRouter, MessageRouterBrowserSide,
-            MessageRouterBrowserSideHandlerCallbacks, MessageRouterConfig,
-        },
-
+    wrapper::message_router::{
+        BrowserSideCallback, BrowserSideHandler, BrowserSideRouter, MessageRouterBrowserSide,
+        MessageRouterBrowserSideHandlerCallbacks, MessageRouterConfig,
     },
     *,
 };
@@ -99,7 +96,11 @@ impl Page {
         Some((data, "text/javascript"))
     }
 
-    fn view(self, router: Option<Arc<BrowserSideRouter>>, lifetime: fn(bool)) -> Option<PluginView> {
+    fn view(
+        self,
+        router: Option<Arc<BrowserSideRouter>>,
+        lifetime: fn(bool),
+    ) -> Option<PluginView> {
         let url = self.entry.clone();
         // A new context with empty cache_path is not the shell or profile context.
         let context =
@@ -132,7 +133,12 @@ pub fn panel(plugin: &ApprovedPlugin, id: &str, lifetime: fn(bool)) -> Option<Pl
 }
 
 // Use a dedicated BrowserView per command invocation. Never attach it to the shell view.
-pub fn command(plugin: Arc<ApprovedPlugin>, id: &str, dispatch: Dispatch, lifetime: fn(bool)) -> Option<PluginView> {
+pub fn command(
+    plugin: Arc<ApprovedPlugin>,
+    id: &str,
+    dispatch: Dispatch,
+    lifetime: fn(bool),
+) -> Option<PluginView> {
     let code = Arc::from(plugin.command_code(id)?);
     let invoke = format!(
         "window.invokeApprovedPlugin({});",
@@ -223,6 +229,7 @@ wrap_resource_handler! {
             let Some(response) = response else { return };
             response.set_status(200);
             response.set_mime_type(Some(&self.mime.into()));
+            response.set_charset(Some(&"utf-8".into()));
             for (name, value) in [
                 ("Content-Security-Policy", if self.command { COMMAND_CSP } else { PANEL_CSP }),
                 ("Connection-Allowlist", if self.command { "(response-origin)" } else { "()" }),
@@ -243,7 +250,7 @@ wrap_resource_handler! {
 }
 
 wrap_read_handler! {
-    struct Bytes { bytes: Arc<[u8]>, offset: Arc<Mutex<usize>> }
+    pub(crate) struct Bytes { bytes: Arc<[u8]>, offset: Arc<Mutex<usize>> }
     impl ReadHandler {
         fn read(&self, ptr: *mut u8, size: usize, n: usize) -> usize {
             if size == 0 || ptr.is_null() { return 0; }
@@ -265,8 +272,6 @@ wrap_read_handler! {
 wrap_client! {
     struct PluginClient { page: Arc<Page>, router: Option<Arc<BrowserSideRouter>>, browser_id: Arc<Mutex<Option<i32>>>, lifetime: fn(bool) }
     impl Client {
-        fn display_handler(&self) -> Option<DisplayHandler> { Some(Diagnostics::new()) }
-        fn load_handler(&self) -> Option<LoadHandler> { Some(LoadDiagnostics::new()) }
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
             Some(Lifetime::new(self.router.clone(), self.browser_id.clone(), self.lifetime))
         }
@@ -295,23 +300,6 @@ wrap_client! {
     }
 }
 
-wrap_display_handler! {
-    struct Diagnostics;
-    impl DisplayHandler {
-        fn on_console_message(&self, _browser: Option<&mut Browser>, _level: LogSeverity, message: Option<&CefString>, _source: Option<&CefString>, _line: i32) -> i32 {
-            if std::env::var_os("OWNBROWSE_CEF_UI_DIR").is_some() { eprintln!("fixture plugin console {:?}",message.map(ToString::to_string)); }
-            0
-        }
-    }
-}
-wrap_load_handler! {
-    struct LoadDiagnostics;
-    impl LoadHandler {
-        fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, status: i32) {
-            if std::env::var_os("OWNBROWSE_CEF_UI_DIR").is_some() { eprintln!("fixture plugin loaded {status} {:?}",frame.map(|f| CefString::from(&f.url()).to_string())); }
-        }
-    }
-}
 wrap_request_handler! {
     struct Navigation { page: Arc<Page>, router: Option<Arc<BrowserSideRouter>> }
     impl RequestHandler {

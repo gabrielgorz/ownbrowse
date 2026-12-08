@@ -6,6 +6,8 @@ const screen = new Terminal({   // (it cannot be called "term": the preload brid
   theme: { background: "#14141a", foreground: "#e6e6ee", cursor: "#e6e6ee", selectionBackground: "#3b3b52" },
 });
 const fit = new FitAddon.FitAddon();
+// Ignore program-supplied hyperlinks and clipboard operations, including built-in OSC 8 handling.
+for (const osc of [8, 52]) screen.parser.registerOscHandler(osc, () => true);
 screen.loadAddon(fit);
 screen.open(document.getElementById("t"));
 const adjust = () => { try { fit.fit(); } catch { /* no size yet */ } };

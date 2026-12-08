@@ -153,6 +153,7 @@ struct Rule {
 }
 
 type Rules = crate::archive::Store<Rule>;
+thread_local! { static SHARED_RULES: RefCell<Option<Rc<RefCell<Rules>>>> = const { RefCell::new(None) }; }
 const RULE_FILE: &str = "cef-permissions-v1.json";
 
 fn rules(root: &Path) -> io::Result<Rules> {
@@ -186,7 +187,7 @@ pub struct State {
     private: bool,
     closed: Cell<bool>,
     pending: RefCell<Vec<Pending>>,
-    remembered: RefCell<Rules>,
+    remembered: Rc<RefCell<Rules>>,
 }
 
 impl State {
@@ -195,7 +196,7 @@ impl State {
             private,
             closed: Cell::new(false),
             pending: RefCell::default(),
-            remembered: RefCell::default(),
+            remembered: Rc::default(),
         }
     }
 
@@ -204,11 +205,19 @@ impl State {
     pub fn for_context(
         context: RequestContext,
         private: bool,
+        space_dir: Option<&Path>,
+        shared: bool,
     ) -> Option<(Rc<Self>, PermissionHandler)> {
-        let state = Self::new(private);
-        let path = CefString::from(&context.cache_path()).to_string();
-        if !private && !path.is_empty() {
-            state.remembered.replace(rules(Path::new(&path)).ok()?);
+        let mut state = Self::new(private);
+        if !private && shared {
+            state.remembered = SHARED_RULES.with_borrow_mut(|cached| {
+                if let Some(rules) = cached { return Some(rules.clone()); }
+                let rules = Rc::new(RefCell::new(match space_dir { Some(dir) => rules(dir).ok()?, None => Rules::default() }));
+                *cached = Some(rules.clone());
+                Some(rules)
+            })?;
+        } else if !private && let Some(dir) = space_dir {
+            state.remembered.replace(rules(dir).ok()?);
         }
         let state = Rc::new(state);
         let handler = CefPermissions::new(state.clone(), context);

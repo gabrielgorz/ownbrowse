@@ -12,9 +12,9 @@ main = runpy.run_path(str(Path(__file__).with_name("start-rust-cef.py")))["main"
 class LauncherTest(unittest.TestCase):
     def test_native_launch_layouts(self):
         for system, machine, sdk, executable in (
-            ("Darwin", "arm64", "macosarm64", "ownbrowse-cef.app/Contents/MacOS/ownbrowse-cef"),
-            ("Windows", "AMD64", "windows64", "ownbrowse-cef.exe"),
-            ("Linux", "x86_64", "linux64", "ownbrowse-cef"),
+            ("Darwin", "arm64", "macosarm64", "Ownbrowse.app/Contents/MacOS/Ownbrowse"),
+            ("Windows", "AMD64", "windows64", "Ownbrowse.exe"),
+            ("Linux", "x86_64", "linux64", "ownbrowse"),
         ):
             with self.subTest(system=system), tempfile.TemporaryDirectory() as fixture:
                 local = Path(fixture).resolve()

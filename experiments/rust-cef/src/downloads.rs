@@ -32,6 +32,7 @@ pub(crate) struct Download {
     pub status: DownloadStatus,
     pub received_bytes: i64,
     pub total_bytes: Option<i64>,
+    pub can_open: bool,
 }
 
 struct Entry {
@@ -65,6 +66,20 @@ impl Downloads {
         let entry = entries.get(&id)?;
         if entry.download.status != DownloadStatus::Complete { return None; }
         entry.completed_file.as_ref()?.parent().map(Path::to_owned)
+    }
+
+    pub(crate) fn document(&self, id: u32) -> Option<PathBuf> {
+        let entries = self.0.lock().ok()?;
+        let entry = entries.get(&id)?;
+        let path = entry.completed_file.as_ref()?;
+        (entry.download.status == DownloadStatus::Complete && openable_document(path)).then(|| path.clone())
+    }
+
+    pub(crate) fn remove_finished(&self, id: Option<u32>) -> bool {
+        let mut entries = self.0.lock().unwrap();
+        if id.is_some_and(|id| entries.get(&id).is_none_or(|e| e.download.status.active())) { return false; }
+        entries.retain(|key, e| e.download.status.active() || id.is_some_and(|id| *key != id));
+        true
     }
 
     pub(crate) fn cancel(&self, id: u32) -> bool {
@@ -130,23 +145,37 @@ fn approved_path(mut paths: impl Iterator<Item = String>) -> Option<String> {
     })
 }
 
-fn web_target(value: &str) -> bool {
-    url::Url::parse(value)
-        .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+fn openable_document(path: &Path) -> bool {
+    if !path.is_absolute() || !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) { return false; }
+    let extension = path.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+    matches!(extension.as_str(), "pdf" | "txt" | "md" | "csv" | "json" | "rtf" |
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "heic" | "bmp" | "tiff" |
+        "mp3" | "mp4" | "m4a" | "wav" | "webm" | "ogg" | "mov" |
+        "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "epub" | "zip")
+}
+
+fn web_target(value: &str, document: Option<&str>) -> bool {
+    if let Some(inner) = value.strip_prefix("blob:") {
+        return document.and_then(|doc| url::Url::parse(doc).ok()).zip(url::Url::parse(inner).ok())
+            .is_some_and(|(doc, source)| matches!(doc.scheme(), "http" | "https") && doc.origin() == source.origin());
+    }
+    crate::policy::web_url(value).is_some()
 }
 
 wrap_download_handler! {
     struct WebDownloads { downloads: Downloads }
     impl DownloadHandler {
         fn can_download(&self, browser: Option<&mut Browser>, url: Option<&CefString>, _method: Option<&CefString>) -> i32 {
-            (browser.is_some() && url.is_some_and(|url| web_target(&url.to_string()))).into()
+            let document = browser.and_then(|b| b.main_frame()).map(|f| CefString::from(&f.url()).to_string());
+            (document.is_some() && url.is_some_and(|url| web_target(&url.to_string(), document.as_deref()))).into()
         }
 
         fn on_before_download(&self, browser: Option<&mut Browser>, item: Option<&mut DownloadItem>, name: Option<&CefString>, callback: Option<&mut BeforeDownloadCallback>) -> i32 {
+            let document = browser.as_deref().and_then(|b| b.main_frame()).map(|f| CefString::from(&f.url()).to_string());
             let (Some(host), Some(item), Some(callback)) = (browser.and_then(|browser| browser.host()), item, callback) else {
                 return 1;
             };
-            if item.is_valid() == 0 || !web_target(&CefString::from(&item.url()).to_string()) {
+            if item.is_valid() == 0 || !web_target(&CefString::from(&item.url()).to_string(), document.as_deref()) {
                 return 1;
             }
 
@@ -165,7 +194,7 @@ wrap_download_handler! {
                     entries.remove(&oldest);
                 }
                 entries.insert(id, Entry {
-                    download: Download { id, name: name.clone(), status: DownloadStatus::AwaitingConfirmation, received_bytes: 0, total_bytes: None },
+                    download: Download { id, name: name.clone(), status: DownloadStatus::AwaitingConfirmation, received_bytes: 0, total_bytes: None, can_open: false },
                     completed_file: None,
                     pending: Some(callback.clone()),
                     control: None,
@@ -193,6 +222,7 @@ wrap_download_handler! {
                     entry.download.status = DownloadStatus::Interrupted;
                 } else if item.is_complete() != 0 {
                     let path = PathBuf::from(CefString::from(&item.full_path()).to_string());
+                    entry.download.can_open = openable_document(&path);
                     entry.completed_file = path.is_absolute().then_some(path);
                     entry.download.status = DownloadStatus::Complete;
                 }
@@ -270,13 +300,16 @@ mod tests {
 
     #[test]
     fn only_web_targets_are_eligible() {
-        assert!(web_target("https://example.test/fixture.zip"));
+        let doc = Some("https://example.test/page");
+        assert!(web_target("https://example.test/fixture.zip", doc));
+        assert!(web_target("blob:https://example.test/local-export", doc));
+        assert!(!web_target("blob:https://other.test/local-export", doc));
         for target in [
             "file:///tmp/fixture.zip",
             "data:text/plain,fixture",
             "about:blank",
         ] {
-            assert!(!web_target(target));
+            assert!(!web_target(target, doc));
         }
     }
 

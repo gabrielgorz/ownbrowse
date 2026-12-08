@@ -61,6 +61,21 @@ impl Archive {
         Ok(true)
     }
 
+    pub fn list(&self) -> impl Iterator<Item = &ClosedTab> {
+        self.0.items.iter().rev()
+    }
+
+    pub fn clear(&mut self) -> io::Result<()> {
+        self.0.update(Vec::clear)
+    }
+
+    pub fn take(&mut self, url: &str, space: NormalSpaceId) -> io::Result<Option<ClosedTab>> {
+        let Some(i) = self.0.items.iter().rposition(|row| row.url == url && row.space == space) else { return Ok(None) };
+        let row = self.0.items[i].clone();
+        self.0.update(|items| { items.remove(i); })?;
+        Ok(Some(row))
+    }
+
     /// Caller resolves the saved ID against currently existing normal spaces.
     pub fn reopen(&mut self) -> io::Result<Option<ClosedTab>> {
         let Some(tab) = self.0.items.last().cloned() else {
@@ -71,6 +86,48 @@ impl Archive {
         })?;
         Ok(Some(tab))
     }
+}
+
+const MAX_IDLE: usize = 500;
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdleTab {
+    pub url: String,
+    pub title: String,
+    pub at: u64,
+}
+
+#[derive(Default)]
+pub struct IdleArchive(Store<IdleTab>);
+
+impl IdleArchive {
+    pub fn open(root: &Path) -> io::Result<Self> {
+        let store: Store<IdleTab> = Store::open(root, "cef-idle-tabs-v1.json", 4 * 1024 * 1024)?;
+        if store.items.len() > MAX_IDLE || store.items.iter().any(|t|
+            canonical_url(&t.url).as_ref() != Some(&t.url) || clean_title(&t.title) != t.title) {
+            return Err(invalid());
+        }
+        Ok(Self(store))
+    }
+
+    pub fn list(&self) -> &[IdleTab] { &self.0.items }
+
+    pub fn record(&mut self, page: &crate::spaces::Pin, at: u64) -> io::Result<()> {
+        let url = canonical_url(&page.url).ok_or_else(invalid)?;
+        let title = clean_title(&page.title);
+        self.0.update(|items| {
+            items.retain(|item| item.url != url);
+            items.insert(0, IdleTab { url, title, at });
+            items.truncate(MAX_IDLE);
+        })
+    }
+
+    pub fn forget(&mut self, url: &str, at: u64) -> io::Result<()> {
+        self.0.update(|items| items.retain(|item| item.url != url || item.at != at))
+    }
+
+    pub fn clear(&mut self) -> io::Result<()> { self.0.update(Vec::clear) }
 }
 
 fn clean_title(title: &str) -> String {
@@ -191,6 +248,19 @@ pub(crate) fn invalid() -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selecting_one_record_keeps_other_spaces_and_newer_tabs() {
+        let mut archive = Archive::default();
+        for space in [1, 2, 1] {
+            archive.record("https://example.test/", "Example", NormalSpaceId(space), false).unwrap();
+        }
+        assert!(archive.take("https://example.test/", NormalSpaceId(3)).unwrap().is_none());
+        archive.take("https://example.test/", NormalSpaceId(2)).unwrap();
+        assert_eq!(archive.list().map(|row| row.space.0).collect::<Vec<_>>(), [1, 1]);
+        archive.clear().unwrap();
+        assert!(archive.reopen().unwrap().is_none());
+    }
 
     #[test]
     fn only_unpinned_web_pages_and_last_closed_first() {

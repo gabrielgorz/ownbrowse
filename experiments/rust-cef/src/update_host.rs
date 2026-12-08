@@ -1,14 +1,50 @@
 use std::{
     io,
-    path::PathBuf,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
     process::{Command, Stdio},
     sync::mpsc,
     thread,
 };
 
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
+struct Schedule {
+    checked: u64,
+    dismissed: String,
+}
+
+impl Schedule {
+    fn load(root: &Path) -> io::Result<Self> {
+        let path = root.join("update-schedule.json");
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() && meta.len() <= 1024 => Ok(serde_json::from_slice(&std::fs::read(path)?)?),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            _ => Err(io::Error::other("Invalid update schedule")),
+        }
+    }
+
+    fn save(&self, root: &Path) -> io::Result<()> {
+        let mut tmp = tempfile::NamedTempFile::new_in(root)?;
+        serde_json::to_writer(&mut tmp, self)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(root.join("update-schedule.json"))?;
+        Ok(())
+    }
+
+    fn due(&self, now: u64) -> bool {
+        self.checked == 0 || self.checked > now || now - self.checked >= 86400
+    }
+}
+
 pub(crate) struct Update {
-    pending: Option<mpsc::Receiver<Result<serde_json::Value, ()>>>,
-    approved: Option<(String, String)>,
+    pending: Option<mpsc::Receiver<Result<Value, ()>>>,
+    mode: &'static str,
+    candidate: Option<Value>,
+    saved: Option<Value>,
 }
 
 pub(crate) fn tools_directory() -> io::Result<PathBuf> {
@@ -36,54 +72,47 @@ pub(crate) fn node_command(bundle: &std::path::Path, override_key: &str) -> io::
 
 impl Update {
     pub(crate) const fn new() -> Self {
-        Self {
-            pending: None,
-            approved: None,
-        }
+        Self { pending: None, mode: "", candidate: None, saved: None }
     }
 
-    pub(crate) fn start(&mut self, directory: Option<PathBuf>) -> io::Result<()> {
-        if self.pending.is_some() {
-            return Err(io::ErrorKind::WouldBlock.into());
-        }
+    pub(crate) fn dismiss(&self, root: &Path) -> io::Result<()> {
+        let version = self.candidate.as_ref().and_then(|c| c["version"].as_str()).ok_or(io::ErrorKind::NotFound)?;
+        let mut schedule = Schedule::load(root)?;
+        schedule.dismissed = version.to_owned();
+        schedule.save(root)
+    }
+
+    pub(crate) fn start(&mut self, root: &Path, mode: &'static str, automatic: bool) -> io::Result<bool> {
+        if self.pending.is_some() { return Err(io::ErrorKind::WouldBlock.into()); }
         let bundle = tools_directory()?;
-        let node = node_command(&bundle, "OWNBROWSE_CEF_UPDATE_NODE")?;
-        let script = bundle
-            .join("toolchain/experiments/rust-cef/updates/cli.cjs")
-            .canonicalize()?;
+        let directory = bundle.join("toolchain/experiments/rust-cef/updates");
+        let stable = std::fs::read_to_string(directory.join("channel.json"))?.trim() == "\"stable\"";
+        if automatic && !stable { return Ok(false); }
+        let node = if stable {
+            bundle.join("toolchain").join(if cfg!(windows) { "node.exe" } else { "node" })
+        } else { node_command(&bundle, "OWNBROWSE_CEF_UPDATE_NODE")? };
         let mut command = Command::new(node);
-        match directory {
-            Some(directory) => {
-                let (version, sha256) = self
-                    .approved
-                    .take()
-                    .ok_or(io::ErrorKind::PermissionDenied)?;
-                command
-                    .args([
-                        script.as_os_str(),
-                        "download".as_ref(),
-                        env!("CARGO_PKG_VERSION").as_ref(),
-                    ])
-                    .arg(directory)
-                    .arg(version)
-                    .arg(sha256);
+        command.arg(directory.join("cli.cjs").canonicalize()?).args([mode, env!("CARGO_PKG_VERSION")]);
+        match mode {
+            "check" => {
+                let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(io::Error::other)?.as_secs();
+                let mut schedule = Schedule::load(root)?;
+                if automatic && !schedule.due(now) { return Ok(false); }
+                schedule.checked = now;
+                schedule.save(root)?;
+                self.candidate = None;
             }
-            None => {
-                self.approved = None;
-                command
-                    .arg(script)
-                    .args(["check", env!("CARGO_PKG_VERSION")]);
+            "download" | "open" | "reveal" => {
+                let candidate = (if mode == "download" { &self.candidate } else { &self.saved })
+                    .as_ref().ok_or(io::ErrorKind::PermissionDenied)?;
+                let downloads = root.join("updates");
+                crate::private_dir(&downloads)?;
+                command.arg(downloads).arg(serde_json::to_string(candidate)?);
             }
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
         }
-        let checking = command.get_args().any(|arg| arg == "check");
         for (key, _) in std::env::vars_os() {
-            if key
-                .to_string_lossy()
-                .to_ascii_uppercase()
-                .starts_with("NODE_")
-            {
-                command.env_remove(key);
-            }
+            if key.to_string_lossy().to_ascii_uppercase().starts_with("NODE_") { command.env_remove(key); }
         }
         let (tx, rx) = mpsc::channel();
         thread::Builder::new().name("cef-update".into()).spawn(move || {
@@ -92,16 +121,21 @@ impl Update {
                     if !output.status.success() || output.stdout.len() > 4096 { return Err(()); }
                     serde_json::from_slice(&output.stdout).map_err(|_| ())
                 });
-            let _ = tx.send(result.map(|value: serde_json::Value| serde_json::json!({"checking":checking,"value": value})));
+            let _ = tx.send(result);
         })?;
+        self.mode = mode;
         self.pending = Some(rx);
-        Ok(())
+        Ok(true)
     }
 
     pub(crate) fn reveal(directory: &std::path::Path) -> io::Result<()> {
         if !directory.is_absolute() || !std::fs::symlink_metadata(directory)?.is_dir() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        Self::open_path(directory)
+    }
+
+    pub(crate) fn open_path(path: &std::path::Path) -> io::Result<()> {
         #[cfg(target_os = "macos")]
         let mut command = Command::new("/usr/bin/open");
         #[cfg(target_os = "linux")]
@@ -111,33 +145,54 @@ impl Update {
             PathBuf::from(std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?)
                 .join("explorer.exe"),
         );
-        let mut child = command.arg(directory).stdin(Stdio::null()).stdout(Stdio::null())
+        let mut child = command.arg(path).stdin(Stdio::null()).stdout(Stdio::null())
             .stderr(Stdio::null()).spawn()?;
         thread::spawn(move || { let _ = child.wait(); });
         Ok(())
     }
 
-    pub(crate) fn poll(&mut self) -> serde_json::Value {
-        let Some(rx) = &self.pending else {
-            return serde_json::Value::Null;
-        };
-        let result = match rx.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => return serde_json::json!({"pending":true}),
-            Ok(Ok(result)) => result,
-            _ => {
-                self.pending = None;
-                return serde_json::json!({"error":true});
-            }
+    pub(crate) fn poll(&mut self, root: &Path) -> Value {
+        let Some(rx) = &self.pending else { return Value::Null };
+        let value = match rx.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => return json!({"pending":true}),
+            Ok(Ok(value)) => value,
+            _ => { self.pending = None; return json!({"error":true}); }
         };
         self.pending = None;
-        let value = &result["value"];
-        if result["checking"] == true {
-            let version = value["version"].as_str();
-            self.approved = version
-                .zip(value["sha256"].as_str())
-                .map(|(v, sha)| (v.into(), sha.into()));
-            return serde_json::json!({"version":version});
+        match self.mode {
+            "check" => {
+                let show = value["version"].as_str().is_some_and(|v|
+                    Schedule::load(root).is_ok_and(|s| s.dismissed != v));
+                let reply = json!({"version":value["version"],"notes":value["notes"],"banner":show});
+                self.candidate = (!value.is_null()).then_some(value);
+                reply
+            }
+            "download" if self.candidate.as_ref().is_some_and(|c| c["file"].is_string() && c["file"] == value["file"]) => {
+                self.saved = self.candidate.clone();
+                json!({"file":value["file"],"canOpen":!cfg!(target_os="linux")})
+            }
+            "open" | "reveal" => value,
+            _ => json!({"error":true}),
         }
-        serde_json::json!({"file":value["file"]})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schedule_and_version_dismissal_survive_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let mut schedule = Schedule::load(root.path()).unwrap();
+        assert!(schedule.due(1));
+        schedule.checked = 10;
+        schedule.dismissed = "1.0.0".into();
+        schedule.save(root.path()).unwrap();
+        let schedule = Schedule::load(root.path()).unwrap();
+        assert!(!schedule.due(86409));
+        assert!(schedule.due(86410));
+        assert!(schedule.due(9));
+        assert_eq!(schedule.dismissed, "1.0.0");
     }
 }

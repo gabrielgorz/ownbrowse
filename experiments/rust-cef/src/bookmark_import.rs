@@ -6,6 +6,12 @@ use std::{
     sync::{Arc, Mutex},
 };
 mod arc_sidebar;
+mod arc_data;
+mod places;
+mod legacy;
+pub(crate) use legacy::merge_prefs;
+mod profiles;
+pub(crate) use profiles::Sources;
 mod exports;
 mod ordered;
 pub(crate) use ordered::Preview;
@@ -39,7 +45,7 @@ fn selected(mut paths: impl Iterator<Item = String>) -> Result<Option<PathBuf>, 
     Ok(Some(selected))
 }
 
-fn read(path: &Path) -> Result<Preview, ImportError> {
+fn read_bytes(path: &Path, limit:u64) -> Result<Vec<u8>, ImportError> {
     let file_error = |_| ImportError::File;
     let selected = path.symlink_metadata().map_err(file_error)?;
     if !selected.is_file() {
@@ -57,16 +63,21 @@ fn read(path: &Path) -> Result<Preview, ImportError> {
             return Err(ImportError::File);
         }
     }
-    if info.len() > MAX_BYTES {
+    if info.len() > limit {
         return Err(ImportError::TooLarge);
     }
     let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1)
+    file.take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(file_error)?;
-    if bytes.len() as u64 > MAX_BYTES {
+    if bytes.len() as u64 > limit {
         return Err(ImportError::TooLarge);
     }
+    Ok(bytes)
+}
+
+fn read(path: &Path) -> Result<Preview, ImportError> {
+    let bytes = read_bytes(path,MAX_BYTES)?;
     let text = std::str::from_utf8(&bytes)
         .map_err(|_| ImportError::Format)?
         .trim_start_matches('\u{feff}')

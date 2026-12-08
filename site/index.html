@@ -95,10 +95,10 @@ details.how { margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line
 
 <section class="chapter" id="download" data-title="Download"><div class="side"><span class="num">05</span><h2>Download</h2></div><div class="body rv">
 <div class="dl" id="dl">
-<a href="https://github.com/gabrielgorz/ownbrowse/releases/latest" data-os="mac"><span>macOS (Apple silicon)<br><small>.dmg</small></span><span>Releases &rarr;</span></a>
-<a href="https://github.com/gabrielgorz/ownbrowse/releases/latest" data-os="win"><span>Windows (x64)<br><small>.exe</small></span><span>Releases &rarr;</span></a>
-<a href="https://github.com/gabrielgorz/ownbrowse/releases/latest" data-os="appimage"><span>Linux (AppImage)<br><small>.AppImage</small></span><span>Releases &rarr;</span></a>
-<a href="https://github.com/gabrielgorz/ownbrowse/releases/latest" data-os="deb"><span>Linux (Debian, Ubuntu)<br><small>.deb</small></span><span>Releases &rarr;</span></a>
+<a href="https://github.com/gabrielgorz/ownbrowse/releases" data-os="mac"><span>macOS (Apple silicon)<br><small>.dmg</small></span><span>Releases &rarr;</span></a>
+<a href="https://github.com/gabrielgorz/ownbrowse/releases" data-os="win"><span>Windows (x64)<br><small>.exe</small></span><span>Releases &rarr;</span></a>
+<a href="https://github.com/gabrielgorz/ownbrowse/releases" data-os="appimage"><span>Linux (AppImage)<br><small>.AppImage</small></span><span>Releases &rarr;</span></a>
+<a href="https://github.com/gabrielgorz/ownbrowse/releases" data-os="deb"><span>Linux (Debian, Ubuntu)<br><small>.deb</small></span><span>Releases &rarr;</span></a>
 </div>
 <p><a class="btn ghost" href="https://github.com/gabrielgorz/ownbrowse/issues/new">Report a problem</a> <a class="btn ghost" href="https://github.com/gabrielgorz/ownbrowse/issues/new?body=Request+type%3A+Improvement%0A%0AWhat+are+you+trying+to+achieve%3F%0A%0AWhat+is+your+current+workaround%3F%0A%0AWhat+outcome+would+you+like%3F">Suggest an improvement</a><br><small>Ownbrowse won’t start? Open a public draft on GitHub, then review, edit and submit it there. No device details are prefilled.</small></p>
 <p class="note" id="ver" style="margin-top:14px"></p>
@@ -133,12 +133,6 @@ document.documentElement.classList.add("js");
   function frame() { tick = false; var max = Math.max(1, root.scrollHeight - innerHeight), p = Math.min(1, scrollY / max); root.style.setProperty("--p", p.toFixed(4)); root.style.setProperty("--sy", String(Math.round(scrollY))); if (!still) root.style.setProperty("--hue", String(Math.round(255 + p * 110))); }
   addEventListener("scroll", function () { if (!tick) { tick = true; requestAnimationFrame(frame); } }, { passive: true }); frame();
 })();
-// The download buttons point at the files of the latest release (asked from GitHub when the page opens; without it they simply open the releases page).
-fetch("https://api.github.com/repos/gabrielgorz/ownbrowse/releases/latest", { headers: { Accept: "application/vnd.github+json" } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (rel) {
-  if (!rel || !rel.assets) return;
-  var by = { mac: /\.dmg$/, win: /\.exe$/, appimage: /\.AppImage$/, deb: /\.deb$/ };
-  [].forEach.call(document.querySelectorAll("#dl a"), function (a) { var re = by[a.getAttribute("data-os")]; var f = rel.assets.filter(function (x) { return re.test(x.name) && /^https:\/\/github\.com\//.test(x.browser_download_url); })[0]; if (f) { a.href = f.browser_download_url; a.lastElementChild.textContent = (f.size / 1048576).toFixed(0) + " MB \u2193"; } });
-  document.getElementById("ver").textContent = "Latest version: " + String(rel.tag_name || "").replace(/[^0-9A-Za-z.\-]/g, "");
-}).catch(function () {});
 </script>
+<script src="downloads.js"></script>
 </body></html>

@@ -4,6 +4,7 @@ use std::{fs, io, path::{Path, PathBuf}, process::ExitCode};
 use std::ptr;
 
 mod assets;
+mod customize;
 mod bookmark_import;
 mod boosts;
 mod archive;
@@ -17,6 +18,7 @@ mod downloads;
 mod favorites;
 mod favicons;
 mod history;
+mod help;
 mod host;
 mod notes;
 mod page_tools;
@@ -65,7 +67,7 @@ wrap_app! {
         fn on_before_command_line_processing(&self, kind: Option<&CefString>, command: Option<&mut CommandLine>) {
             if kind.is_some_and(|kind| !kind.to_string().is_empty()) { return; }
             if let Some(command) = command {
-                for switch in ["disable-background-networking", "disable-extensions", "disable-sync", "site-per-process"] {
+                for switch in ["disable-background-networking", "disable-sync", "site-per-process"] {
                     command.append_switch(Some(&switch.into()));
                 }
                 #[cfg(target_os = "linux")]
@@ -190,6 +192,11 @@ fn run(args: &MainArgs, sandbox_info: *mut u8) -> i32 {
         };
         host::NOTES.with(|slot| slot.replace(notes));
         host::ARCHIVE.with(|slot| slot.replace(archive));
+        let Ok(idle) = archive::IdleArchive::open(dir) else {
+            eprintln!("Cannot read archived idle tabs");
+            return 1;
+        };
+        host::IDLE_ARCHIVE.with(|slot| slot.replace(idle));
         match spaces::load(dir) {
             Ok(saved) => { host::SESSION.with(|slot| slot.replace(Some(spaces::snapshot(&saved)))); }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

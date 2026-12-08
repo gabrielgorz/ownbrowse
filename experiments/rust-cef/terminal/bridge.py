@@ -2,6 +2,8 @@
 
 import codecs
 import errno
+import fcntl
+import struct
 import json
 import os
 import pty
@@ -65,13 +67,13 @@ def write_all(fd, data):
 
 
 class LocalPTY:
-    def __init__(self, shell, cols, rows):
+    def __init__(self, argv, cols, rows):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("OWNBROWSE_", "ELECTRON_"))}
         env.update(TERM="xterm-256color", COLORTERM="truecolor", TERM_PROGRAM="Ownbrowse")
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             try:
-                os.execve(shell, [shell], env)
+                os.execve(argv[0], argv, env)
             except OSError:
                 os._exit(127)
         try:
@@ -85,7 +87,7 @@ class LocalPTY:
         write_all(self.fd, data)
 
     def resize(self, cols, rows):
-        termios.tcsetwinsize(self.fd, (rows, cols))
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     def poll(self):
         pid, status = os.waitpid(self.pid, os.WNOHANG)
@@ -202,11 +204,11 @@ def main():
         signal.signal(sig, stop)
 
     try:
-        if (len(sys.argv) != 2 or not os.path.isabs(shell := sys.argv[1])
+        if (not 2 <= len(sys.argv) <= 42 or not os.path.isabs(shell := sys.argv[1])
                 or not os.path.isfile(shell) or not os.access(shell, os.X_OK)):
             emit({"type": "error", "code": "shell"})
             return 1
-        return run(0, emit, shell, stopped=lambda: stopped)
+        return run(0, emit, sys.argv[1:], stopped=lambda: stopped)
     except OSError:
         return 1
 

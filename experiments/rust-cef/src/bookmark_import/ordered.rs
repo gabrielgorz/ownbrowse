@@ -10,15 +10,19 @@ use url::Url;
 const MAX_FOLDERS: usize = 500;
 const MAX_DEPTH: usize = 8;
 
-#[derive(Debug)]
+#[derive(Debug,Clone)]
 enum Record {
     Folder(String),
     Link { url: String, title: String },
 }
 
 // A parent is the one-based index of an earlier folder. Zero is the export root.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Preview {
+    pub(crate) legacy: Option<super::legacy::Legacy>,
+    pub(crate) arc: super::arc_data::ArcData,
+    pub(crate) history: Vec<crate::history::Visit>,
+    pub(crate) warnings: Vec<&'static str>,
     nodes: Vec<(usize, Record)>,
     urls: HashSet<String>,
 }
@@ -57,7 +61,7 @@ impl Preview {
         url: &str,
         title: &str,
     ) -> Result<(), ImportError> {
-        if url.len() > 2000 || crate::policy::web_url(url).is_none() || self.urls.contains(url) {
+        if crate::policy::web_url(url).is_none() || self.urls.contains(url) {
             return Ok(());
         }
         if self.count() >= MAX_ENTRIES {
@@ -102,6 +106,13 @@ impl Preview {
             .collect()
     }
 
+    pub(crate) fn clear_bookmarks(&mut self) { self.nodes.clear(); self.urls.clear(); }
+
+    pub(crate) fn review(&self) -> Value {
+        json!({"count":self.count(),"folderCount":self.folder_count(),"sample":self.sample(),"arc":self.arc.review(),"legacy":self.legacy.as_ref().map(|v|v.review()),
+               "historyCount":self.history.len(),"historySample":self.history.iter().take(4).map(|v|super::arc_data::display(&v.title,&v.url)).collect::<Vec<_>>(),"warnings":self.warnings})
+    }
+
     pub(crate) fn confirm(self, root: &Path) -> io::Result<Value> {
         let path = root.join("favorites-imported.json");
         let mut snapshot = match crate::favorites::load(&path) {
@@ -112,6 +123,12 @@ impl Preview {
             Err(e) => return Err(e),
         };
 
+        let legacy = self.legacy.as_ref().and_then(|l|l.favorites.as_ref());
+        if let Some(original) = legacy && snapshot["folders"].as_array().unwrap().is_empty() && snapshot["items"].as_array().unwrap().is_empty() {
+            crate::favorites::save_local(root,original)?;
+            return Ok(original.clone());
+        }
+        let originals:HashMap<&str,&Value>=legacy.into_iter().flat_map(|f|f["items"].as_array().unwrap()).filter_map(|i|Some((i["url"].as_str()?,i))).collect();
         let mut known = HashSet::new();
         let mut ids = HashSet::new();
         let mut siblings: HashMap<String, Vec<(&str, usize)>> = HashMap::new();
@@ -180,6 +197,9 @@ impl Preview {
                         return Err(io::Error::other("Too many bookmarks"));
                     }
                     let mut item = json!({"url":url,"title":title,"t":0});
+                    if let Some(original)=originals.get(url.as_str()) {
+                        for field in ["t","title","icon","customTitle"] {if let Some(v)=original.get(field){item[field]=v.clone();}}
+                    }
                     if !parent.is_empty() {
                         item["folder"] = json!(parent);
                     }

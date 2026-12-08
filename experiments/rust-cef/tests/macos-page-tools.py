@@ -1,0 +1,161 @@
+"""Exercise native page controls on localhost with a fresh CEF profile."""
+import http.server
+import json
+import os
+import re
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.parse import unquote, urlsplit, parse_qs
+
+DRIVER = """
+(async () => {
+  const req = window.ownbrowse.request;
+  const wait = async (name, check) => {
+    for (let n = 0; n < 120; n++) {
+      if (await check()) return;
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    throw Error(name);
+  };
+  const go = async (path, zoom) => {
+    await req('navigate', {url:path});
+    await wait('navigate '+path+' at '+zoom, async () => {
+      const s = await req('state'), row = s.navigation[s.tab];
+      return row.url === path && Math.abs(row.zoom - zoom) < 0.001;
+    });
+  };
+  const zoom = step => req('zoom', {step});
+  const prefs = await req('preferences');
+  if (PHASE === 1) {
+    await go(A + '/compat', 1);
+    await wait('PDF viewer in same-origin frame', async () => (await req('state')).navigation.some(n => n.title === 'Inline PDF ready'));
+    await go(A + '/fixture.pdf', 1);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    if ((await req('downloads')).length !== 0) throw Error('PDF became a download');
+    await go(A + '/start', 1);
+    await zoom(1); await zoom(1);
+    await go(A + '/same', 1.25);
+    await go(B + '/other-port', 1);
+    await zoom(-1);
+    await go(A + '/again', 1.25);
+    await req('new_private_tab');
+    await go(A + '/private', 1);
+    await zoom(-1);
+    await req('switch_space', {space:1});
+    await go(A + '/normal', 1.25);
+    await req('set_preferences', {...prefs, spellcheck:false, language:'pt-BR'});
+  } else {
+    if (prefs.spellcheck !== false) throw Error('spellcheck setting lost');
+    await go(B + '/restart', 0.9);
+    await go(A + '/restart', 1.25);
+    await zoom(0);
+    await req('set_preferences', {...prefs, spellcheck:true});
+    await go(A + '/reset', 1);
+  }
+  await req('navigate', {url: A + '/done'});
+})().catch(e => window.ownbrowse.request('navigate',{url:A+'/error/'+encodeURIComponent(e.message)}));
+"""
+
+
+def quit_app(proc):
+    if proc.poll() is None:
+        try:
+            script = f"ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({proc.pid}).terminate"
+            subprocess.run(["osascript", "-l", "JavaScript", "-e", script], check=True, timeout=4)
+            proc.wait(timeout=8)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
+def run(app):
+    events, user_agents = [], {}
+    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+               b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>/Contents 4 0 R>>"]
+    content = b"0.1 0.85 0.27 rg 0 0 300 300 re f"
+    objects.append(b"<</Length %d>>\nstream\n" % len(content) + content + b"\nendstream")
+    pdf = b"%PDF-1.4\n"
+    offsets = [0]
+    for i, obj in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf += b"%d 0 obj\n" % i + obj + b"\nendobj\n"
+    xref = len(pdf)
+    pdf += b"xref\n0 5\n0000000000 65535 f \n"
+    pdf += b"".join(b"%010d 00000 n \n" % offset for offset in offsets[1:])
+    pdf += b"trailer\n<</Root 1 0 R/Size 5>>\nstartxref\n%d\n%%%%EOF\n" % xref
+    compat = b"""<title>Checking PDF</title><iframe src="/fixture.pdf"></iframe><script>
+      const ua = navigator.userAgentData.toJSON();
+      fetch('/identity?' + new URLSearchParams({ua:navigator.userAgent,...ua,brands:JSON.stringify(ua.brands)}));
+      document.querySelector('iframe').onload = e => {
+        const doc = e.target.contentDocument;
+        if (navigator.pdfViewerEnabled && doc?.contentType === 'application/pdf')
+          document.title = 'Inline PDF ready';
+      };
+    </script>"""
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            events.append(unquote(self.path))
+            self.send_response(200)
+            path = urlsplit(self.path)
+            if path.path == "/compat":
+                user_agents["http"] = dict((key.lower(), value) for key, value in self.headers.items())
+            if path.path == "/identity":
+                user_agents["js"] = dict((key, value[0]) for key, value in parse_qs(path.query).items())
+            self.send_header("Content-Type", "application/pdf" if path.path == "/fixture.pdf" else "text/html")
+            self.end_headers()
+            self.wfile.write(pdf if path.path == "/fixture.pdf" else compat if path.path == "/compat" else b"<title>Ownbrowse page controls</title><textarea>fixture</textarea>")
+        def log_message(self, *args):
+            pass
+
+    with tempfile.TemporaryDirectory(prefix="ownbrowse-page-tools-") as tmp, \
+            http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site) as first, \
+            http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site) as second:
+        root = Path(tmp).resolve()
+        home, data, ui = (root / name for name in ("home", "data", "ui"))
+        for folder in (home, data, ui):
+            folder.mkdir(mode=0o700)
+        for server in (first, second):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        a, b = [f"http://127.0.0.1:{s.server_port}" for s in (first, second)]
+        (ui / "index.html").write_text('<script src="fixture.js" defer></script>')
+        env = dict(PATH=os.defpath, HOME=str(home), TMPDIR=tmp, OWNBROWSE_CEF_DATA_DIR=str(data),
+                   OWNBROWSE_CEF_UI_DIR=str(ui))
+        for phase in (1, 2):
+            events.clear()
+            (ui / "fixture.js").write_text(f"const PHASE={phase}, A={json.dumps(a)}, B={json.dumps(b)};\n" + DRIVER)
+            with (root / "host.log").open("w+") as log:
+                proc = subprocess.Popen([app / "Contents/MacOS/ownbrowse-cef"], env=env, stdout=log, stderr=log)
+                try:
+                    until = time.monotonic() + 30
+                    while time.monotonic() < until and proc.poll() is None and not any(
+                            path == "/done" or path.startswith("/error/") for path in events):
+                        time.sleep(.1)
+                finally:
+                    quit_app(proc)
+                log.seek(0)
+                output = log.read()
+                assert "/done" in events and proc.returncode == 0, (phase, events, output[-2500:])
+                assert "Could not set page spellchecker" not in output, output[-2500:]
+            expected = {a: 1.25, b: .9} if phase == 1 else {b: .9}
+            assert json.loads((data / "zoom.json").read_text()) == {"version": 1, "origins": expected}
+            chrome = json.loads((data / "chromium/space-1/Preferences").read_text())
+            assert chrome.get("browser", {}).get("enable_spellchecking", True) == (phase == 2), chrome.get("browser")
+        headers, js = user_agents["http"], user_agents["js"]
+        assert headers["user-agent"] == js["ua"] and not re.search(r"CEF|Ownbrowse|Electron", js["ua"], re.I)
+        major = re.search(r"Chrome/(\d+)\.", js["ua"])[1]
+        brands = dict(re.findall(r'"([^"]+)";v="([^"]+)"', headers["sec-ch-ua"]))
+        assert brands == {b["brand"]: b["version"] for b in json.loads(js["brands"])} and brands["Chromium"] == major
+        assert headers["sec-ch-ua-mobile"] == "?0" and js["mobile"] == "false"
+        assert json.loads(headers["sec-ch-ua-platform"]) == js["platform"] == "macOS"
+        print("PASS: inline PDF in tab with zero downloads, matching native Chromium UA and client hints in HTTP/JS")
+        print("PASS: zoom steps and reset, two origins on the same host, private isolation, restart, native spellcheck toggle")
+
+
+if __name__ == "__main__":
+    run(Path(sys.argv[1]).resolve(strict=True))

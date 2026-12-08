@@ -45,7 +45,8 @@ impl Provider {
     }
 }
 
-#[derive(Serialize)]
+#[derive(serde::Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct FollowUp {
     pub question: String,
     pub answer: String,
@@ -62,6 +63,7 @@ pub enum Request {
     Ask {
         text: String,
         follow_ups: Vec<FollowUp>,
+        clone_first: bool,
     },
     Cancel,
     Undo {
@@ -72,7 +74,7 @@ pub enum Request {
 impl Request {
     fn valid(&self) -> bool {
         match self {
-            Self::Ask { text, follow_ups } => {
+            Self::Ask { text, follow_ups, .. } => {
                 text.len() <= MAX_REQUEST
                     && follow_ups.len() <= 5
                     && follow_ups
@@ -223,6 +225,10 @@ impl AgentBridge {
         drop(state);
         self.worker.thread().unpark();
         Ok(id)
+    }
+
+    pub(crate) fn pending(&self) -> bool {
+        self.state.lock().unwrap().slots.values().any(|slot| matches!(slot, Slot::Pending(_)))
     }
 
     /// Poll once. A completed response is consumed; unknown and pending IDs return None.
@@ -485,6 +491,7 @@ mod tests {
         let ask = bridge
             .submit(Request::Ask {
                 text: "fixture\ntext".into(),
+                clone_first: false,
                 follow_ups: vec![FollowUp {
                     question: "q".into(),
                     answer: "a".into(),

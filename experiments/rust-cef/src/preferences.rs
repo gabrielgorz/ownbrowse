@@ -1,3 +1,4 @@
+use crate::product_settings::{self, FavoritesView, QuickLink, TitleBar};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
 use url::Url;
@@ -39,6 +40,12 @@ pub struct Preferences {
     pub sidebar_collapsed: bool,
     pub language: Language,
     pub search: String,
+    pub home: String,
+    pub quick_links: Vec<QuickLink>,
+    pub favorites_view: FavoritesView,
+    pub show_logo: bool,
+    pub title_bar: TitleBar,
+    pub user_agent: String,
     pub spellcheck: bool,
     pub agent_provider: String,
     pub password_manager: bool,
@@ -58,6 +65,12 @@ impl Default for Preferences {
             sidebar_collapsed: false,
             language: Language::default(),
             search: "https://www.google.com/search?q=%s".into(),
+            home: product_settings::DEFAULT_HOME.into(),
+            quick_links: Vec::new(),
+            favorites_view: FavoritesView::default(),
+            show_logo: true,
+            title_bar: TitleBar::default(),
+            user_agent: String::new(),
             spellcheck: true,
             agent_provider: "auto".into(),
             password_manager: true,
@@ -76,6 +89,9 @@ impl Preferences {
         (0.0..=10080.0).contains(&self.sleep_after_min)
             && (0.0..=8760.0).contains(&self.archive_after_hours)
             && self.search.len() <= 2048 && valid_search(&self.search)
+            && product_settings::configured_url(&self.home).is_some()
+            && product_settings::valid_quick_links(&self.quick_links)
+            && product_settings::valid_user_agent(&self.user_agent)
             && matches!(self.agent_provider.as_str(), "auto" | "codex" | "claude" | "copilot" | "gemini" | "off")
     }
 
@@ -152,7 +168,7 @@ pub fn read(cef_data_dir: &Path) -> io::Result<Preferences> {
     if !preferences.accepts() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Invalid search URL template",
+            "Invalid browser preferences",
         ));
     }
     Ok(preferences)
@@ -163,7 +179,7 @@ pub fn update(cef_data_dir: &Path, preferences: &Preferences) -> io::Result<()> 
     if !preferences.accepts() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "Invalid search URL template",
+            "Invalid browser preferences",
         ));
     }
     let path = preferences_path(cef_data_dir)?;
@@ -226,6 +242,35 @@ mod tests {
             legacy
         );
         assert_eq!(fs::read_dir(cef).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn product_settings_roundtrip_and_reject_unsafe_values() {
+        let cef = tempfile::tempdir().unwrap();
+        let fields = serde_json::json!({
+            "home": "http://127.0.0.1:8000/start", "quick_links": [{"title":"Local","url":"https://example.test"}],
+            "favorites_view": "list", "show_logo": false, "title_bar": "custom",
+            "user_agent": "Mozilla/5.0 Ownbrowse fixture"
+        });
+        let prefs: Preferences = serde_json::from_value(fields.clone()).unwrap();
+        update(cef.path(), &prefs).unwrap();
+        let saved = serde_json::to_value(read(cef.path()).unwrap()).unwrap();
+        for (key, value) in fields.as_object().unwrap() {
+            assert_eq!(&saved[key], value);
+        }
+        for (key, value) in [
+            ("home", serde_json::json!("javascript:alert(1)")),
+            ("home", serde_json::json!("https://name:password@example.test")),
+            ("quick_links", serde_json::json!([{"title":" ","url":"https://example.test"}])),
+            ("quick_links", serde_json::json!([{"title":"Local","url":"file:///tmp/page"}])),
+            ("quick_links", serde_json::json!(vec![serde_json::json!({"title":"Local","url":"https://example.test"}); 9])),
+            ("user_agent", serde_json::json!("Mozilla/5.0 fixture\r\nFake")),
+            ("user_agent", serde_json::json!("short")),
+        ] {
+            let mut invalid = fields.clone();
+            invalid[key] = value;
+            assert!(!serde_json::from_value::<Preferences>(invalid).unwrap().accepts(), "{key}");
+        }
     }
 
     #[test]

@@ -18,6 +18,22 @@ out.mkdir(parents=True, exist_ok=True)
 resources = stage / "Ownbrowse.app/Contents/Resources" if platform == "macos-arm64" else stage
 if json.loads((resources / "toolchain/experiments/rust-cef/updates/channel.json").read_text()) != "stable":
     sys.exit("Expected a staged production CEF application")
+payload = {
+    "macos-arm64": ["Ownbrowse.app/Contents/MacOS/Ownbrowse",
+        "Ownbrowse.app/Contents/Frameworks/Chromium Embedded Framework.framework/Chromium Embedded Framework"],
+    "windows-x64": ["Ownbrowse.exe", "Ownbrowse.dll", "libcef.dll"],
+    "linux-x64": ["ownbrowse", "libcef.so"],
+}
+for filename in payload[platform]:
+    if not (stage / filename).is_file():
+        sys.exit(f"Missing CEF runtime file: {filename}")
+for filename in ("toolchain/node" + (".exe" if platform == "windows-x64" else ""), "toolchain/Node-LICENSE.txt",
+                 "terminal-ui/xterm.js", "terminal-ui/addon-fit.js", "terminal-ui/screen-bridge.js",
+                 "examples/plugins/clock-panel/plugin.json", "examples/plugins/web-shortcuts/plugin.json",
+                 "examples/plugins/theme-graphite/plugin.json"):
+    if not (resources / filename).is_file():
+        sys.exit(f"Missing production resource: {filename}")
+
 
 def appimage_tool(work, override, name, url, digest):
     path = Path(os.environ[override]).resolve(strict=True) if os.environ.get(override) else work / name

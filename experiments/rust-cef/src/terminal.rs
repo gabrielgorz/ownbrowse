@@ -71,7 +71,8 @@ impl Terminal {
         let mut command = Command::new(python);
         command
             .args(["-I", "-S", "-u", "-c", BRIDGE])
-            .arg(shell).args(args)
+            .arg(shell)
+            .args(args)
             .env_clear()
             .current_dir(cwd)
             .stdin(Stdio::piped())
@@ -116,7 +117,9 @@ impl Terminal {
                     break;
                 };
                 if event["type"] == "exit" {
-                    output.lock().unwrap().code = event["code"].as_i64().or_else(|| event["signal"].as_i64().map(|s| 128+s));
+                    output.lock().unwrap().code = event["code"]
+                        .as_i64()
+                        .or_else(|| event["signal"].as_i64().map(|s| 128 + s));
                 }
                 if let (Some("data"), Some(text)) = (event["type"].as_str(), event["data"].as_str())
                 {
@@ -166,21 +169,19 @@ impl Terminal {
         self.send(json!({"type":"write","data":text}))
     }
 
-    pub fn resize(&self, cols:u16, rows:u16) -> io::Result<()> {
+    pub fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
         if !(2..=500).contains(&cols) || !(1..=300).contains(&rows) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         self.send(json!({"type":"resize","cols":cols,"rows":rows}))
     }
 
-    fn send(&self, frame:Value) -> io::Result<()> {
+    fn send(&self, frame: Value) -> io::Result<()> {
         let input = self.input.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
-        input
-            .try_send(frame.to_string())
-            .map_err(|err| match err {
-                TrySendError::Full(_) => io::ErrorKind::WouldBlock.into(),
-                TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe.into(),
-            })
+        input.try_send(frame.to_string()).map_err(|err| match err {
+            TrySendError::Full(_) => io::ErrorKind::WouldBlock.into(),
+            TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe.into(),
+        })
     }
 
     /// Drain the latest bounded chunk of output since the last poll.
@@ -239,8 +240,10 @@ mod tests {
         )
         .unwrap();
         assert!(terminal.write(&"x".repeat(8193)).is_err());
+        terminal.resize(97, 33).unwrap();
+        assert!(terminal.resize(0, 0).is_err());
         terminal
-            .write("printf 'PTY_%s:%s\\n' proof \"$HOME\"; exit\n")
+            .write("stty size; printf 'PTY_%s:%s\\n' proof \"$HOME\"; exit 7\r")
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut output = String::new();
@@ -248,11 +251,13 @@ mod tests {
             let state = terminal.poll();
             output.push_str(&state.text);
             if !state.running {
+                assert_eq!(state.code, Some(7));
                 break;
             }
             assert!(Instant::now() < deadline, "PTY did not exit");
             thread::sleep(Duration::from_millis(10));
         }
+        assert!(output.contains("33 97\r\n"), "{output:?}");
         assert!(
             output.contains(&format!("PTY_proof:{}\r\n", home.path().display())),
             "{output:?}"

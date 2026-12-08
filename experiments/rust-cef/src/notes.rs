@@ -6,7 +6,6 @@ use std::{
     fs::{self, File},
     io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const LEGACY: &str = "cef-page-notes-v1.json";
@@ -76,25 +75,6 @@ fn title(text: &str) -> String {
         .collect()
 }
 
-// Gregorian UTC date from days since 1970 (civil_from_days, Howard Hinnant).
-fn stamp(seconds: u64) -> String {
-    let days = seconds / 86400 + 719468;
-    let era = days / 146097;
-    let day = days % 146097;
-    let year = (day - day / 1460 + day / 36524 - day / 146096) / 365;
-    let doy = day - (365 * year + year / 4 - year / 100);
-    let month = (5 * doy + 2) / 153;
-    let date = doy - (153 * month + 2) / 5 + 1;
-    let year = era * 400 + year + u64::from(month >= 10);
-    let month = (month + 2) % 12 + 1;
-    format!(
-        "{year:04}{month:02}{date:02}-{:02}{:02}{:02}",
-        seconds / 3600 % 24,
-        seconds / 60 % 60,
-        seconds % 60
-    )
-}
-
 fn filename(base: &str, index: usize) -> String {
     if index == 1 {
         format!("{base}.md")
@@ -117,7 +97,18 @@ fn write_file(path: &Path, text: &str, replace: bool) -> io::Result<()> {
 }
 
 fn check_dir(path: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(path)?.is_dir() {
+    let meta = fs::symlink_metadata(path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes()
+            & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+            != 0
+        {
+            return Err(invalid());
+        }
+    }
+    if meta.is_dir() {
         Ok(())
     } else {
         Err(invalid())
@@ -125,14 +116,55 @@ fn check_dir(path: &Path) -> io::Result<()> {
 }
 
 fn read_file(path: &Path) -> io::Result<String> {
-    let meta = path.symlink_metadata()?;
+    #[cfg(unix)]
+    let file = {
+        use rustix::fs::{Mode, OFlags, open, openat};
+        use std::os::unix::fs::MetadataExt;
+        let flags = OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY | OFlags::NONBLOCK;
+        let dir = open(
+            path.parent().unwrap(),
+            flags | OFlags::DIRECTORY,
+            Mode::empty(),
+        )?;
+        let file = File::from(openat(
+            dir,
+            path.file_name().unwrap(),
+            flags,
+            Mode::empty(),
+        )?);
+        if file.metadata()?.nlink() != 1 {
+            return Err(invalid());
+        }
+        file
+    };
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::{
+            fs::{MetadataExt, OpenOptionsExt},
+            io::AsRawHandle,
+        };
+        use windows_sys::Win32::Storage::FileSystem::*;
+        let file = File::options()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        let mut info = std::mem::MaybeUninit::uninit();
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || unsafe { info.assume_init().nNumberOfLinks } != 1
+        {
+            return Err(invalid());
+        }
+        file
+    };
+    let meta = file.metadata()?;
     if !meta.is_file() || meta.len() > MAX_BYTES as u64 {
         return Err(invalid());
     }
     let mut text = String::new();
-    File::open(path)?
-        .take(MAX_BYTES as u64 + 1)
-        .read_to_string(&mut text)?;
+    file.take(MAX_BYTES as u64 + 1).read_to_string(&mut text)?;
     if text.len() > MAX_BYTES {
         return Err(invalid());
     }
@@ -147,6 +179,7 @@ impl Notes {
         check_dir(root)?;
         let dir = root.join("notes");
         crate::private_dir(&dir)?;
+        check_dir(&dir)?;
         let mut notes = Self {
             dir: Some(dir.clone()),
             ..Self::default()
@@ -175,9 +208,25 @@ impl Notes {
             return Err(invalid());
         }
         // Stable names make an interrupted import retryable. Keep the original JSON as a backup.
+        let mut count = notes.names()?.len();
         for (i, n) in legacy.items.iter().rev().enumerate() {
-            let name = format!("19700101-000000-legacy-{i:04}.md");
-            notes.import_markdown(&name, &format!("{}\n\n---\nPage: {}\n", n.text, n.url))?;
+            let base = format!("19700101-000000-legacy-{i:04}");
+            let raw = format!("{}\n\n---\nPage: {}\n", n.text, n.url);
+            for suffix in 1.. {
+                let name = filename(&base, suffix);
+                match notes.raw(&name) {
+                    Ok(existing) if existing == raw => break,
+                    Ok(_) => continue,
+                    Err(e) if e.kind() == ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+                if count >= MAX_NOTES {
+                    return Err(invalid());
+                }
+                notes.write(&name, &raw, false)?;
+                count += 1;
+                break;
+            }
         }
         write_file(&marker, "", false)?;
         Ok(notes)
@@ -185,7 +234,12 @@ impl Notes {
 
     fn names(&self) -> io::Result<Vec<String>> {
         let Some(dir) = &self.dir else {
-            return Ok(self.memory.keys().filter(|s| valid_name(s)).cloned().collect());
+            return Ok(self
+                .memory
+                .keys()
+                .filter(|s| valid_name(s))
+                .cloned()
+                .collect());
         };
         check_dir(dir)?;
         let mut names = Vec::new();
@@ -228,7 +282,10 @@ impl Notes {
                 Ok(raw) => {
                     let text = clean(&raw);
                     if query.is_empty() || text.to_lowercase().contains(&query) {
-                        rows.push(Summary { name, title: title(&text) });
+                        rows.push(Summary {
+                            name,
+                            title: title(&text),
+                        });
                     }
                 }
                 Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::NotFound) => {}
@@ -285,31 +342,22 @@ impl Notes {
         Ok(true)
     }
 
-    pub fn create(&mut self, text: &str, page: Option<(&str, &str)>) -> io::Result<Note> {
+    pub fn create(
+        &mut self,
+        name: &str,
+        text: &str,
+        page: Option<(&str, &str)>,
+        portuguese: bool,
+    ) -> io::Result<Note> {
         let mut body = clean(text);
-        if body.is_empty()
+        if !valid_name(name)
+            || body.is_empty()
             || body.encode_utf16().count() > MAX_TEXT
             || self.names()?.len() >= MAX_NOTES
         {
             return Err(invalid());
         }
-        let slug = body
-            .split(|ch: char| !ch.is_ascii_alphanumeric())
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("-")
-            .to_ascii_lowercase();
-        let slug = slug.get(..40).unwrap_or(&slug).trim_end_matches('-');
-        let mut base = stamp(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(io::Error::other)?
-                .as_secs(),
-        );
-        if !slug.is_empty() {
-            base.push('-');
-            base.push_str(slug);
-        }
+        let base = name.strip_suffix(".md").unwrap();
         if let Some((url, page_title)) = page {
             let url = canonical_url(url).ok_or_else(invalid)?;
             let title: String = clean(page_title)
@@ -318,11 +366,12 @@ impl Notes {
                 .take(200)
                 .collect();
             let title = if title.is_empty() { &url } else { &title };
-            body.push_str(&format!("\n\n---\nPage: {title}\n{url}"));
+            let label = if portuguese { "Página" } else { "Page" };
+            body.push_str(&format!("\n\n---\n{label}: {title}\n{url}"));
         }
         body.push('\n');
         for i in 1..=MAX_NOTES {
-            let name = filename(&base, i);
+            let name = filename(base, i);
             match self.write(&name, &body, false) {
                 Ok(()) => return self.get(&name),
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
@@ -343,7 +392,9 @@ impl Notes {
     pub fn edit(&mut self, name: &str, revision: &str, text: &str) -> io::Result<Note> {
         let old = self.current(name, revision)?;
         let text = clean(text);
-        if old.text == text { return Ok(old) }
+        if old.text == text {
+            return Ok(old);
+        }
         if text.is_empty()
             || text.encode_utf16().count() > MAX_TEXT.max(old.text.encode_utf16().count())
         {
@@ -360,7 +411,9 @@ impl Notes {
             let base = name.strip_suffix(".md").unwrap();
             for i in 1.. {
                 let archived = format!(".removed/{}", filename(base, i));
-                if let std::collections::btree_map::Entry::Vacant(slot) = self.memory.entry(archived) {
+                if let std::collections::btree_map::Entry::Vacant(slot) =
+                    self.memory.entry(archived)
+                {
                     slot.insert(text);
                     break;
                 }
@@ -369,6 +422,7 @@ impl Notes {
         };
         let archive = dir.join(".removed");
         crate::private_dir(&archive)?;
+        check_dir(&archive)?;
         let base = name.strip_suffix(".md").unwrap();
         for i in 1.. {
             let mut source = tempfile::TempPath::try_from_path(dir.join(name))?;
@@ -389,10 +443,10 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
+    const NAME: &str = "20261208-010203-idea.md";
+
     #[test]
     fn filenames_and_written_limits_follow_markdown_rules() {
-        assert_eq!(stamp(0), "19700101-000000");
-        assert_eq!(stamp(951827696), "20000229-123456");
         for name in ["20261208-121314.md", "20261208-121314-abc-42.md"] {
             assert!(valid_name(name));
         }
@@ -405,15 +459,24 @@ mod tests {
             assert!(!valid_name(name));
         }
         let mut n = Notes::default();
-        assert!(n.create("  \t\r\0", None).is_err());
-        assert!(n.create("text", Some(("about:blank", "page"))).is_err());
-        assert!(n.create(&"😀".repeat(MAX_TEXT / 2 + 1), None).is_err());
-        assert!(n.create(&"😀".repeat(MAX_TEXT / 2), None).is_ok());
+        assert!(n.create(NAME, "  \t\r\0", None, false).is_err());
+        assert!(
+            n.create(NAME, "text", Some(("about:blank", "page")), false)
+                .is_err()
+        );
+        assert!(
+            n.create(NAME, &"😀".repeat(MAX_TEXT / 2 + 1), None, false)
+                .is_err()
+        );
+        assert!(
+            n.create(NAME, &"😀".repeat(MAX_TEXT / 2), None, false)
+                .is_ok()
+        );
         for i in 1..MAX_NOTES {
             n.memory
                 .insert(format!("20261208-121314-{i}.md"), "row".into());
         }
-        assert!(n.create("extra", None).is_err());
+        assert!(n.create(NAME, "extra", None, false).is_err());
         assert_eq!(n.list("").unwrap().len(), MAX_NOTES);
     }
 
@@ -423,13 +486,22 @@ mod tests {
         let mut n = Notes::open(root.path()).unwrap();
         let data = root.path().join("notes");
         let page = Some(("https://example.test/story", "Example"));
-        let a = n.create("# Idea\r\n<b>fixture</b>\0", page).unwrap();
-        let b = n.create("# Idea\r\n<b>fixture</b>\0", page).unwrap();
-        let general = n.create("No page", None).unwrap();
+        let a = n
+            .create(NAME, "# Idea\r\n<b>fixture</b>\0", page, false)
+            .unwrap();
+        let b = n
+            .create(NAME, "# Idea\r\n<b>fixture</b>\0", page, false)
+            .unwrap();
+        let general = n.create(NAME, "No page", None, false).unwrap();
         assert_ne!(a.name, b.name);
         assert!(valid_name(&a.name));
         assert_eq!(n.list("  eXAMple.TeSt  ").unwrap().len(), 2);
-        assert!(n.list("fixture").unwrap().iter().all(|row| row.title == "Idea"));
+        assert!(
+            n.list("fixture")
+                .unwrap()
+                .iter()
+                .all(|row| row.title == "Idea")
+        );
         assert_eq!(general.text, "No page");
         assert_eq!(
             fs::read_to_string(data.join(&a.name)).unwrap(),
@@ -468,20 +540,20 @@ mod tests {
         let data = root.path().join("notes");
         fs::create_dir(&data).unwrap();
         fs::write(data.join("19700101-000000-legacy-0000.md"), "unrelated").unwrap();
-        assert!(Notes::open(root.path()).is_err());
-        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        // Simulate an interrupted migration that already copied the older note past a collision.
         fs::write(
-            data.join("19700101-000000-legacy-0000.md"),
+            data.join("19700101-000000-legacy-0000-2.md"),
             "other\n\n---\nPage: https://example.test/old\n",
         )
         .unwrap();
         let mut n = Notes::open(root.path()).unwrap();
-        assert_eq!(n.list("").unwrap().len(), 2);
+        assert_eq!(n.list("").unwrap().len(), 3);
+        assert_eq!(n.list("unrelated").unwrap().len(), 1);
         let long = n.get(&n.list("秋").unwrap()[0].name).unwrap();
         assert_eq!(long.text, format!("{text}\n\n---\nPage: {url}"));
         n.edit(&long.name, &long.revision, &long.text).unwrap();
         n.remove(&long.name, &long.revision).unwrap();
-        assert_eq!(Notes::open(root.path()).unwrap().list("").unwrap().len(), 1);
+        assert_eq!(Notes::open(root.path()).unwrap().list("").unwrap().len(), 2);
         assert_eq!(fs::read_to_string(&path).unwrap(), old);
     }
 
@@ -520,11 +592,14 @@ mod tests {
         let other = tempdir().unwrap();
         let mut notes = Notes::open(root.path()).unwrap();
         let dir = root.path().join("notes");
-        let note = notes.create("original", None).unwrap();
+        let note = notes.create(NAME, "original", None, false).unwrap();
         let file = other.path().join("fixture");
         fs::write(&file, "untouched").unwrap();
         let link = "20000101-000000-link.md";
         symlink(&file, dir.join(link)).unwrap();
+        let hard = "20000101-000000-hard.md";
+        fs::hard_link(&file, dir.join(hard)).unwrap();
+        assert!(notes.get(hard).is_err());
         symlink(other.path(), dir.join(".removed")).unwrap();
         assert!(notes.get(link).is_err());
         assert!(notes.remove(&note.name, &note.revision).is_err());

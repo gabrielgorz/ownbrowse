@@ -71,6 +71,10 @@ jobs:
           pattern: ownbrowse-cef-stable-*-${{ needs.release-tag.outputs.commit }}
           path: packages
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: staged-cef-ui-${{ needs.release-tag.outputs.commit }}
+          path: staged-ui
       - name: Verify the four installers and publish the complete release
         env:
           GH_TOKEN: ${{ github.token }}

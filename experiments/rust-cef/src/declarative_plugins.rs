@@ -259,6 +259,20 @@ impl ApprovedPlugin {
         Ok(Self { manifest, assets })
     }
 
+    pub(crate) fn within_capabilities_of(&self, previous: &Self) -> bool {
+        let (next, old) = (&self.manifest, &previous.manifest);
+        next.permissions.iter().all(|p| old.permissions.contains(p))
+            && next.code.as_ref().is_none_or(|file| old.code.as_ref() == Some(file))
+            && next.style.as_ref().is_none_or(|file| old.style.as_ref() == Some(file))
+            && next.commands.iter().all(|c| old.commands.iter().any(|o| c.id == o.id))
+            && next.panels.iter().all(|p| old.panels.iter().any(|o| p.id == o.id && p.file == o.file))
+            && self.assets.keys().all(|path| {
+                !matches!(path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str(),
+                    "js" | "mjs" | "html" | "htm" | "wasm" | "svg" | "xhtml")
+                    || previous.assets.contains_key(path)
+            })
+    }
+
     pub(crate) fn fingerprint(&self) -> String {
         fingerprint(&self.assets)
     }

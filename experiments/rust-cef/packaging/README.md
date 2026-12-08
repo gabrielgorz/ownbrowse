@@ -1,4 +1,14 @@
-# Ownbrowse Rust CEF experiment packages
+# Ownbrowse Rust + CEF packaging
+
+## Production installers
+
+Run `npm ci --ignore-scripts` in the project root to install the locked terminal UI and packaging dependencies. `npm run package` builds a native Rust release with `native-vault` and stages the application under `dist/Ownbrowse-<version>-<target>/`. `npm run installer` produces the installer, CEF-specific manifest and `SHA256SUMS.txt` in `dist/`. Each command builds for the current supported architecture. The staged product includes the CEF runtime, native vault, bundled Node, plugin examples and the local xterm renderer.
+
+macOS arm64 produces `Ownbrowse.app` with bundle ID `dev.ownbrowse.app` in a DMG. Windows x64 packages the staged CEF payload with the original per-user NSIS installer identity. Linux x64 packages `/opt/ownbrowse/ownbrowse` as Debian package `ownbrowse` and as an executable AppImage. Linux builds require `libdbus-1-dev`, `dpkg-deb` and `squashfs-tools`. The two AppImage build tools are checked against pinned SHA-256 values. Installing the browser leaves data migration to the explicit import flow.
+
+The stable release workflow accepts the exact version tag matching npm and Rust, verifies its commit and requires the complete three-platform matrix. Its macOS job runs the mounted DMG, Windows installs and uninstalls the NSIS payload, and Linux launches the installed DEB and AppImage as an unprivileged user and checks renderer sandbox evidence. The publisher verifies all four installers, their CEF manifests and all uploaded GitHub asset digests before making a draft release visible. The filenames, update channels and checksum contract are documented in [Full-installer updates](../updates/README.md).
+
+## Experimental packages
 
 These packages are for testing only. They do not replace Ownbrowse, use its
 updater, register as the default browser, or migrate its profile. The host
@@ -13,8 +23,8 @@ signatures to seal the app, helpers and framework for local ARM64 execution.
 | Windows x64 | Per-user NSIS EXE with a sandbox bootstrap and the Rust host DLL |
 | Linux x64 | DEB and, with the pinned tools, AppImage |
 
-The workflow runs only for `experimental/rust-cef` or
-`experimental-rust-cef-*` tags. It uploads short-lived CI artifacts only.
+The workflow also builds experimental artifacts on `main`, `experimental/rust-cef` and
+`experimental-rust-cef-*` tags. These runs upload short-lived CI artifacts.
 `SHA256SUMS` verifies artifact integrity, not publisher identity.
 
 ## Local macOS build
@@ -47,13 +57,4 @@ the browser sandbox to work around host restrictions. The Windows installer
 requires the CEF bootstrap and refuses to package a DLL without `RunWinMain`.
 See the workflow for the native Windows and Linux build commands.
 
-The workflow runs the UI unit suite on every runner. It runs
-`cargo test --locked --lib` only on native macOS arm64, where this invocation
-was validated. Linux and Windows tests would need a validated CEF dynamic
-loader setup for the test binary. Their release host builds and payload checks
-still run independently.
-
-Packaging checks signatures/layout on macOS, payload extraction on Linux, and
-the bootstrap architecture and entry point on Windows. These checks do not
-establish renderer sandbox enforcement, native launch parity, or parity with
-stable Ownbrowse.
+The matrix runs the shell and update suites on all three runners, Rust host tests on macOS and Windows, and installed package smoke tests under the platform sandbox. macOS uses ad hoc signatures. Production packages have no publisher signature or notarization.

@@ -3,13 +3,13 @@ use super::*;
 use crate::{
     declarative_plugins::{ApprovedPlugin, PluginOperation},
     plugin_cef::{self, PluginReply},
-    plugin_store::Store,
+    plugin_store::{Source, Store},
 };
 use serde_json::{Value, json};
 use std::sync::mpsc;
 
 type Result<T> = std::result::Result<T, &'static str>;
-type Pick = Result<Option<ApprovedPlugin>>;
+type Pick = Result<Option<(Source, ApprovedPlugin)>>;
 
 struct Live {
     plugin: String,
@@ -25,7 +25,10 @@ impl Drop for Live {
 thread_local! {
     static STORE: RefCell<Option<Store>> = const { RefCell::new(None) };
     static PICK: RefCell<Option<mpsc::Receiver<Pick>>> = const { RefCell::new(None) };
-    static REVIEW: RefCell<Option<(String, Arc<ApprovedPlugin>)>> = const { RefCell::new(None) };
+    static REVIEW: RefCell<Option<(String, Arc<ApprovedPlugin>, Source)>> = const { RefCell::new(None) };
+    static REFRESH: RefCell<Option<mpsc::Receiver<(Arc<ApprovedPlugin>, Source, ApprovedPlugin)>>> = const { RefCell::new(None) };
+    static REFRESH_INDEX: Cell<usize> = const { Cell::new(0) };
+    static REVISION: Cell<u64> = const { Cell::new(0) };
     static PANEL: RefCell<Option<Live>> = const { RefCell::new(None) };
     static INVOCATION: RefCell<Option<Live>> = const { RefCell::new(None) };
     static GENERATION: Cell<u64> = const { Cell::new(0) };
@@ -38,6 +41,8 @@ pub(super) enum Request {
     List {},
     Themes {},
     Pick {},
+    GitFetch { url: String },
+    GitUpdate { id: String },
     Review {},
     Cancel {},
     Approve { hash: String },
@@ -70,7 +75,7 @@ fn lifetime(created: bool) {
 fn normal() -> bool {
     LAB.with_borrow(|lab| {
         lab.as_ref()
-            .is_some_and(|lab| !lab.active.state.private_tabs[lab.active.state.tab])
+            .is_some_and(|lab| !lab.active.info.private && lab.active.state.private_tabs.get(lab.active.state.tab) == Some(&false))
     })
 }
 fn plugin(id: &str) -> Result<Arc<ApprovedPlugin>> {
@@ -88,6 +93,7 @@ pub(super) fn clear() {
     drop(INVOCATION.take());
     drop(PANEL.take());
     PICK.take();
+    REFRESH.take();
     REVIEW.take();
     NOTICE.take();
 }
@@ -252,7 +258,7 @@ wrap_run_file_dialog_callback! {
                         let _ = tx.send(Err("Choose a separate plugin folder")); return
                     }
                     let _ = std::thread::Builder::new().name("plugin-review".into()).spawn(move || {
-                        let _ = tx.send(crate::plugin_folder::read(&path).map(Some));
+                        let _ = tx.send(crate::plugin_folder::read(&path).map(|plugin| Some((Source::Local(path), plugin))));
                     });
                 }
                 _ => { let _ = tx.send(Err("Choose one plugin folder")); }
@@ -261,9 +267,40 @@ wrap_run_file_dialog_callback! {
     }
 }
 
+fn begin_git(url: String, expected_id: Option<String>) -> Result<Value> {
+    if STORE.with_borrow(Option::is_none)
+        || PICK.with_borrow(Option::is_some)
+        || REVIEW.with_borrow(Option::is_some)
+    {
+        return Err("Plugin review unavailable");
+    }
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("plugin-git".into())
+        .spawn(move || {
+            let result = crate::plugin_source::fetch(&url).and_then(|plugin| {
+                if expected_id.as_deref().is_some_and(|id| id != plugin.id()) {
+                    return Err("Git repository returned a different plugin.");
+                }
+                Ok(Some((crate::plugin_store::Source::Git(url), plugin)))
+            });
+            let _ = tx.send(result);
+        })
+        .map_err(|_| "Plugin review unavailable")?;
+    PICK.set(Some(rx));
+    Ok(Value::Null)
+}
+
 pub(super) fn handle(request: Request) -> Result<String> {
     if !normal() {
         return Err("Plugins require a normal tab");
+    }
+    if DATA_DIR.with_borrow(|dir|dir.as_deref().is_some_and(crate::customize::factory)) {
+        return match request {
+            Request::List {} | Request::Themes {} => Ok("[]".into()),
+            Request::ClosePanel {} | Request::Cancel {} => { clear(); Ok("null".into()) }
+            _ => Err("Plugins are paused in factory view"),
+        };
     }
     let result = match request {
         Request::List {} => STORE
@@ -272,7 +309,13 @@ pub(super) fn handle(request: Request) -> Result<String> {
                     json!(
                         s.installed
                             .values()
-                            .map(|p| p.summary())
+                            .map(|p| {
+                                let mut summary = p.summary();
+                                if let Some(crate::plugin_store::Source::Git(url)) = s.source(p.id()) {
+                                    summary["git_origin"] = json!(url);
+                                }
+                                summary
+                            })
                             .collect::<Vec<_>>()
                     )
                 })
@@ -324,16 +367,24 @@ pub(super) fn handle(request: Request) -> Result<String> {
             );
             Value::Null
         }
+        Request::GitFetch { url } => begin_git(crate::plugin_source::origin(&url)?, None)?,
+        Request::GitUpdate { id } => {
+            let url = STORE.with_borrow(|store| match store.as_ref()?.source(&id)? {
+                crate::plugin_store::Source::Git(url) => Some(url.clone()),
+                _ => None,
+            }).ok_or("Plugin has no approved Git source.")?;
+            begin_git(url, Some(id))?
+        }
         Request::Review {} => {
             let result = PICK.with_borrow(|rx| rx.as_ref().map(|rx| rx.try_recv()));
             match result {
                 Some(Err(mpsc::TryRecvError::Empty)) => json!({"pending":true}),
                 Some(result) => {
                     PICK.take();
-                    if let Some(plugin) = result.map_err(|_| "Plugin review failed")?? {
-                        REVIEW.set(Some((plugin.fingerprint(), Arc::new(plugin))));
+                    match result.map_err(|_| "Plugin review failed")?? {
+                        Some((source, plugin)) => finish_selection(plugin, source)?,
+                        None => review(),
                     }
-                    review()
                 }
                 None => review(),
             }
@@ -344,24 +395,17 @@ pub(super) fn handle(request: Request) -> Result<String> {
             Value::Null
         }
         Request::Approve { hash } => {
-            let plugin = REVIEW
-                .with_borrow(|r| {
-                    r.as_ref()
-                        .filter(|(h, _)| *h == hash)
-                        .map(|(_, p)| p.clone())
-                })
-                .ok_or("Review changed")?;
-            STORE.with_borrow_mut(|s| {
-                s.as_mut()
-                    .ok_or("Plugins unavailable")?
-                    .approve(plugin.clone())
-                    .map_err(|_| "Cannot save plugin")
-            })?;
-            close_for(plugin.id());
+            let (plugin, source) = REVIEW.with_borrow(|r| {
+                r.as_ref().filter(|(h, _, _)| *h == hash)
+                    .map(|(_, p, source)| (p.clone(), source.clone()))
+            }).ok_or("Review changed")?;
+            save_selection(plugin, &source)?;
             REVIEW.take();
             Value::Null
         }
         Request::Revoke { id } => {
+            PICK.take();
+            REVIEW.take();
             STORE.with_borrow_mut(|s| {
                 s.as_mut()
                     .ok_or("Plugins unavailable")?
@@ -411,7 +455,102 @@ pub(super) fn handle(request: Request) -> Result<String> {
 
 fn review() -> Value {
     REVIEW.with_borrow(|r| match r {
-        Some((hash, p)) => json!({"hash":hash,"plugin":p.summary()}),
+        Some((hash, p, source)) => {
+            let origin = match source { Source::Git(url) => Some(url), _ => None };
+            json!({"hash":hash,"plugin":p.summary(),"git_origin":origin})
+        }
         None => Value::Null,
     })
+}
+
+fn automatic() -> bool {
+    normal() && DATA_DIR.with_borrow(|dir| dir.as_deref().is_some_and(|root| {
+        !crate::customize::factory(root) && !crate::security::require_approval(root)
+    }))
+}
+
+fn check_git_origin(store: &Store, plugin: &ApprovedPlugin, source: &Source) -> Result<()> {
+    if matches!(source, Source::Git(_)) && store.installed.contains_key(plugin.id())
+        && store.source(plugin.id()) != Some(source) {
+        return Err("Plugin origin changed");
+    }
+    Ok(())
+}
+
+fn save_selection(plugin: Arc<ApprovedPlugin>, source: &Source) -> Result<()> {
+    STORE.with_borrow_mut(|slot| {
+        let store = slot.as_mut().ok_or("Plugins unavailable")?;
+        check_git_origin(store, &plugin, source)?;
+        store.approve(plugin.clone(), source).map_err(|_| "Cannot save plugin")
+    })?;
+    close_for(plugin.id());
+    Ok(())
+}
+
+fn finish_selection(plugin: ApprovedPlugin, source: Source) -> Result<Value> {
+    let allowed = STORE.with_borrow(|slot| -> Result<bool> {
+        let store = slot.as_ref().ok_or("Plugins unavailable")?;
+        check_git_origin(store, &plugin, &source)?;
+        Ok(matches!(source, Source::Local(_)) && store.can_approve_selection(&plugin, &source))
+    })?;
+    let plugin = Arc::new(plugin);
+    if allowed && automatic() {
+        save_selection(plugin.clone(), &source)?;
+        return Ok(json!({"installed":plugin.summary()}));
+    }
+    REVIEW.set(Some((plugin.fingerprint(), plugin, source)));
+    Ok(review())
+}
+
+pub(super) fn revision() -> u64 {
+    REVISION.get()
+}
+
+pub(super) fn refresh_local() {
+    if !automatic() || PICK.with_borrow(Option::is_some) || REVIEW.with_borrow(Option::is_some) {
+        REFRESH.take();
+        return;
+    }
+    let result = REFRESH.with_borrow(|slot| slot.as_ref().map(|rx| rx.try_recv()));
+    match result {
+        Some(Err(mpsc::TryRecvError::Empty)) => return,
+        Some(result) => {
+            REFRESH.take();
+            if let Ok((old, source, updated)) = result {
+                let unchanged = STORE.with_borrow(|slot| slot.as_ref().is_some_and(|store| {
+                    store.installed.get(old.id()).is_some_and(|current| Arc::ptr_eq(current, &old))
+                        && store.can_approve_selection(&updated, &source)
+                }));
+                if unchanged && save_selection(Arc::new(updated), &source).is_ok() {
+                    REVISION.set(REVISION.get().wrapping_add(1));
+                }
+            }
+        }
+        None => {}
+    }
+    // shortcut: rescan one opted-in folder per idle sweep, use file events if scans become costly.
+    let candidate = STORE.with_borrow(|slot| {
+        let store = slot.as_ref()?;
+        let mut local = store.installed.values().filter_map(|p| match store.source(p.id())? {
+            source @ Source::Local(_) => Some((p, source)),
+            Source::Git(_) => None,
+        });
+        let count = local.clone().count();
+        if count == 0 { return None; }
+        let index = REFRESH_INDEX.get() % count;
+        REFRESH_INDEX.set(index + 1);
+        local.nth(index).map(|(p, source)| (p.clone(), source.clone()))
+    });
+    let Some((old, source)) = candidate else { return };
+    let (tx, rx) = mpsc::channel();
+    if std::thread::Builder::new().name("plugin-refresh".into()).spawn(move || {
+        let Source::Local(path) = &source else { return };
+        if let Ok(next) = crate::plugin_folder::read(path)
+            && next.id() == old.id() && next.fingerprint() != old.fingerprint()
+        {
+            let _ = tx.send((old, source, next));
+        }
+    }).is_ok() {
+        REFRESH.set(Some(rx));
+    }
 }

@@ -98,9 +98,9 @@ class ProtocolTest(unittest.TestCase):
 
 
 class SmokeTest(unittest.TestCase):
-    def launch(self, home, shell="/bin/sh"):
+    def launch(self, home, shell="/bin/sh", *args):
         return subprocess.Popen(
-            [sys.executable, "-I", "-S", "-u", str(Path(__file__).with_name("bridge.py")), shell],
+            [sys.executable, "-I", "-S", "-u", str(Path(__file__).with_name("bridge.py")), shell, *args],
             cwd=home, env={"HOME": home, "PATH": "/usr/bin:/bin", "LC_ALL": "C"},
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
@@ -126,6 +126,25 @@ class SmokeTest(unittest.TestCase):
             self.assertIn("fixture-ok", output)
             self.assertIn("40 100", output)
             self.assertEqual(proc.stderr.read(), b"")
+
+    def test_exec_preserves_argv_boundaries_and_cwd(self):
+        with tempfile.TemporaryDirectory() as home:
+            script = Path(home, "fixture")
+            script.write_text('#!/bin/sh\nprintf "ARG=<%s>\\n" "$@"\npwd -P\nexit 17\n')
+            script.chmod(0o700)
+            with self.launch(home, str(script), "", "a b", "$(literal);!", 'quote"') as proc:
+                proc.stdin.write(b'{"type":"open","cols":80,"rows":24}\n')
+                proc.stdin.flush()
+                try:
+                    proc.wait(timeout=5)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                events = list(map(json.loads, proc.stdout))
+                data = "".join(e.get("data", "") for e in events)
+                self.assertIn('ARG=<>\r\nARG=<a b>\r\nARG=<$(literal);!>\r\nARG=<quote">\r\n', data)
+                self.assertIn(str(Path(home).resolve()), data)
+                self.assertEqual(events[-1]["code"], 17)
 
     def test_close_and_eof_reap_the_live_shell(self):
         start = b'{"type":"open","cols":80,"rows":24}\n'

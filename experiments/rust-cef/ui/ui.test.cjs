@@ -60,6 +60,8 @@ function launch(request, ResizeObserver, extraRequest = async () => [], preferen
     };
   }
   const timers = new Set();
+  let elapsed = 0;
+  get.advance = ms => { elapsed += ms; };
   const document = {
     documentElement: get("html"),
     getElementById: id => get("#" + id),
@@ -80,6 +82,7 @@ function launch(request, ResizeObserver, extraRequest = async () => [], preferen
   vm.runInNewContext(readFileSync(`${__dirname}/shell.js`, "utf8"), {
     window: { addEventListener: (...args) => get("window").addEventListener(...args), ownbrowse: request && { request: (action, payload) => (action.startsWith("agent_") ? agentRequest : action.startsWith("terminal_") ? terminalRequest : ["preferences", "set_preferences"].includes(action) ? preferencesRequest : ["permissions", "answer_permission", "downloads", "cancel_download"].includes(action) ? extraRequest : request)(action, payload) } }, document, URL, ResizeObserver,
     navigator: { language },
+    Date: class extends Date { static now() { return Date.now() + elapsed; } },
     setInterval: run => (timers.add(run), run),
     clearInterval: run => timers.delete(run),
   });
@@ -401,7 +404,7 @@ test("opens a third tab, selects and closes it, and preserves a draft until the 
   let finishOpen;
   const get = launch(async (action, payload) => {
     calls.push([action, { ...payload }]);
-    if (action === "new_tab") return new Promise(resolve => { finishOpen = resolve; });
+    if (action === "home_tab") return new Promise(resolve => { finishOpen = resolve; });
     if (action === "select") current = { ...current, tab: payload.tab };
     if (action === "close_tab") current = hostState(1, false, urls);
     return current;
@@ -413,16 +416,15 @@ test("opens a third tab, selects and closes it, and preserves a draft until the 
   await get.poll();
   assert.equal(address.value, "unfinished");
   const opening = get("#new-tab").events.click?.();
-  assert.deepEqual(calls.at(-1), ["new_tab", {}]);
+  assert.deepEqual(calls.at(-1), ["home_tab", {}]);
   assert.equal(address.value, "unfinished");
-  finishOpen(current = hostState(2, false, [...urls, null]));
+  finishOpen(current = hostState(2, false, [...urls, "https://home.test/"]));
   await opening;
   const tabs = () => get("#tabs").children;
   assert.equal(tabs().length, 3);
   assert.equal(tabs()[2].attrs["aria-pressed"], "true");
-  assert.equal(address.value, "");
-  assert.equal(get("#pane-first").hidden, false);
-  assert.equal(get("#pane-first h1").textContent, "Welcome to Ownbrowse");
+  assert.equal(address.value, "https://home.test/");
+  assert.equal(get("#pane-first").hidden, true);
   await tabs()[0].events.click();
   assert.equal(address.value, urls[0]);
   await tabs()[2].events.click();
@@ -465,7 +467,7 @@ test("tab shortcuts respect capacity, the last tab, and extra modifiers", async 
   let current = hostState(0, false, [null]);
   const get = launch(async (action, payload) => {
     calls.push([action, { ...payload }]);
-    if (action === "new_tab") current = hostState(1, false, [null, null]);
+    if (action === "home_tab") current = hostState(1, false, [null, null]);
     if (action === "palette_open") return { state: current, tabs: [] };
     if (action === "palette_close") return false;
     return current;
@@ -486,7 +488,7 @@ test("tab shortcuts respect capacity, the last tab, and extra modifiers", async 
   assert.equal(calls.some(([action]) => action === "new_tab"), false);
   await get("#palette").events.cancel({ preventDefault() {} });
   await get("#new-tab").events.click();
-  assert.deepEqual(calls.at(-1), ["new_tab", {}]);
+  assert.deepEqual(calls.at(-1), ["home_tab", {}]);
   await shortcut("close-tab");
   assert.deepEqual(calls.at(-1), ["close_tab", { tab: 1 }]);
   current = hostState(199, false, Array(200).fill(null));
@@ -596,6 +598,30 @@ test("downloads are fetched only when visible, render names literally and cancel
   assert.equal(get("#download-list").children[0].children[2].textContent, "Remove from list");
 });
 
+test("changing download context clears rows, filters and outstanding cancellation results", async () => {
+  const entry = { id: 42, name: "Normal file", status: "inProgress", receivedBytes: 1 };
+  let current = { ...hostState(0, false, ["", ""]), private_tabs: [false, true] };
+  let release;
+  const get = launch(async (action, payload) => {
+    if (action === "select") current = { ...current, tab: payload.tab };
+    return current;
+  }, undefined, async action => {
+    if (action === "cancel_download") return new Promise(resolve => { release = resolve; });
+    return current.tab === 0 ? [entry] : [];
+  });
+  await tick();
+  await get("#downloads").events.click();
+  get("#download-search").value = "Normal";
+  get("#download-search").events.input();
+  const pending = get("#download-list").children[0].children[2].events.click();
+  await get("#tabs").children[1].events.click();
+  assert.equal(get("#download-list").children.length, 0);
+  assert.equal(get("#download-search").value, "");
+  release([{ ...entry, status: "canceled" }]);
+  await pending;
+  assert.equal(get("#download-list").children.length, 0);
+});
+
 test("late permission lists are discarded after switching tabs and private decisions cannot persist", async () => {
   const calls = [];
   const prompt = { id: "7", browser: 3, frame: "old", origin: "https://old.test",
@@ -678,6 +704,7 @@ test("Settings applies confirmed preferences, keeps the address draft and moves 
   for (const [key, value] of Object.entries({
     theme: "dark", tab_layout: "top", language: "en", search: "https://other.test/?q=%s",
     agent_provider: "auto", spellcheck: false, history: false, session_per_space: true,
+    restore_tabs: true, sleep_after_min: 30, archive_after_hours: 0,
     restore_tabs: true, sleep_after_min: 30, archive_after_hours: 0,
   })) assert.equal(savedPrefs[key], value, key);
   assert.equal(get("html").dataset.theme, "light");
@@ -777,6 +804,11 @@ test("terminal binds xterm input and resize to the visible session and drops it 
   await toggle.click();
   assert.ok(get("#terminal-output").firstChild);
   await get("#terminal-close").click();
+  assert.equal(get("#terminal-confirm").open, true);
+  await get("#terminal-keep").click();
+  assert.ok(!calls.some(([a]) => a === "terminal_close"));
+  await get("#terminal-close").click();
+  await get("#terminal-stop").click();
   assert.deepEqual(calls.at(-1), ["terminal_close", {session:3}]);
   assert.equal(get("#terminal-output").firstChild, undefined);
   await get("#terminal-revoke").click();
@@ -1031,7 +1063,7 @@ test("checking for updates does not download without the separate button", async
   assert.match(get("#update-status").textContent, /updates\/installer\.dmg/);
   assert.equal(get("#update-reveal").hidden, false);
   await get("#update-reveal").events.click();
-  assert.equal(calls.at(-1), "update_reveal");
+  assert.deepEqual(calls.slice(-2), ["update_reveal", "update_poll"]);
 
 });
 
@@ -1412,4 +1444,154 @@ test("Arc sidebar peek, persistent toggle, drag groups and keyboard tab order", 
   await toggle.click();
   assert.equal(sidebar.dataset.display, "collapsed");
   assert.equal(calls.filter(([action]) => action === "set_sidebar").length, saved);
+});
+
+test("Welcome migration requires a profile choice, previews all categories and applies only checked data", async () => {
+  const calls = [];
+  const state = hostState(0,false,[null]);
+  const get = launch(async (action,payload) => {
+    calls.push([action,{...payload}]);
+    if (action === "favorites") return null;
+    if (action === "discover_import_profiles") return [{id:"r-0",name:"Chromium"},{id:"r-1",name:"Ownbrowse 0.2.22",ownbrowse:true}];
+    if (action === "import_favorites_status") return {count:1,folderCount:1,sample:[["Saved","saved.test"]],
+      historyCount:1,historySample:[["History entry","history.test"]],arc:{preferences:{theme:"dark"},spaces:[{name:"Work",tabs:[{sample:["Pin","pin.test"],pinned:true}]}]},
+      legacy:{notes:["20261207-123456-note.md"],keys:["Alt+H → history-page"]}};
+    if (action === "apply_browser_import" && payload.category === "bookmarks") return {format:"ownbrowse-cef-favorites-v1",folders:[],items:[]};
+    return state;
+  });
+  await tick();
+  await get("#welcome-restore").click();
+  assert.equal(get("#import-profile").children.length,2);
+  assert.equal(get("#import-read").disabled,true);
+  assert.equal(calls.some(([a])=>a==="read_import_profile"),false);
+  get("#import-profile").value="r-1";
+  get("#import-profile").events.change();
+  await get("#import-read").click();
+  assert.match(get("#import-detail").textContent,/Work.*Pin.*pin.test/);
+  assert.match(get("#import-detail").textContent,/20261207-123456-note.md/);
+  assert.match(get("#import-detail").textContent,/Sign in/);
+  assert.equal(calls.some(([a])=>a==="apply_browser_import"),false);
+  for(const k of ["preferences","keys","notes","history"]) get("#import-"+k).checked=false;
+  await get("#import-confirm").click();
+  assert.deepEqual(calls.filter(([a])=>a==="apply_browser_import").map(([,p])=>p.category),["spaces","bookmarks"]);
+  assert.ok(!calls.some(([a])=>a==="navigate" || a==="open_issue"));
+});
+
+test("note search replies and a late open cannot reveal normal notes after entering private mode", async () => {
+  let current = hostState(0, false, [null]);
+  let finishList, finishOpen;
+  const row = {name:"20261208-010203.md", title:"<b>literal</b>"};
+  const get = launch(async (action, payload) => {
+    if (action === "notes_list") {
+      if (payload.query === "slow") return new Promise(resolve => { finishList = resolve; });
+      return [row];
+    }
+    if (action === "note") return new Promise(resolve => { finishOpen = resolve; });
+    return current;
+  });
+  await tick();
+  get("#note-text").value = "";
+  get("#all-notes").open = true;
+  await get("#all-notes").events.toggle();
+  const [button] = get("#all-notes-list").children;
+  assert.equal(button.textContent, row.title);
+  assert.equal(get("#note-page").disabled, true);
+  const opening = button.events.click();
+  get("#note-query").value = "slow";
+  const searching = get("#note-search").events.submit({preventDefault() {}});
+  current = {...current, private_tabs:[true]};
+  await get.poll();
+  finishList([row]);
+  finishOpen({...row, text:"normal note", revision:"old"});
+  await Promise.all([opening, searching]);
+  assert.equal(get("#all-notes").hidden, true);
+  assert.equal(get("#note-text").value, "");
+  assert.equal(get("#note-query").value, "");
+  assert.deepEqual(get("#all-notes-list").children, []);
+});
+
+test("a normal blank tab can create a general Markdown note with a localized date and safe slug", async () => {
+  let created;
+  const get = launch(async (action, payload) => {
+    if (action === "create_note") {
+      created = {...payload};
+      return {...payload, revision:"saved"};
+    }
+    return hostState(0, false, [null]);
+  }, undefined, undefined, undefined, "pt-BR");
+  await tick();
+  get("#note-text").value = "Ideia: café & açúcar!";
+  get("#note-text").events.input();
+  assert.equal(get("#note-page").disabled, true);
+  await get("#note-save").events.click();
+  assert.match(created.name, /^\d{8}-\d{6}-ideia-cafe-acucar\.md$/);
+  assert.equal(created.text, "Ideia: café & açúcar!");
+  assert.equal(created.url, undefined);
+  assert.equal(created.portuguese, true);
+});
+
+test("split and Retry target stable IDs and display the failing pane's address", async () => {
+  const calls = [];
+  let current = hostState(2, false, ["https://one.test/", "", "https://three.test/"]);
+  current.navigation.forEach((n,i) => { n.id = 41 + i; });
+  const get = launch(async (action, payload) => {
+    calls.push([action, {...payload}]);
+    if (action === "split") {
+      current = {...current, split:true, pair:[2,0]};
+      current.navigation[0].failure = "load";
+    }
+    return current;
+  });
+  await tick();
+  get("#split").click();
+  const picker = get("#split-partner");
+  assert.equal(picker.hidden, false);
+  picker.value = "41";
+  await picker.events.change();
+  assert.deepEqual(calls.at(-1), ["split", {enabled:true, other:41}]);
+  assert.equal(get("#pane-first").hidden, true);
+  assert.equal(get("#pane-second").hidden, false);
+  assert.equal(get("#pane-second p").textContent, "https://one.test/");
+  await get("#retry-second").click();
+  assert.deepEqual(calls.at(-1), ["retry", {id:41}]);
+});
+
+test("daily checks honor opt-out and private tabs; the banner separates download, dismissal and opening", async () => {
+  for (const enabled of [false, true]) {
+    const calls = [];
+    let mode, current = { ...hostState(0, false, [""]), private_tabs:[true] };
+    const get = launch(async (action, payload) => {
+      if (!action.startsWith("update_")) return current;
+      calls.push([action,{...payload}]);
+      if (action === "update_poll") return mode === "update_check" ? {version:"1.0.0",banner:true}
+        : mode === "update_download" ? {file:"Ownbrowse.dmg",canOpen:true} : {opened:true};
+      mode = action;
+      return true;
+    }, undefined, undefined, async () => ({theme:"dark", tab_layout:"arc", language:"en",
+      search:"https://example.test/?q=%s", check_updates:enabled}));
+    await tick();
+    get.advance(24*3600_000);
+    await get.poll();
+    assert.equal(calls.length,0);
+    current = {...current, private_tabs:[false]};
+    await get.poll(); await tick();
+    assert.equal(calls.some(([action,p]) => action === "update_check" && p.automatic), enabled);
+    if (!enabled) await get("#update-check").click();
+    assert.equal(get("#update-banner").hidden,false);
+    assert.ok(!calls.some(([action]) => action === "update_download"));
+    await get("#update-dismiss").click();
+    assert.equal(get("#update-banner").hidden,true);
+    await get("#update-download").click();
+    assert.ok(!calls.some(([action]) => action === "update_open"));
+    assert.equal(get("#update-open").hidden,false);
+    await get("#update-open").click();
+    assert.ok(calls.some(([action]) => action === "update_open"));
+    current = {...current, private_tabs:[true]};
+    await get.poll();
+    const count = calls.length;
+    await get("#update-check").click();
+    await get("#update-open").click();
+    assert.equal(calls.length,count);
+    assert.ok(get("#update-settings").hidden);
+  }
 });

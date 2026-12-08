@@ -1,7 +1,7 @@
-pub(crate) mod zoom;
 mod menu;
-pub(crate) use menu::PageMenu;
+pub(crate) mod zoom;
 use cef::{Browser, BrowserHost, CefString, ImplBrowser, ImplBrowserHost, ThreadId};
+pub(crate) use menu::PageMenu;
 
 fn page_host(browser: &Browser) -> Result<BrowserHost, &'static str> {
     if cef::currently_on(ThreadId::UI) == 0 {
@@ -43,6 +43,58 @@ pub fn stop_find(browser: &Browser) {
     }
 }
 
+fn portuguese(context: Option<&cef::RequestContext>) -> bool {
+    use cef::{ImplPreferenceManager, ImplValue};
+    crate::host::PREFERENCES.with_borrow(|p| match p.language {
+        crate::preferences::Language::PtBr => true,
+        crate::preferences::Language::En => false,
+        crate::preferences::Language::Auto => context
+            .and_then(|ctx| ctx.preference(Some(&"intl.accept_languages".into())))
+            .is_some_and(|value| {
+                CefString::from(&value.string())
+                    .to_string()
+                    .starts_with("pt")
+            }),
+    })
+}
+
+pub(crate) fn apply_spellcheck(context: &cef::RequestContext) {
+    use cef::{ImplListValue, ImplPreferenceManager, ImplValue, list_value_create, value_create};
+    let Some(mut value) = value_create() else {
+        return;
+    };
+    let enabled = crate::host::PREFERENCES.with_borrow(|p| p.spellcheck);
+    value.set_bool(enabled.into());
+    let mut error = CefString::from("");
+    if context.set_preference(
+        Some(&"browser.enable_spellchecking".into()),
+        Some(&mut value),
+        Some(&mut error),
+    ) == 0
+    {
+        eprintln!("Could not set page spellchecker: {error}");
+    }
+    let dictionaries = CefString::from("spellcheck.dictionaries");
+    if enabled
+        && context.can_set_preference(Some(&dictionaries)) != 0
+        && let Some(mut list) = list_value_create()
+    {
+        let languages: &[&str] = if portuguese(Some(context)) {
+            &["pt-BR", "en-US"]
+        } else {
+            &["en-US"]
+        };
+        list.set_size(languages.len());
+        for (index, language) in languages.iter().enumerate() {
+            list.set_string(index, Some(&(*language).into()));
+        }
+        value.set_list(Some(&mut list));
+        if context.set_preference(Some(&dictionaries), Some(&mut value), Some(&mut error)) == 0 {
+            eprintln!("Could not set page spellchecker languages: {error}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -53,37 +105,5 @@ mod tests {
         assert!(valid_find_text(&"😀".repeat(100)));
         assert!(!valid_find_text(&"😀".repeat(101)));
         assert!(!valid_find_text("a\0b"));
-    }
-
-}
-
-fn portuguese() -> bool {
-    crate::host::PREFERENCES.with_borrow(|p| match p.language {
-        crate::preferences::Language::PtBr => true,
-        crate::preferences::Language::En => false,
-        crate::preferences::Language::Auto => std::env::var("LANG").is_ok_and(|s| s.starts_with("pt")),
-    })
-}
-
-pub(crate) fn apply_spellcheck(context: &cef::RequestContext) {
-    use cef::{ImplListValue, ImplPreferenceManager, ImplValue, list_value_create, value_create};
-    let Some(mut value) = value_create() else { return };
-    let enabled = crate::host::PREFERENCES.with_borrow(|p| p.spellcheck);
-    value.set_bool(enabled.into());
-    let mut error = CefString::from("");
-    if context.set_preference(Some(&"browser.enable_spellchecking".into()), Some(&mut value), Some(&mut error)) == 0 {
-        eprintln!("Could not set page spellchecker: {error}");
-    }
-    let dictionaries = CefString::from("spellcheck.dictionaries");
-    if enabled && context.can_set_preference(Some(&dictionaries)) != 0 && let Some(mut list) = list_value_create() {
-        let languages: &[&str] = if portuguese() { &["pt-BR", "en-US"] } else { &["en-US"] };
-        list.set_size(languages.len());
-        for (index, language) in languages.iter().enumerate() {
-            list.set_string(index, Some(&(*language).into()));
-        }
-        value.set_list(Some(&mut list));
-        if context.set_preference(Some(&dictionaries), Some(&mut value), Some(&mut error)) == 0 {
-            eprintln!("Could not set page spellchecker languages: {error}");
-        }
     }
 }

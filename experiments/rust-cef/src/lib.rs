@@ -13,6 +13,8 @@ mod agent_bridge;
 mod declarative_plugins;
 mod plugin_cef;
 mod plugin_folder;
+mod plugin_source;
+
 mod plugin_store;
 mod downloads;
 mod favorites;
@@ -24,10 +26,13 @@ mod notes;
 mod page_tools;
 mod permissions;
 mod preferences;
+mod product_settings;
+mod security;
 mod policy;
 mod session;
 mod spaces;
 mod update_host;
+mod ui_update;
 #[cfg(any(test, feature = "native-vault"))]
 mod vault;
 #[cfg(feature = "native-vault")]
@@ -181,10 +186,12 @@ fn run(args: &MainArgs, sandbox_info: *mut u8) -> i32 {
         }
     };
     if let Some(ref dir) = data_dir {
+        let _ = ui_update::boot(dir);
         let Ok(preferences) = preferences::read(dir) else {
             eprintln!("Cannot read Ownbrowse CEF preferences");
             return 1;
         };
+        let preferences = customize::effective_preferences(dir).unwrap_or(preferences);
         host::PREFERENCES.with(|slot| slot.replace(preferences));
         let (Ok(notes), Ok(archive)) = (notes::Notes::open(dir), archive::Archive::open(dir)) else {
             eprintln!("Cannot read Ownbrowse CEF notes or archive");
@@ -275,9 +282,12 @@ fn run(args: &MainArgs, sandbox_info: *mut u8) -> i32 {
     mac::setup();
 
     host::UI_DIR.with(|dir| dir.replace(Some(ui)));
+    host::PREFERENCES.with_borrow(|prefs| product_settings::update_dark(&prefs.theme, None));
     let settings = Settings {
         command_line_args_disabled: 1,
         root_cache_path: path.into(),
+        user_agent: host::PREFERENCES.with_borrow(|prefs| prefs.user_agent.as_str().into()),
+        background_color: product_settings::background(),
         #[cfg(target_os = "linux")]
         log_file: format!("{path}/cef.log").as_str().into(),
         no_sandbox: 0,

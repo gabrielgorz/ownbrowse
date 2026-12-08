@@ -1,7 +1,7 @@
 use cef::{wrapper::stream_resource_handler::StreamResourceHandler, *};
 use std::path::{Path, PathBuf};
 
-pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; frame-src ownbrowse://interface ownbrowse://terminal; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; frame-src ownbrowse://interface ownbrowse://terminal; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 fn asset(url: &str) -> Option<(&str, &'static str)> {
     let name = url.strip_prefix("ownbrowse://shell/")?;
@@ -37,7 +37,7 @@ pub fn asset_path(root: &Path, url: &str) -> Option<(PathBuf, &'static str)> {
 }
 
 wrap_scheme_handler_factory! {
-    pub struct ShellAssets { root: PathBuf }
+    pub struct ShellAssets { root: PathBuf, updated: Option<crate::ui_update::Resources> }
     impl SchemeHandlerFactory {
         fn create(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _scheme: Option<&CefString>, request: Option<&mut Request>) -> Option<ResourceHandler> {
             let request = request?;
@@ -45,7 +45,10 @@ wrap_scheme_handler_factory! {
             let url = CefString::from(&request.url()).to_string();
             let (path, mime) = asset_path(&self.root, &url)?;
             let csp = if terminal_asset(&url).is_some() { TERMINAL_CSP } else { CSP };
-            let stream = stream_reader_create_for_file(Some(&path.to_str()?.into()))?;
+            let stream = if let Some(text) = asset(&url).and_then(|(name,_)| self.updated.as_ref()?.get(name)) {
+                let mut reader = crate::plugin_cef::Bytes::new(text.as_bytes().to_vec().into(), Default::default());
+                stream_reader_create_for_handler(Some(&mut reader))?
+            } else { stream_reader_create_for_file(Some(&path.to_str()?.into()))? };
             let mut headers = string_multimap_alloc();
             for (name, value) in [("Content-Security-Policy", csp), ("X-Content-Type-Options", "nosniff"), ("Cache-Control", "no-store")] {
                 string_multimap_append(headers.as_mut(), Some(&name.into()), Some(&value.into()));

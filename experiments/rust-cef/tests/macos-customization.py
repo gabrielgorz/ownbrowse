@@ -27,7 +27,12 @@ document.addEventListener("securitypolicyviolation", e => marks.push([e.violated
  const visit = path => req('navigate', {url:base + path});
  const wait = async (fn, what) => {
    for (let i=0; i<100; i++) { if (await fn()) return; await new Promise(r=>setTimeout(r,80)); }
-   throw Error(what + ' ' + JSON.stringify(marks.slice(-16)));
+   const diag = {marks:marks.slice(-4), status:get('boost-status').textContent, rows:get('boost-proposals').textContent};
+   if (what.includes('boost') || what.includes('approval') || what.includes('style')) {
+     diag.nav=(await req('state')).navigation.map(n=>[n.url,n.title]);
+     try { diag.review=await req('boost_review',{url:base+'/boost-page'}); } catch(e) { diag.error=e.message; }
+   }
+   throw Error(what + ' ' + JSON.stringify(diag));
  };
  await wait(()=>!get('settings').disabled, 'settings unavailable');
  get('settings').click(); get('customization').open = true;
@@ -48,13 +53,44 @@ document.addEventListener("securitypolicyviolation", e => marks.push([e.violated
      return s.navigation[s.tab].url === base + '/clone-worked';
    }, 'isolated navigation bridge');
  }
+ await wait(()=>document.documentElement.dataset.theme==='light','agent settings did not apply');
+ get('custom-factory').click();
+ await wait(()=>accent()==='' && !get('navigation').hidden && document.documentElement.dataset.theme==='dark','factory pause');
+ get('custom-factory').click();
+ await wait(()=>accent()==='plum' && document.documentElement.dataset.theme==='light','resume customization');
  get('custom-reset').click(); get('custom-cancel').click();
  if (accent()!=='plum') throw Error('cancel changed CSS');
  get('custom-reset').click(); get('custom-restore').click();
- await wait(()=>accent()==='' && !get('custom-undo').hidden && !get('navigation').hidden, 'factory restore');
+ await wait(()=>accent()==='' && document.documentElement.dataset.theme==='dark' && !get('custom-undo').hidden && !get('navigation').hidden, 'factory restore');
+ if ((await req('preferences')).check_updates!==false) throw Error('lost update opt-out');
  get('custom-undo').click();
  await wait(()=>accent()==='plum' && toolbar.children[0].id==='page-tools','undo did not restore both layers');
+ await wait(()=>document.documentElement.dataset.theme==='light', 'undo settings');
  if (!layersOnly) {
+   // Keep the editable clone from moving the active tab during the site-style review.
+   get('custom-factory').click();
+   await wait(()=>get('custom-navigation').hidden, 'pause clone before review');
+   const target = base+'/boost-page';
+   const title = async () => (await req('state')).navigation.find(n=>n.url===target)?.title;
+   await visit('/boost-page');
+   await wait(async()=> (await title())==='Boost applied' && get('address').value===target,'automatic boost application');
+   get('boosts').open=true;
+   get('boost-review').click();
+   const button = op => get('boost-proposals').querySelector('button[data-action="'+op+'"]');
+   await wait(()=>button('toggle_proposal'), 'automatic style toggle');
+   button('toggle_proposal').click();
+   await wait(async()=> (await title())==='No boost','automatic boost disabled');
+   await req('security_save',{require_approval:true});
+   get('boost-review').click();
+   await wait(()=>button('approve_proposal') && get('boost-proposals').querySelector('pre').textContent.includes('--boost-fixture'),'proposal CSS not displayed');
+   button('approve_proposal').click();
+   await wait(()=>button('revoke_reviewed_boost'),'approval not listed');
+   await wait(async()=> (await title())==='Boost applied', 'approved site CSS not applied');
+   button('revoke_reviewed_boost').click();
+   await wait(()=>!button('revoke_reviewed_boost') && button('approve_proposal'), 'revoked approval still listed');
+   await wait(async()=> (await title())==='No boost', 'site CSS not revoked');
+   get('custom-factory').click();
+   await wait(()=>!get('custom-navigation').hidden, 'resume clone');
    await req('new_private_tab');
    await wait(()=>get('custom-navigation').hidden && !get('navigation').hidden,'private clone remained visible');
  }
@@ -92,6 +128,8 @@ def run(app, layers_only):
                 url = urlsplit(self.path)
                 paths.append(url.path)
                 if url.path == "/edit":
+                    (config / "settings.json").write_text(json.dumps({"theme":"light","check_updates":False}))
+                    (config / "boosts.json").write_text(json.dumps([{"name":"Fixture style","sites":["127.0.0.1"],"css":"body { --boost-fixture: yes }"}]))
                     clone = config / "interface"
                     layout = json.loads((clone / "interface.json").read_text())
                     layout["toolbar"] = ["page-tools", "new-tab"]
@@ -104,6 +142,8 @@ def run(app, layers_only):
                 self.send_response(200)
                 self.send_header("Content-Type","text/html")
                 self.end_headers()
+                if url.path == "/boost-page":
+                    self.wfile.write(b"<body><title>No boost</title><script>setInterval(()=>{document.title=getComputedStyle(document.body).getPropertyValue('--boost-fixture').trim() === 'yes'?'Boost applied':'No boost'},70)</script>")
                 if url.path in ("/passed", "/failed"):
                     finished.set()
 
@@ -123,7 +163,8 @@ def run(app, layers_only):
             with (root / "host.log").open("w+") as log:
                 proc = subprocess.Popen([app / "Contents/MacOS/ownbrowse-cef"], env=env, stdout=log, stderr=log)
                 try:
-                    assert finished.wait(35) and not errors and "/offline" not in paths, (errors, paths, (root / "host.log").read_text(errors="replace")[-1600:])
+                    assert finished.wait(65) and not errors and "/offline" not in paths, (errors, paths, (root / "host.log").read_text(errors="replace")[-1600:])
+                    assert (config / "AGENTS.md").is_file() and (config / "reference/interface/shell.js").is_file()
                     assert (config / "style.css").read_text().endswith("plum; }")
                 finally:
                     server.shutdown()
@@ -137,8 +178,8 @@ def run(app, layers_only):
                                 proc.kill()
                                 proc.wait()
                     assert proc.returncode == 0, proc.returncode
-    print("PASS: CSS editing, agent folder, declarative toolbar, backup, cancel and undo"
-          + ("" if layers_only else ", isolated alternate HTML/JS, limited navigation, offline and private fallback"))
+    print("PASS: CSS editing, agent folder, declarative toolbar, factory pause/resume, preferences, retained update opt-out, backup, cancel and undo"
+          + ("" if layers_only else ", isolated alternate HTML/JS, limited navigation, offline, private fallback and automatic CSS, explicit review and exact-origin revocation"))
 
 
 if __name__ == "__main__":

@@ -2,8 +2,9 @@
 use cef::application_mac::{CefAppProtocol, CrAppControlProtocol, CrAppProtocol};
 use objc2::{
     DefinedClass, define_class, extern_methods, msg_send,
-    rc::Retained, sel,
+    rc::Retained,
     runtime::{AnyClass, AnyObject, Bool},
+    sel,
 };
 use objc2_app_kit::{NSApplication, NSEvent};
 use std::cell::Cell;
@@ -74,5 +75,65 @@ pub fn setup() {
             let _: () = msg_send![&*manager, setEventHandler: &*app, andSelector: sel!(ownbrowseOpenURL:reply:),
                 forEventClass: get_url, andEventID: get_url];
         }
+    }
+}
+
+thread_local! {
+    static WINDOW_BUTTONS: Cell<bool> = const {Cell::new(true)};
+    static FULLSCREEN: Cell<bool> = const {Cell::new(false)};
+}
+
+pub(crate) fn fullscreen() -> bool {
+    FULLSCREEN.get()
+}
+
+pub(crate) fn completed(window: &cef::Window) {
+    use cef::ImplWindow;
+    FULLSCREEN.set(window.is_fullscreen() != 0);
+    sync_chrome(window);
+}
+
+pub(crate) fn sync_chrome(window: &cef::Window) {
+    use cef::{ImplView, ImplWindow};
+    let width = cef::View::from(window).size().width;
+    // The header's top padding is a drag handle and contains no interactive control.
+    window.set_draggable_regions(Some(&[cef::DraggableRegion {
+        bounds: cef::Rect {
+            x: 0,
+            y: 0,
+            width,
+            height: 6,
+        },
+        draggable: 1,
+    }]));
+    show_buttons(window, WINDOW_BUTTONS.get());
+}
+
+pub(crate) fn show_buttons(window: &cef::Window, visible: bool) -> bool {
+    WINDOW_BUTTONS.set(visible);
+    native_buttons(window, Some(visible)) == Some(visible)
+}
+
+pub(crate) fn native_buttons(window: &cef::Window, requested: Option<bool>) -> Option<bool> {
+    use cef::ImplWindow;
+    // CEF's macOS window handle is an NSView. Its NSWindow owns the standard buttons.
+    unsafe {
+        let view = window.window_handle().cast::<AnyObject>().as_ref()?;
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        let ns_window = ns_window.as_ref()?;
+        let mut all_visible = true;
+        for kind in 0_usize..3 {
+            let button: *mut AnyObject = msg_send![ns_window,standardWindowButton:kind];
+            let button = button.as_ref()?;
+            let hidden: Bool = msg_send![button, isHidden];
+            if let Some(visible) = requested
+                && hidden.as_bool() == visible
+            {
+                let _: () = msg_send![button,setHidden:Bool::new(!visible)];
+            }
+            let hidden: Bool = msg_send![button, isHidden];
+            all_visible &= !hidden.as_bool();
+        }
+        Some(all_visible)
     }
 }

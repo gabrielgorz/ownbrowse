@@ -99,23 +99,34 @@ mod platform {
         }
     }
 
+    fn write_to(board: &AnyObject, secret: &str) -> Option<isize> {
+        let (value, kind) = (string(secret)?, string("public.utf8-plain-text")?);
+        unsafe {
+            let _: isize = msg_send![board, prepareForNewContentsWithOptions: 1usize];
+            let wrote: Bool = msg_send![board, setString: &*value, forType: &*kind];
+            wrote.as_bool().then(|| msg_send![board, changeCount])
+        }
+    }
+
+    fn clear_if_current(board: &AnyObject, change: isize) {
+        unsafe {
+            let now: isize = msg_send![board, changeCount];
+            if change == now {
+                let _: isize = msg_send![board, clearContents];
+            }
+        }
+    }
+
     pub fn copy(secret: &str) -> bool {
         let Some(class) = AnyClass::get(c"NSPasteboard") else {
             return false;
         };
-        let (Some(value), Some(kind)) = (string(secret), string("public.utf8-plain-text")) else {
-            return false;
-        };
-        unsafe {
-            let board: Retained<AnyObject> = msg_send![class, generalPasteboard];
-            let _: isize = msg_send![&board, prepareForNewContentsWithOptions: 1usize];
-            let wrote: Bool = msg_send![&board, setString: &*value, forType: &*kind];
-            if !wrote.as_bool() {
-                return false;
-            }
-            let change: isize = msg_send![&board, changeCount];
+        let board: Retained<AnyObject> = unsafe { msg_send![class, generalPasteboard] };
+        if let Some(change) = write_to(&board, secret) {
             set_expiry(change);
             true
+        } else {
+            false
         }
     }
 
@@ -139,11 +150,29 @@ mod platform {
         {
             unsafe {
                 let board: Retained<AnyObject> = msg_send![class, generalPasteboard];
-                let now: isize = msg_send![&board, changeCount];
-                if change == now {
-                    let _: isize = msg_send![&board, clearContents];
-                }
+                clear_if_current(&board, change);
             }
+        }
+    }
+    #[test]
+    #[ignore = "requires a macOS pasteboard service"]
+    fn expiry_only_clears_our_write_on_an_isolated_pasteboard() {
+        let class = AnyClass::get(c"NSPasteboard").unwrap();
+        unsafe {
+            let board: Retained<AnyObject> = msg_send![class, pasteboardWithUniqueName];
+            let first = write_to(&board, "synthetic first").unwrap();
+            let second = write_to(&board, "synthetic replacement").unwrap();
+            assert_ne!(first, second);
+            clear_if_current(&board, first);
+            let kind = string("public.utf8-plain-text").unwrap();
+            let value: Option<Retained<AnyObject>> = msg_send![&board, stringForType: &*kind];
+            let expected = string("synthetic replacement").unwrap();
+            let matches: Bool = msg_send![&*value.unwrap(), isEqualToString: &*expected];
+            assert!(matches.as_bool());
+            clear_if_current(&board, second);
+            let value: Option<Retained<AnyObject>> = msg_send![&board, stringForType: &*kind];
+            assert!(value.is_none());
+            let _: () = msg_send![&board, releaseGlobally];
         }
     }
 }

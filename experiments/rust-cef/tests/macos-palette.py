@@ -105,6 +105,12 @@ on run argv
         keystroke "q"
       else if stepName is "address" then
         keystroke "l" using command down
+      else if stepName is "custom-address" then
+        keystroke "k" using command down
+      else if stepName is "custom-new" then
+        keystroke "j" using command down
+      else if stepName is "custom-sidebar" then
+        keystroke "b" using {command down, shift down}
       else if stepName is "escape" then
         key code 53
         delay 0.3
@@ -118,7 +124,7 @@ end run
 """
 
 
-def run(app):
+def run(app, remapped=False):
     hits = []
 
     class Site(http.server.BaseHTTPRequestHandler):
@@ -137,6 +143,13 @@ def run(app):
         home, data, ui = (root / name for name in ("home", "data", "ui"))
         for folder in (home, data, ui):
             folder.mkdir(mode=0o700)
+        if remapped:
+            config = data / "agent/cef-config"
+            config.mkdir(parents=True, mode=0o700)
+            (config / "keys.json").write_text(json.dumps({
+                "CmdOrCtrl+K": "palette-address", "CmdOrCtrl+J": "palette-new-tab",
+                "CmdOrCtrl+Shift+B": "toggle-sidebar",
+            }))
         base = f"http://127.0.0.1:{server.server_port}"
         (data / ".ownbrowse-cef-data-v1").write_text("ownbrowse-cef-data-v1\n")
         (data / "favorites-imported.json").write_text(json.dumps({"format":"ownbrowse-cef-favorites-v1", "folders":[],
@@ -144,7 +157,7 @@ def run(app):
         (data / "history.json").write_text(json.dumps({"format":"ownbrowse-cef-history-v1",
             "visits":[{"title":"Needle history", "url":base + "/old", "t":2}]}))
         source = app / "Contents/Resources/ui"
-        for name in ("shell.js", "style.css"):
+        for name in ("shell.js", "style.css", "customization.js"):
             shutil.copy2(source / name, ui / name)
         (ui / "index.html").write_text((source / "index.html").read_text().replace("</head>", '<script defer src="fixture.js"></script></head>'))
         (ui / "fixture.js").write_text("const BASE = " + json.dumps(base) + ";\n" + DRIVER)
@@ -172,14 +185,23 @@ def run(app):
                 if "/focused" not in hits:
                     subprocess.run([click, str(proc.pid)], check=True, timeout=6)
                 wait("site focus", lambda: "/focused" in hits)
-                key("address")
+                if remapped:
+                    key("address")
+                    wait("old binding reaches site", lambda: "/site-shortcut" in hits)
+                key("custom-address" if remapped else "address")
                 prefs = data / "preferences.json"
                 wait("Cmd+L opened the palette", lambda: prefs.exists() and json.loads(prefs.read_text())["theme"] == "light")
+                if remapped:
+                    key("custom-sidebar")
+                    wait("remapped sidebar from shell", lambda: json.loads(prefs.read_text()).get("sidebar_collapsed") is True)
                 key("escape")
                 wait("Escape restored the page input", lambda: "/restored" in hits)
-                key("new")
+                if remapped:
+                    key("custom-sidebar")
+                    wait("same remap from site", lambda: json.loads(prefs.read_text()).get("sidebar_collapsed") is False)
+                key("custom-new" if remapped else "new")
                 wait("Cmd+T and choosing a bookmark", lambda: "/passed" in hits)
-                assert "/site-shortcut" not in hits and "/chosen" in hits, hits
+                assert hits.count("/site-shortcut") == int(remapped) and "/chosen" in hits, hits
             finally:
                 server.shutdown()
                 if proc.poll() is None:
@@ -191,10 +213,13 @@ def run(app):
                         if proc.poll() is None:
                             proc.kill()
                             proc.wait()
+    if remapped:
+        print("PASS: keys.json remaps native shortcuts on site and shell, releases old binding and restores site focus")
+        return
     print("PASS: site-focused Cmd+L and Cmd+T, Escape returns to the page input, local suggestions and new-tab selection")
 
 
 if __name__ == "__main__":
-    if sys.platform != "darwin" or len(sys.argv) != 2:
-        sys.exit("Usage on macOS: python3 macos-palette.py /path/to/ownbrowse-cef.app")
-    run(Path(sys.argv[1]).resolve(strict=True))
+    if sys.platform != "darwin" or sys.argv[2:] not in ([], ["--remapped"]) or len(sys.argv) < 2:
+        sys.exit("Usage on macOS: python3 macos-palette.py /path/to/ownbrowse-cef.app [--remapped]")
+    run(Path(sys.argv[1]).resolve(strict=True), bool(sys.argv[2:]))

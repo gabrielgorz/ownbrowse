@@ -1,5 +1,5 @@
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
   --space-color: #7c7cf5;
   --background: light-dark(#f3f4fb, #101015);
   --text: light-dark(#202031, #f2f2f6);
@@ -11,6 +11,7 @@
   /* Native CEF views start at this offset in CSS pixels. */
   --header-height: 88px;
 }
+:root[data-theme="dark"] { color-scheme: dark; }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="system"] { color-scheme: light dark; }
 * { box-sizing: border-box; }
@@ -21,6 +22,10 @@ body {
   color: var(--text);
   font: 13px/1.4 system-ui, sans-serif;
 }
+body.custom-title-bar { --header-height: 118px; }
+#custom-title-strip { height: 30px; display: flex; justify-content: flex-end; }
+#custom-title-strip button { width: 40px; min-height: 0; border-radius: 0; }
+.custom-title-bar header { height: 88px; }
 header { height: var(--header-height); padding: 6px 8px; display: grid; grid-template-rows: 38px 32px; gap: 6px; }
 .toolbar, .controls, form { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .toolbar { justify-content: space-between; }
@@ -153,6 +158,13 @@ main[data-split="true"] #pane-second { grid-column: 2; }
 #pinned-tabs:empty { display: none; }
 #pinned-tabs button { min-width: 0; height: 36px; padding: 0; font-size: 0; }
 #pinned-tabs button::before { content: attr(data-initial); font-size: 14px; font-weight: 600; }
+#pinned-tabs[data-view="list"] { grid-template-columns: minmax(0, 1fr); }
+#pinned-tabs[data-view="list"] button { padding-inline: 9px; text-align: start; overflow: hidden; text-overflow: ellipsis; }
+#pinned-tabs[data-view="list"] button::before { content: attr(data-caption); font-size: 13px; font-weight: normal; }
+#quick-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-block-end: 8px; }
+#quick-links button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#tabs-sidebar > #sidebar-logo { width: 32px; height: 32px; object-fit: contain; display: block; margin: 8px auto 0; }
+
 #tabs-sidebar > #favorites-panel { max-height: 52%; margin-block: 4px 8px; padding: 2px; border: 0; }
 #tabs-sidebar #tabs { min-width: 0; flex-direction: column; align-items: stretch; }
 #tabs-sidebar #tabs button { overflow: hidden; text-overflow: ellipsis; }
@@ -184,3 +196,9 @@ main[data-split="true"] #pane-second { grid-column: 2; }
 header:has(#plugin-location:not([hidden])) :is(#navigation, #custom-navigation) { display: none; }
 #plugin-panel-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #plugin-hash { display: block; overflow-wrap: anywhere; }
+
+#welcome-actions { margin-top: 1em; }
+#issue-body, #import-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+#import-options label { display: block; }
+
+:root[data-mac-buttons="true"][data-mac-fullscreen="false"] .toolbar { padding-inline-start: 74px; }

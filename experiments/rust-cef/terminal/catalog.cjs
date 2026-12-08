@@ -26,7 +26,8 @@ function catalog(document, home, env, platform, fixture) {
 
 if (require.main === module) {
   const [home, mode] = process.argv.slice(2);
-  const document = JSON.parse(fs.readFileSync(0, "utf8"));
+  let document;
+  try { document = JSON.parse(fs.readFileSync(0, "utf8")); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
   process.stdout.write(JSON.stringify(catalog(document, home, process.env, process.platform, mode === "fixture")));
 }
 module.exports = { catalog };

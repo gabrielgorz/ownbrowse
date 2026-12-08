@@ -1,14 +1,17 @@
 // Check the actual installer bytes and their already-generated CEF manifests before publishing.
-const { readFileSync, writeFileSync } = require("node:fs");
+const { readFileSync, statSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { createHash } = require("node:crypto");
 const assert = require("node:assert/strict");
-const { packagesFor, buildManifest } = require("./packages.cjs");
+const { packagesFor, buildManifest, maxPackageBytes } = require("./packages.cjs");
 const [directory,version,target="all"] = process.argv.slice(2);
 const selected = packagesFor(version,"stable").filter(p => target === "all" || target === p.slug+"-"+p.arch);
 assert(selected.length, "Unknown package target");
 const sums = [];
 for (const pkg of selected) {
+  const stat = statSync(join(directory,pkg.file));
+  assert(stat.isFile() && stat.size > 0 && stat.size <= maxPackageBytes, pkg.file);
+  assert(statSync(join(directory,pkg.manifestFile)).size <= 4096, pkg.manifestFile);
   const bytes = readFileSync(join(directory,pkg.file));
   const manifest = readFileSync(join(directory,pkg.manifestFile));
   const actual = buildManifest(version,pkg,bytes);

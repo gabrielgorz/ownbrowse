@@ -1,79 +1,30 @@
-# Rust CEF full-package updates
+# Full-installer updates
 
-## Host contract
+The installed Rust host supplies its compiled version and operating system to the bundled Node helper. Its packaged `channel.json` selects the release source. The trusted shell receives status, version, release notes URL and the installer filename. Downloaded bytes and filesystem paths stay in the host.
 
-Use `source.cjs` from trusted host code running Node 22 or newer. The UI does
-not get network access or receive package bytes.
+## Stable channel
 
-1. Call `checkUpdate({ target: { platform, arch }, current })` with the running
-   application's target and version. It returns a frozen manifest object or
-   `null` if no newer package is listed. Invalid responses and network failures
-   reject the promise. No package is downloaded at this step.
-2. Keep that exact object in host memory. Send only presentation fields such
-   as `version` to the UI. After explicit consent, call
-   `downloadUpdate(candidate)` in the same Node process. A copied object or
-   candidate sent from the UI is not accepted.
-3. The promise returns a verified Buffer or rejects. This module never writes
-   the package to disk or executes it. If the host offers a handoff, use a
-   private temporary directory and keep installation an explicit OS action.
+The regular browser checks the latest public GitHub Release for `gabrielgorz/ownbrowse`. A canonical `vX.Y.Z` tag, the four production installers, four target-specific CEF manifests and `SHA256SUMS.txt` are required. The website uses the same release selection. A Linux AppImage selects the next AppImage. A Debian installation selects the next DEB.
 
-The client uses the 30 most recent GitHub Releases for
-`gabrielgorz/ownbrowse`, choosing the greatest newer canonical
-`experimental-rust-cef-<version>` tag with assets for the target. It ignores
-drafts, prereleases and stable Electron tags. It constructs the repository
-asset URLs itself and accepts at most one HTTPS redirect to GitHub's release
-CDN. Package downloads are capped at 512 MiB, with exact length and SHA-256
-checked before returning the bytes.
+The host schedules a metadata check once per day in a regular tab. The timestamp and dismissed version live in the dedicated CEF profile. Settings offers a daily-check opt-out and a manual check. Private tabs and private spaces suppress the banner and update operations.
 
-## Release asset contract
+The banner offers release notes, dismissal and a download. On an explicit download the host checks the release again, compares the approved manifest, verifies format, exact size and SHA-256, then saves the installer under the profile's `updates` directory. Opening it requires a second action. The host rechecks the saved bytes before handing a private copy to macOS or Windows. Linux opens the containing directory for manual installation.
 
-The experimental packaging workflow generates `<package filename>.json`
-alongside each package and includes it in the CI artifact. It does not create
-a GitHub Release. To make an update discoverable, a maintainer must attach the
-package and its matching JSON as separate assets to the same public,
-non-draft, non-prerelease GitHub Release tagged
-`experimental-rust-cef-<Cargo version>`. The Actions artifact ZIP is not an
-update package.
+| Platform | Installer for 0.3.0 | CEF manifest |
+| --- | --- | --- |
+| Apple silicon | `Ownbrowse-0.3.0-mac-arm64.dmg` | `ownbrowse-cef-darwin-arm64-dmg.json` |
+| Windows x64 | `Ownbrowse-0.3.0-win-x64.exe` | `ownbrowse-cef-win32-x64-exe.json` |
+| Debian amd64 | `Ownbrowse-0.3.0-linux-amd64.deb` | `ownbrowse-cef-linux-x64-deb.json` |
+| Linux x86_64 AppImage | `Ownbrowse-0.3.0-linux-x86_64.AppImage` | `ownbrowse-cef-linux-x64-AppImage.json` |
 
-With the prefix `ownbrowse-rust-cef-experiment-`:
+The SHA-256 list covers all eight files. Ownbrowse v0.2.22 recognizes these installer names and reads the common checksum list when updating through its full-installer flow.
 
-| Target | Asset suffix |
-| --- | --- |
-| darwin/arm64 | `macos-arm64.dmg` |
-| win32/x64 | `windows-x64.exe` |
-| linux/x64 | `linux-x64.deb` (preferred), `linux-x64.AppImage` |
+## Experimental channel
 
-The JSON has exactly `{ version, platform, arch, type, file, size, sha256 }`.
-Versions use three canonical decimal components of up to nine digits each.
-Size is a positive integer in bytes and SHA-256 is lowercase hexadecimal.
-Release asset names must be unique and metadata sizes must match.
+Experimental packages look through the 30 most recent releases for the greatest newer `experimental-rust-cef-X.Y.Z` tag. They use `ownbrowse-rust-cef-experiment-<platform>-<arch>.<type>` assets and adjacent `<filename>.json` manifests. Building experimental CI artifacts does not publish a release.
 
-The Windows package is the per-user installer built by
-`packaging/experiment.nsi`. The outer PE stub may be x86 even though the
-payload is x64. The verifier checks the PE stub and NSIS firstheader. The
-Windows workflow independently checks the x64 CEF bootstrap, compares staged
-files with the installed payload and exercises install and uninstall in CI.
-A PE/NSIS header does not prove the payload is x64 or belongs to Ownbrowse.
+## Verification
 
-`rules.cjs` also exposes the offline `selectUpdate({ release, manifest, target,
-current })` and `verifyCandidate({ release, manifest, target, current, bytes })`
-for existing callers. The offline rules recognize ZIP, but the release source
-does not advertise it. Format markers and SHA-256 detect mix-ups and
-corruption. They do not authenticate the publisher or certify installer
-contents.
+Both channels construct URLs from the repository and validated filenames. They permit one HTTPS redirect to the GitHub release CDN and cap package downloads at 512 MiB. Manifests contain exactly `version`, `platform`, `arch`, `type`, `file`, `size` and `sha256`. The NSIS PE stub can be x86 with an x64 payload. The Windows installer test compares the installed CEF files against staging.
 
-Run `node --test experiments/rust-cef/updates/*.test.cjs` from the repo root.
-The loopback fixture serves release metadata, a manifest and package bytes
-without accessing a browser profile or making a live GitHub request. Windows
-CI also runs the fixture with the real generated NSIS package and manifest.
-
-The desktop host resolves Node 22+ from an absolute directory on PATH.
-Set `OWNBROWSE_CEF_UPDATE_NODE` to an absolute executable if the desktop
-session does not expose Node on PATH. The installer does not bundle Node.
-The built-in interface downloads after consent but does not launch the
-installer. Downloads go to the `updates` directory of the dedicated CEF
-data profile.
-
-After the verified download, **Open installer folder** opens only the CEF
-profile's update directory in the system file manager. It does not open or
-execute an installer, and the shell cannot supply a path for this action.
+Run `node --test experiments/rust-cef/updates/*.test.cjs` from the project root. To exercise an actual installer with the loopback server, set `OWNBROWSE_STABLE_TEST_DIR` to its output directory and `PLATFORM` to `macos-arm64`, `windows-x64` or `linux-x64`. The other targets use synthetic fixtures. The system handoff test records the platform command without opening an installer.

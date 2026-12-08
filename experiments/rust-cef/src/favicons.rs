@@ -105,7 +105,8 @@ wrap_display_handler! {
             forget(browser.identifier());
             let Some(page) = browser.main_frame().map(|f| CefString::from(&f.url()).to_string()) else { return };
             let Some(site) = origin(&page) else { return };
-            let Some(icon) = urls.clone().into_iter().find(|raw| origin(raw).is_some()) else { return };
+            // The CEF wrapper iterates the original mutable list. Its clone is read-only.
+            let Some(icon) = std::mem::take(urls).into_iter().find(|raw| origin(raw).is_some()) else { return };
             PAGES.with_borrow_mut(|pages| {pages.insert(browser.identifier(), (site.clone(), icon));});
             if crate::host::has_favorite_origin(&site) {
                 crate::host::DATA_DIR.with_borrow(|dir| {

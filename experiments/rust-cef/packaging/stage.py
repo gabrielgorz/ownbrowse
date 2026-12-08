@@ -1,4 +1,4 @@
-"""Stage only the experimental host, its static UI, and CEF runtime files."""
+"""Stage the Rust host, bundled tools, UI, and CEF runtime for the selected channel."""
 from pathlib import Path
 import json
 import os
@@ -95,6 +95,10 @@ shutil.copy2(notices / "CREDITS.html", resources / "CEF-CREDITS.html")
 shutil.copy2(sdk / "archive.json", resources / "CEF-archive.json")
 for asset in ("index.html", "style.css", "shell.js", "customization.js"):
     shutil.copy2(ui / asset, resources / "ui" / asset)
+if stable:
+    index = resources / "ui/index.html"
+    page = index.read_text(encoding="utf-8").replace("Ownbrowse Runtime Lab</title>", "Ownbrowse</title>")
+    index.write_text(page.replace("<small data-tr>CEF Lab</small>", f"<small>{version}</small>"), encoding="utf-8")
 # Serve the same xterm renderer as the product, under its own offline origin.
 terminal_ui = resources / "terminal-ui"
 terminal_ui.mkdir()

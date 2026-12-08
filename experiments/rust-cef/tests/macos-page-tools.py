@@ -25,7 +25,8 @@ DRIVER = """
     await req('navigate', {url:path});
     await wait('navigate '+path+' at '+zoom, async () => {
       const s = await req('state'), row = s.navigation[s.tab];
-      return row.url === path && Math.abs(row.zoom - zoom) < 0.001;
+      return row.url === path && !row.failure && Math.abs(row.zoom - zoom) < 0.001 &&
+        (path.endsWith('/fixture.pdf') || path.endsWith('/compat') || row.title === new URL(path).pathname);
     });
   };
   const zoom = step => req('zoom', {step});
@@ -39,8 +40,16 @@ DRIVER = """
     await go(A + '/start', 1);
     await zoom(1); await zoom(1);
     await go(A + '/same', 1.25);
+    await req('new_tab');
     await go(B + '/other-port', 1);
     await zoom(-1);
+    await req('select', {tab:0});
+    const pair = await req('state');
+    if (Math.abs(pair.navigation[0].zoom - 1.25) > .001) throw Error('selected origin lost its zoom');
+    await req('select', {tab:pair.navigation.length - 1});
+    const selected = await req('state');
+    if (Math.abs(selected.navigation[selected.tab].zoom - .9) > .001) throw Error('second origin lost its zoom');
+    await req('select', {tab:0});
     await go(A + '/again', 1.25);
     await req('new_private_tab');
     await go(A + '/private', 1);
@@ -91,11 +100,20 @@ def run(app):
     compat = b"""<title>Checking PDF</title><iframe src="/fixture.pdf"></iframe><script>
       const ua = navigator.userAgentData.toJSON();
       fetch('/identity?' + new URLSearchParams({ua:navigator.userAgent,...ua,brands:JSON.stringify(ua.brands)}));
-      document.querySelector('iframe').onload = e => {
-        const doc = e.target.contentDocument;
-        if (navigator.pdfViewerEnabled && doc?.contentType === 'application/pdf')
+      const frame = document.querySelector('iframe');
+      // Chromium's PDF scripting API reports success only after the PDF has loaded in its viewer.
+      const listen = setInterval(() => {
+        const viewer = frame.contentWindow.frames[0] || frame.contentWindow;
+        viewer.postMessage({type:'initialize'}, '*');
+      }, 100);
+      addEventListener('message', event => {
+        if (event.origin !== 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai' ||
+            event.data?.type !== 'documentLoaded' || event.data.load_state !== 'success') return;
+        if (navigator.pdfViewerEnabled && frame.contentDocument?.contentType === 'application/pdf') {
+          clearInterval(listen);
           document.title = 'Inline PDF ready';
-      };
+        }
+      });
     </script>"""
 
     class Site(http.server.BaseHTTPRequestHandler):
@@ -109,7 +127,7 @@ def run(app):
                 user_agents["js"] = dict((key, value[0]) for key, value in parse_qs(path.query).items())
             self.send_header("Content-Type", "application/pdf" if path.path == "/fixture.pdf" else "text/html")
             self.end_headers()
-            self.wfile.write(pdf if path.path == "/fixture.pdf" else compat if path.path == "/compat" else b"<title>Ownbrowse page controls</title><textarea>fixture</textarea>")
+            self.wfile.write(pdf if path.path == "/fixture.pdf" else compat if path.path == "/compat" else b"<script>document.title=location.pathname</script><textarea>fixture</textarea>")
         def log_message(self, *args):
             pass
 
@@ -146,6 +164,8 @@ def run(app):
             assert json.loads((data / "zoom.json").read_text()) == {"version": 1, "origins": expected}
             chrome = json.loads((data / "chromium/space-1/Preferences").read_text())
             assert chrome.get("browser", {}).get("enable_spellchecking", True) == (phase == 2), chrome.get("browser")
+            if phase == 2:
+                assert chrome.get("spellcheck", {}).get("dictionaries") == ["pt-BR", "en-US"], chrome.get("spellcheck")
         headers, js = user_agents["http"], user_agents["js"]
         assert headers["user-agent"] == js["ua"] and not re.search(r"CEF|Ownbrowse|Electron", js["ua"], re.I)
         major = re.search(r"Chrome/(\d+)\.", js["ua"])[1]

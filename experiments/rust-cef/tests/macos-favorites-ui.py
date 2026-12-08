@@ -5,6 +5,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,7 @@ DRIVER = r"""
   const $ = selector => document.querySelector(selector);
   const wait = async (check, step) => {
     for (let i = 0; i < 100; i++) {
-      const result = check();
+      const result = await check();
       if (result) return result;
       await new Promise(resolve => setTimeout(resolve, 40));
     }
@@ -34,10 +35,26 @@ DRIVER = r"""
   const page = () => $(".favorite-entry[title='127.0.0.1']");
   await wait(() => $("#tabs-sidebar > #pinned-tabs + #favorites + #favorites-panel:not([hidden]) + #tabs") && page(), "default Arc placement");
   if ($("#favorites").getAttribute("aria-expanded") !== "true" || folder().open) throw Error("initial disclosure");
-  await wait(() => page().querySelector("canvas"), "cached PNG");
+  if (page().querySelector("canvas")) throw Error("favicon present before navigating");
+  const req = (action, payload = {}) => window.ownbrowse.request(action, payload);
+  const icon = url => req("favorite_icon", {url});
+  await req("new_private_tab");
+  await req("navigate", {url: BASE + "/private"});
+  await wait(() => $("#address").value === BASE + "/private", "private navigation");
+  if (await icon(BASE + "/article") !== null) throw Error("private cache lookup");
+  const normal = (await req("state")).spaces.find(space => !space.private);
+  await req("switch_space", {space: normal.id});
+  await req("navigate", {url: OTHER + "/unfavorited"});
+  await wait(() => $("#address").value === OTHER + "/unfavorited", "unfavorited navigation");
+  if (await icon(OTHER + "/unfavorited") !== null) throw Error("unfavorited cache lookup");
+  if (await icon(BASE + "/article") !== null) throw Error("private visit created cache");
   if ($(".favorite-entry[title='Fallback'] .favorite-glyph").textContent !== "L") throw Error("domain initial");
   page().click();
   await wait(() => $("#address").value === BASE + "/article", "navigation");
+  await wait(async () => (await icon(BASE + "/article"))?.startsWith("data:image/png;base64,"), "native favicon cache");
+  $("#favorites").click();
+  $("#favorites").click();
+  await wait(() => page()?.querySelector("canvas")?.getContext("2d").getImageData(16,16,1,1).data[3], "decoded favicon after reopening");
   $("#pin-tab").click();
   await wait(() => $("#pinned-tabs button[aria-pressed=true]"), "pinned group");
   folder().querySelector("summary").click();
@@ -78,13 +95,23 @@ DRIVER = r"""
 def run(app):
     result = []
     finished = threading.Event()
+    hits = []
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOo9V/5HwAFNwJ1787YfwAAAABJRU5ErkJggg==")
 
     class Site(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            hits.append(self.path)
             self.send_response(200)
+            if self.path.endswith(".png"):
+                self.send_header("Content-Type", "image/png")
+                self.end_headers()
+                self.wfile.write(png)
+                return
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write(b"<title>Fixture</title>")
+            if self.path in ("/article", "/private", "/unfavorited"):
+                self.wfile.write(f'<link rel="icon" type="image/png" href="{self.path}.png">'.encode())
             if self.path == "/passed" or self.path.startswith("/error/"):
                 result.append(unquote(self.path))
                 finished.set()
@@ -103,22 +130,26 @@ def run(app):
         library.write_text(json.dumps({"format": "ownbrowse-cef-favorites-v1",
             "folders": [{"id": "f1", "name": "Folder", "parent": ""}],
             "items": [{"url": base + "/article", "title": base + "/article", "t": 1},
-                      {"url": base.replace("127.0.0.1", "localhost") + "/other", "title": "Fallback", "t": 2}]}))
-        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOo9V/5HwAFNwJ1787YfwAAAABJRU5ErkJggg=="
-        (data / f"favicon-{hashlib.sha256(base.encode()).hexdigest()}.png").write_bytes(base64.b64decode(png))
-        source = Path(__file__).resolve().parents[1] / "ui"
+                      {"url": "https://library.test/other", "title": "Fallback", "t": 2}]}))
+        other = base.replace("127.0.0.1", "localhost")
+        source = app / "Contents/Resources/ui"
         html = (source / "index.html").read_text().replace("</head>", '<script defer src="fixture.js"></script></head>')
         (ui / "index.html").write_text(html)
-        for name in ("shell.js", "style.css"):
+        for name in ("shell.js", "style.css", "customization.js"):
             shutil.copy(source / name, ui / name)
-        (ui / "fixture.js").write_text("const BASE = " + json.dumps(base) + ";\n" + DRIVER)
+        (ui / "fixture.js").write_text("const BASE = " + json.dumps(base) + ", OTHER = " + json.dumps(other) + ";\n" + DRIVER)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         env = dict(PATH=os.defpath, HOME=str(home), TMPDIR=tmp, OWNBROWSE_CEF_DATA_DIR=str(data), OWNBROWSE_CEF_UI_DIR=str(ui))
+        executable = plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleExecutable"]
         with (root / "host.log").open("w+") as log:
-            proc = subprocess.Popen([app / "Contents/MacOS/ownbrowse-cef"], env=env, stdout=log, stderr=log)
+            proc = subprocess.Popen([app / "Contents/MacOS" / executable], env=env, stdout=log, stderr=log)
             try:
                 finished.wait(30)
-                assert result == ["/passed"], (result, (root / "host.log").read_text(errors="replace")[-1500:])
+                assert result == ["/passed"], (result, hits, (root / "host.log").read_text(errors="replace")[-1500:])
+                assert {"/article.png", "/private.png", "/unfavorited.png"}.issubset(hits), hits
+                cache = data / f"favicon-{hashlib.sha256(base.encode()).hexdigest()}.png"
+                assert list(data.glob("favicon-*.png")) == [cache]
+                assert cache.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
                 saved = json.loads(library.read_text())
                 item = next(item for item in saved["items"] if item["url"] == base + "/article")
                 assert item["title"] == item["url"] and not item.get("customTitle") and item["icon"] == "note"
@@ -135,7 +166,7 @@ def run(app):
                             proc.kill()
                             proc.wait()
                 assert proc.returncode == 0, proc.returncode
-    print("PASS: Arc placement, pins, folder disclosure, cached PNG and fallback, editing, drag, keyboard move and persistence")
+    print("PASS: native page favicon, PNG cache and canvas after reopen, private and unfavorited isolation, Arc controls and persistence")
 
 
 if __name__ == "__main__":

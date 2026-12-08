@@ -222,3 +222,20 @@ fn rejects_a_symlink_to_an_unselected_export() {
     std::os::unix::fs::symlink(path, &link).unwrap();
     assert_eq!(read(&link).unwrap_err(), ImportError::File);
 }
+
+#[test]
+fn structured_review_shows_only_portable_preferences_and_public_hosts() {
+    let p=exports::json(r#"{"format":"ownbrowse-arc-v1","spaces":[{"name":"Research","tabs":[{"url":"https://first.test/?key=private","title":"Saved","pinned":true},{"url":"https://second.test/notes","title":"Loose"},{"url":"file:///tmp/secret"}]}],"preferences":{"theme":"light","spellcheck":false,"passwords":true}}"#).unwrap();
+    let v = p.review();
+    assert_eq!(
+        v["arc"]["preferences"],
+        serde_json::json!({"theme":"light","spellcheck":false})
+    );
+    assert_eq!(v["arc"]["spaces"][0]["tabs"][0]["pinned"], true);
+    assert_eq!(
+        v["arc"]["spaces"][0]["tabs"][1]["sample"],
+        serde_json::json!(["Loose", "second.test"])
+    );
+    assert_eq!(v["arc"]["ignored"], 2);
+    assert!(!v.to_string().contains("key=private"));
+}

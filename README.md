@@ -1,20 +1,30 @@
 # Ownbrowse
 
-The default application on `main` runs on **Rust + CEF** (Chromium). It does not open the existing Electron profile or replace the installed Electron release. On the supported targets, run `npm start` with Node, Python, Rust and the platform build tools available. The [Rust + CEF documentation](experiments/rust-cef/README.md) describes the current features, limitations and optional imports. Builds for macOS ARM64, Windows x64 and Linux x64 are produced by the [Rust + CEF Actions workflow](https://github.com/gabrielgorz/ownbrowse/actions/workflows/experimental-rust-cef.yml).
+Ownbrowse is a desktop browser with a Rust host, Chromium Embedded Framework (CEF) and an editable interface. It runs on macOS ARM64, Windows x64 and Linux x64. The release page includes the installers and their SHA-256 checksums. [Download Ownbrowse](https://github.com/gabrielgorz/ownbrowse/releases)
 
-## Legacy Electron release
+### Upgrading from 0.2.22
 
-A browser on **Electron** (Chromium) for macOS, Windows and Linux, whose interface is made of files that an AI agent edits: style, layout and keys.
+Install the new version and select **Import browser data** on the welcome page. Choose the previous Ownbrowse profile, review the categories and confirm. The importer copies your selection into the CEF profile and leaves the original files in place. Sign in again for website sessions. The password manager has a separate CSV import with a preview.
 
-**Website and downloads:** https://gabrielgorz.github.io/ownbrowse/ · [Releases](https://github.com/gabrielgorz/ownbrowse/releases) (installers are not signed yet)
+### Build from source
 
+Run these commands from the repository root after installing the native toolchain for your platform. [Prerequisites and tests](experiments/rust-cef/README.md) · [Installer builds](experiments/rust-cef/packaging/README.md)
+
+```sh
+npm ci --ignore-scripts
+npm start          # launches the Rust + CEF browser
+npm run package    # stages the native app under dist/
+npm run installer  # builds the installer(s) for this platform
 ```
-npm install
-npm run start:electron # opens the legacy development browser on main
-npm test           # URL logic and config validation
-npm run measure    # measures disk and memory (1 tab, 6 tabs, 6 with 5 sleeping) and checks that a sleeping tab wakes up; `-- --limit-mb 600` blocks regressions in CI
-npm run package    # app without an installer, in dist/ (only the pt-BR and en-US languages)
-npm run installer  # builds the installer for the system you are on (dmg on Mac; exe on Windows; AppImage/deb on Linux)
+
+## Electron 0.2.22 reference
+
+The following commands and feature descriptions document the previous runtime. To run its tests and comparison tools, install the Electron development dependencies with `npm ci`.
+
+```sh
+npm run start:electron
+npm test
+npm run measure
 npm run clone-interface # copies the interface to ~/.config/ownbrowse/interface (yours, never updated)
 npm run review-plugin -- <folder or git https> # shows the review of a plugin, without installing
 npm run import -- [chrome|firefox|edge|brave|file] # shows what it would import, importing nothing

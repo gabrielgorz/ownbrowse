@@ -8,12 +8,8 @@ check_tag() {
   test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
 }
 check_tag
-node experiments/rust-cef/updates/release-assets.cjs packages "$VERSION"
-(
-  cd packages
-  sha256sum --check SHA256SUMS.txt
-  test "$(find . -type f | wc -l)" -eq 9
-)
+bash experiments/rust-cef/packaging/verify-release.sh "$VERSION" packages staged-ui
+expected=$(($(wc -l < packages/SHA256SUMS.txt) + 1))
 # Only the completed, verified draft becomes visible as latest.
 if ! gh release view "$TAG" --json tagName >/dev/null; then
   gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
@@ -29,7 +25,7 @@ done
 # Re-read the release so a partial retry or an unrelated asset cannot be published.
 release_id=$(gh release view "$TAG" --json databaseId --jq .databaseId)
 assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets?per_page=100")
-test "$(jq length <<<"$assets")" -eq 9
+test "$(jq length <<<"$assets")" -eq "$expected"
 for path in packages/*; do
   digest=$(sha256sum "$path" | cut -d' ' -f1)
   jq -e --arg n "$(basename "$path")" --arg d "sha256:$digest" 'any(.[]; .name == $n and .digest == $d)' <<<"$assets" >/dev/null

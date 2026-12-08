@@ -138,6 +138,24 @@ mod tests {
     }
 
     #[test]
+    fn older_sixteen_tab_sessions_and_full_sessions_share_the_same_format() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let mut snapshot = fixture();
+        let tab = snapshot["spaces"][0]["tabs"][0].clone();
+        let pin = snapshot["spaces"][0]["pinnedTabs"][0].clone();
+        for count in [16, 200, 201] {
+            snapshot["spaces"][0]["tabs"] = json!(vec![tab.clone(); count]);
+            snapshot["spaces"][0]["pinnedTabs"] = json!(vec![pin.clone(); 100]);
+            fs::write(file.path(), snapshot.to_string()).unwrap();
+            assert_eq!(load(file.path()).is_ok(), count <= 200);
+        }
+        snapshot["spaces"][0]["tabs"] = json!([]);
+        snapshot["spaces"][0]["pinnedTabs"] = json!(vec![pin; 101]);
+        fs::write(file.path(), snapshot.to_string()).unwrap();
+        assert!(load(file.path()).is_err());
+    }
+
+    #[test]
     fn rejects_invalid_snapshots() {
         let file = tempfile::NamedTempFile::new().unwrap();
         let mut bad = vec!["{".to_owned()];

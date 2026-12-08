@@ -4,7 +4,7 @@ mod plugin_host;
 mod terminal_sessions;
 #[path="bookmark_import/host.rs"]
 mod import_host;
-use crate::{assets, policy::*, spaces::{NormalSpace, NormalSpaceId, NormalSpaces, Pin, Tab}};
+use crate::{assets, product_settings, policy::*, spaces::{NormalSpace, NormalSpaceId, NormalSpaces, Pin, Tab}};
 use cef::{wrapper::message_router::*, *};
 use serde::{Deserialize, Serialize};
 use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc, sync::{Arc, Mutex}};
@@ -36,6 +36,8 @@ thread_local! {
     static VAULT_RENDERER: vault::Renderer = vault::Renderer::default();
     static LAB: RefCell<Option<Lab>> = const { RefCell::new(None) };
     static SHARED_CONTENT: RefCell<Option<RequestContext>> = const { RefCell::new(None) };
+    #[cfg(not(target_os = "macos"))]
+    static CUSTOM_TITLE_BAR: Cell<bool> = const { Cell::new(false) };
     static BROWSERS: Cell<usize> = const { Cell::new(0) };
     static INCOMING_URLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static DESTROYED: Cell<bool> = const { Cell::new(false) };
@@ -131,6 +133,10 @@ fn move_slot<T>(items: &mut Vec<T>, from: usize, to: usize) {
 
 #[derive(Serialize)]
 struct ShellState<'a> {
+    #[cfg(target_os="macos")]
+    mac_fullscreen: bool,
+    #[cfg(target_os="macos")]
+    mac_buttons_visible: Option<bool>,
     split: bool,
     can_add_tab: bool,
     handoff_error: bool,
@@ -138,12 +144,15 @@ struct ShellState<'a> {
     vault_hint: Option<serde_json::Value>,
     plugin_panel: Option<String>,
     plugin_notice: String,
+    plugin_revision: u64,
     #[serde(flatten)]
     state: &'a State,
     navigation: Vec<NavigationState>,
     active_space: i64,
     spaces: Vec<SpaceInfo>,
     favorites_writable: bool,
+    #[cfg(not(target_os = "macos"))]
+    custom_title_bar: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -155,6 +164,7 @@ struct SpaceInfo {
 }
 
 enum PageCommand {
+    Retire(BrowserView, OverlayController),
     Load(Frame, CefString),
     Back(Browser),
     Forward(Browser),
@@ -168,6 +178,7 @@ enum PageCommand {
 impl PageCommand {
     fn run(self) -> Result<(), &'static str> {
         match self {
+            Self::Retire(view, pane) => { pane.destroy(); drop(view); }
             Self::Load(frame, url) => frame.load_url(Some(&url)),
             Self::Back(browser) => browser.go_back(),
             Self::Forward(browser) => browser.go_forward(),
@@ -188,6 +199,12 @@ enum Action {
     CloneControl(crate::customize::Control),
     Plugin(plugin_host::Request),
     State {},
+    #[cfg(target_os="macos")]
+    MacWindowButtons { visible: bool },
+    #[cfg(target_os="macos")]
+    MacFullscreen { enabled: bool },
+    SecurityRead {},
+    SecuritySave { require_approval: bool },
     PreviewIssue { improvement: bool, portuguese: bool },
     OpenIssue { body: String },
     DiscardIssue {},
@@ -201,6 +218,8 @@ enum Action {
     Favorites {},
     FavoriteIcon { url: String },
     BoostReview { url: String },
+    RevokeReviewedBoost { url:String, name:String },
+    ToggleProposal { url: String, stamp:String, enabled:bool },
     ApproveProposal { url: String, stamp: String },
     ApproveBoost { name: String, url: String, css: String },
     RevokeBoost { name: String, url: String },
@@ -230,6 +249,8 @@ enum Action {
     UpdateOpen {},
     UpdateDismiss {},
     UpdateDownload {},
+    UpdateDownloadUi {},
+    UiUpdateReady {},
     UpdatePoll {},
     UpdateReveal {},
     AgentAvailable {},
@@ -263,7 +284,7 @@ enum Action {
     SetPreferences(crate::preferences::Preferences),
     Note { name: String },
     NotesList { #[serde(default)] query: String },
-    CreateNote { text: String, url: Option<String> },
+    CreateNote { name: String, text: String, url: Option<String>, #[serde(default)] portuguese: bool },
     RemoveNote { name: String, revision: String },
     IdleList {},
     IdleClear {},
@@ -283,6 +304,11 @@ enum Action {
     Zoom { step: i32 },
     Print {},
     NewTab {},
+    HomeTab {},
+    QuickLink { index: usize },
+    ProductLogo {},
+    #[cfg(not(target_os = "macos"))]
+    WindowControl { control: WindowControl },
     NewPrivateTab {},
     CloseTab { tab: usize },
     SetTabPinned { tab: usize, pinned: bool },
@@ -327,15 +353,21 @@ struct TabSlot {
     last_used: std::time::Instant,
     failure: Option<&'static str>,
     played_audio: bool,
+    pending_url: Option<String>,
 }
 
 impl TabSlot {
     fn new(title: String) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Self { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), live: None, title,
-            last_used: std::time::Instant::now(), failure: None, played_audio: false }
+            last_used: std::time::Instant::now(), failure: None, played_audio: false, pending_url: None }
     }
 }
+
+#[cfg(not(target_os = "macos"))]
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum WindowControl { Minimize, MaximizeOrRestore, Close }
 
 struct LiveSpace {
     info: SpaceInfo,
@@ -393,7 +425,10 @@ wrap_request_context_handler! {
     struct ContextReady { task: Option<Task> }
     impl RequestContextHandler {
         fn on_request_context_initialized(&self, context: Option<&mut RequestContext>) {
-            if let Some(context) = context { crate::page_tools::apply_spellcheck(context); }
+            if let Some(context) = context {
+                crate::page_tools::apply_spellcheck(context);
+                PREFERENCES.with_borrow(|p| product_settings::apply_theme(context, &p.theme));
+            }
             // An in-memory context can notify inline, before the creating Lab call returns.
             if let Some(mut task) = self.task.clone() { post_task(ThreadId::UI, Some(&mut task)); }
         }
@@ -469,6 +504,8 @@ impl LiveSpace {
         if self.slots[tab].live.is_none() {
             let url = self.state.urls[tab].clone();
             self.slots[tab].live = Some(self.make_tab(window, &url)?);
+        } else if !self.info.private && let Some(browser) = self.content_browser(tab) {
+            crate::page_tools::zoom::restore_current(&browser);
         }
         self.slots[tab].last_used = std::time::Instant::now();
         Ok(())
@@ -521,15 +558,20 @@ impl LiveSpace {
         debug_assert!(!self.info.private);
         let mut pinned_tabs = Vec::new();
         let mut tabs = Vec::new();
+        let mut last = None;
+        let restore = PREFERENCES.with_borrow(|p| p.restore_tabs);
         for index in 0..self.slots.len() {
             if let Some(page) = self.page_at(index) {
                 if self.state.pinned_tabs[index] {
                     pinned_tabs.push(page);
-                } else if PREFERENCES.with_borrow(|p| p.restore_tabs) {
-                    tabs.push(Tab { url: page.url, title: page.title, active: index == self.state.tab });
+                } else if restore {
+                    let rank = (index == self.state.tab, self.slots[index].last_used);
+                    if last.is_none_or(|(_, prev)| rank > prev) { last = Some((tabs.len(), rank)); }
+                    tabs.push(Tab { url: page.url, title: page.title, active: false });
                 }
             }
         }
+        if let Some((i, _)) = last { tabs[i].active = true; }
         NormalSpace { id: NormalSpaceId(self.info.id), name: self.info.name.clone(),
             color: self.info.color.clone(), pinned_tabs, tabs }
     }
@@ -575,14 +617,25 @@ impl Lab {
     }
 
     fn retry(&mut self, tab: usize) -> Result<PageCommand, &'static str> {
-        if self.active.slots[tab].failure.is_none() { return Err("No failed page"); }
+        let failure = self.active.slots[tab].failure.ok_or("No failed page")?;
         let url = web_url(&self.active.state.urls[tab]).ok_or("Invalid retry address")?;
-        let browser = self.content_browser(tab).ok_or("Page unavailable")?;
+        let command = if failure == "crash" {
+            let window = self.window().ok_or("Window unavailable")?;
+            let replacement = self.active.make_tab(&window, &url)?;
+            let (view, pane) = self.active.slots[tab].live.replace(replacement).expect("crashed browser");
+            self.active.slots[tab].played_audio = false;
+            PageCommand::Retire(view, pane)
+        } else {
+            let frame = self.content_browser(tab).and_then(|b| b.main_frame()).ok_or("Page frame unavailable")?;
+            PageCommand::Load(frame, url.as_str().into())
+        };
         self.active.slots[tab].failure = None;
-        Ok(PageCommand::Load(browser.main_frame().ok_or("Page frame unavailable")?, url.as_str().into()))
+        if let Some(window) = self.window() { self.layout(&window); }
+        Ok(command)
     }
 
     fn live_url(&self, tab: usize) -> Option<String> {
+        if self.active.slots.get(tab)?.failure.is_some() { return None; }
         let frame = self.content_browser(tab)?.main_frame()?;
         web_url(&CefString::from(&frame.url()).to_string())
     }
@@ -614,10 +667,10 @@ impl Lab {
         self.active.state.set_tab_pinned(tab, pinned, web_page)
     }
 
-    fn new_tab(&mut self) -> Result<(), &'static str> {
+    fn new_tab(&mut self, url: String) -> Result<(), &'static str> {
         self.check_slots(1)?;
         let window = self.window().ok_or("Window unavailable")?;
-        self.active.new_tab(&window, Pin { url: String::new(), title: String::new() })
+        self.active.new_tab(&window, Pin { url, title: String::new() })
     }
 
     fn prepare_space(&mut self, name: &str, private: bool, ready: Option<Box<dyn FnOnce()>>) -> Result<(), &'static str> {
@@ -651,18 +704,18 @@ impl Lab {
         self.inactive.push(std::mem::replace(&mut self.active, space));
     }
 
-    fn switch_space(&mut self, id: i64) -> Result<Option<PageCommand>, &'static str> {
-        if self.active.info.id == id { return Ok(None); }
+    fn switch_space(&mut self, id: i64) -> Result<(), &'static str> {
+        if self.active.info.id == id { return Ok(()); }
         let index = self.inactive.iter().position(|space| space.info.id == id).ok_or("Unknown space")?;
         let window = self.window().ok_or("Window unavailable")?;
         let space = &mut self.inactive[index];
         space.wake(&window, space.state.tab)?;
         let space = self.inactive.remove(index);
         self.activate(space);
-        Ok(None)
+        Ok(())
     }
 
-    fn delete_space(&mut self, id: i64) -> Result<(LiveSpace, Option<PageCommand>), &'static str> {
+    fn delete_space(&mut self, id: i64) -> Result<LiveSpace, &'static str> {
         let target = self.live_spaces().find(|space| space.info.id == id).ok_or("Unknown space")?;
         let private = target.info.private;
         let replacement = if self.last_normal.0 != id {
@@ -671,6 +724,7 @@ impl Lab {
             self.live_spaces().find(|space| !space.info.private && space.info.id != id).map(|space| space.info.id)
         };
         if !private && replacement.is_none() { return Err("Cannot delete the last normal space"); }
+        if terminal_sessions::space_running(id) { return Err("Close the terminals of this space first"); }
         if !private && DATA_DIR.with_borrow(Option::is_some) {
             if id == self.active.info.id {
                 let window = self.window().ok_or("Window unavailable")?;
@@ -694,14 +748,14 @@ impl Lab {
                 crate::spaces::save(root, &snapshot)
             }).map_err(|_| "Cannot save space deletion")?;
         }
-        let navigation = if id == self.active.info.id {
-            self.switch_space(replacement.ok_or("No normal space available")?)?
-        } else { None };
+        if id == self.active.info.id {
+            self.switch_space(replacement.ok_or("No normal space available")?)?;
+        }
         if self.last_normal.0 == id {
             self.last_normal = NormalSpaceId(replacement.expect("remaining normal space"));
         }
         let index = self.inactive.iter().position(|space| space.info.id == id).expect("inactive space");
-        Ok((self.inactive.remove(index), navigation))
+        Ok(self.inactive.remove(index))
     }
 
     fn normal_snapshot(&self) -> NormalSpaces {
@@ -726,7 +780,7 @@ impl Lab {
         Ok(reply)
     }
 
-    fn restore_session(&mut self, space_id: i64) -> Result<Option<PageCommand>, &'static str> {
+    fn restore_session(&mut self, space_id: i64) -> Result<(), &'static str> {
         if self.active.info.private { return Err("Cannot restore into a private space"); }
         let saved = self.session.clone().ok_or("No session is available")?;
         let saved: crate::spaces::NormalSpaces = serde_json::from_value(saved).map_err(|_| "Invalid saved space")?;
@@ -749,7 +803,7 @@ impl Lab {
         self.active.state.pair = None;
         self.active.state.select(index)?;
         self.active.slots[index].live = Some(live);
-        Ok(None)
+        Ok(())
     }
 
     fn shell_state(&self) -> Result<String, &'static str> {
@@ -760,7 +814,7 @@ impl Lab {
             let Some(browser) = self.content_browser(tab) else { return base };
             let url = browser.main_frame()
                 .and_then(|frame| web_url(&CefString::from(&frame.url()).to_string()))
-                .filter(|_| slot.failure.is_none()).unwrap_or_else(|| base.url.clone());
+                .filter(|_| slot.failure.is_none()).unwrap_or_else(|| if slot.failure.is_some() { base.url.clone() } else { String::new() });
             let zoom = browser.host().map(|host| 1.2_f64.powf(host.zoom_level())).filter(|value| value.is_finite());
             let title = browser.host().and_then(|host| host.visible_navigation_entry())
                 .filter(|entry| web_url(&CefString::from(&entry.url()).to_string()).as_ref() == Some(&url))
@@ -771,19 +825,29 @@ impl Lab {
         let mut spaces: Vec<_> = self.live_spaces().map(|space| space.info.clone()).collect();
         spaces.sort_by_key(|space| space.id);
         serde_json::to_string(&ShellState {
+            #[cfg(target_os="macos")]
+            mac_fullscreen: crate::mac::fullscreen(),
+            #[cfg(target_os="macos")]
+            mac_buttons_visible: self.window().and_then(|w|crate::mac::native_buttons(&w,None)),
             split: self.active.state.pair.is_some(), can_add_tab: self.check_slots(1).is_ok(), handoff_error: self.handoff_error,
             #[cfg(feature = "native-vault")]
-            vault_hint: if plugin_host::panel_open() || self.active.info.private || self.active.state.private_tabs.get(self.active.state.tab) != Some(&false) { None } else {
+            vault_hint: if self.active.slots[self.active.state.tab].failure.is_some() || plugin_host::panel_open() || self.active.info.private || self.active.state.private_tabs.get(self.active.state.tab) != Some(&false) { None } else {
                 self.content_browser(self.active.state.tab).and_then(|b| VAULT.with_borrow(|slot| Some(slot.as_ref()?.hint(&b))))
             },
-            plugin_panel: plugin_host::panel_name(), plugin_notice: plugin_host::notice(), state: &self.active.state, navigation, active_space: self.active.info.id,
-            spaces, favorites_writable: self.favorites_writable && !self.active.info.private }).map_err(|_| "Cannot encode state")
+            plugin_panel: plugin_host::panel_name(), plugin_notice: plugin_host::notice(), plugin_revision: plugin_host::revision(), state: &self.active.state, navigation, active_space: self.active.info.id,
+            spaces, favorites_writable: self.favorites_writable && !self.active.info.private,
+            #[cfg(not(target_os = "macos"))]
+            custom_title_bar: CUSTOM_TITLE_BAR.get(),
+        }).map_err(|_| "Cannot encode state")
     }
 
     fn layout(&self, window: &Window) {
         let bounds = window.client_area_bounds_in_screen();
         let (width, height) = (bounds.width.max(0), bounds.height.max(0));
-        let header = 88.min(height);
+        let header = 88;
+        #[cfg(not(target_os = "macos"))]
+        let header = header + if CUSTOM_TITLE_BAR.get() { product_settings::TITLE_HEIGHT } else { 0 };
+        let header = header.min(height);
         let area = self.area.as_ref().map_or(
             Rect { x: 0, y: header, width, height: height - header },
             |area| area.clipped(width, height),
@@ -821,10 +885,36 @@ fn shell_action(browser: Option<Browser>, frame: Option<Frame>, request: &str) -
     let action = serde_json::from_str::<Action>(request).map_err(|_| "Unknown action or invalid payload")?;
     #[cfg(feature = "native-vault")]
     if matches!(action, Action::VaultManage(vault::Request::Edit { .. })) { return Ok(action); }
-    if request.len() > 8192 && !matches!(action, Action::AgentAsk { .. } | Action::Navigate { .. } | Action::TerminalWrite { .. } | Action::SetNote { .. } | Action::CreateNote { .. } | Action::ApproveBoost { .. } | Action::Customize(crate::customize::Request::Save { .. })) {
+    if request.len() > 8192 && !matches!(action, Action::AgentAsk { .. } | Action::Navigate { .. } | Action::TerminalWrite { .. } | Action::SetPreferences(_) | Action::SetNote { .. } | Action::CreateNote { .. } | Action::ApproveBoost { .. } | Action::Customize(crate::customize::Request::Save { .. })) {
         return Err("Request too large");
     }
     Ok(action)
+}
+
+fn refresh_open_boosts(lab: &Lab, root: &std::path::Path) {
+    use std::time::SystemTime;
+    type Stamp = Option<(SystemTime,u64)>;
+    thread_local! { static SEEN: RefCell<Option<(Stamp,Stamp,Stamp,bool)>> = const { RefCell::new(None) }; }
+    let stamp=|name:&str| {
+        let meta=std::fs::symlink_metadata(root.join(name)).ok()?;
+        Some((meta.modified().ok()?,meta.len()))
+    };
+    let sealed=stamp("boosts-approved.json");
+    let proposed=stamp("agent/cef-config/boosts.json");
+    let signature=Some((sealed,proposed,stamp("boosts-disabled.json"),crate::security::require_approval(root)));
+    if SEEN.with(|slot| slot.replace(signature)) == signature { return; }
+    let store=crate::boosts::Store::profile(root).ok();
+    apply_live_boosts(lab,store.as_ref());
+}
+
+fn apply_live_boosts(lab: &Lab, store: Option<&crate::boosts::Store>) {
+    for space in lab.live_spaces().filter(|s| !s.info.private) {
+        for (tab, private) in space.state.private_tabs.iter().enumerate() {
+            if !private && let Some(frame)=space.content_browser(tab).and_then(|b|b.main_frame()) {
+                crate::boosts::refresh_frame(&frame,store);
+            }
+        }
+    }
 }
 
 fn install_preferences(lab:&mut Lab, preferences:crate::preferences::Preferences) -> Result<(), &'static str> {
@@ -840,6 +930,20 @@ fn install_preferences(lab:&mut Lab, preferences:crate::preferences::Preferences
             VAULT.with_borrow_mut(|s| { if let Some(v) = s { v.set_enabled(p.password_manager); } });
         }
     });
+    PREFERENCES.with_borrow(|p| {
+        if previous.theme != p.theme {
+            product_settings::update_dark(&p.theme, lab.window().as_ref());
+            if let Some(context) = lab.shell.browser().and_then(|browser| browser.host()).and_then(|host| host.request_context()) {
+                product_settings::apply_theme(&context, &p.theme);
+            }
+            for space in lab.live_spaces().chain(&lab.pending_space) {
+                product_settings::apply_theme(&space.context, &p.theme);
+                for (view, _) in space.slots.iter().filter_map(|slot| slot.live.as_ref()) {
+                    view.set_background_color(product_settings::background());
+                }
+            }
+        }
+    });
     if PREFERENCES.with_borrow(|p| previous.spellcheck != p.spellcheck || previous.language != p.language) {
         for space in lab.live_spaces().chain(&lab.pending_space) {
             crate::page_tools::apply_spellcheck(&space.context);
@@ -852,8 +956,29 @@ fn install_preferences(lab:&mut Lab, preferences:crate::preferences::Preferences
 }
 
 fn command(action: Action) -> Result<String, &'static str> {
+    #[cfg(target_os="macos")]
+    if matches!(action,Action::MacWindowButtons{..}|Action::MacFullscreen{..}) {
+        let window=LAB.with_borrow(|lab|lab.as_ref().and_then(Lab::window)).ok_or("Window unavailable")?;
+        return match action {
+            Action::MacWindowButtons{visible} => Ok(crate::mac::show_buttons(&window,visible).to_string()),
+            Action::MacFullscreen{enabled} => {window.set_fullscreen(i32::from(enabled)); Ok("null".into())}
+            _=>unreachable!(),
+        };
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let Action::WindowControl { control } = action {
+        if !CUSTOM_TITLE_BAR.get() { return Err("Custom title bar is not active"); }
+        let window = LAB.with_borrow(|lab| lab.as_ref().and_then(Lab::window)).ok_or("Window unavailable")?;
+        match control {
+            WindowControl::Minimize => window.minimize(),
+            WindowControl::MaximizeOrRestore if window.is_maximized() != 0 => window.restore(),
+            WindowControl::MaximizeOrRestore => window.maximize(),
+            WindowControl::Close => window.close(),
+        }
+        return Ok("null".into());
+    }
     if let Action::CloneControl(control) = action {
-        if !LAB.with_borrow(|lab| lab.as_ref().is_some_and(|lab| !lab.active.info.private)) {
+        if !LAB.with_borrow(|lab| lab.as_ref().is_some_and(|lab| !lab.active.info.private && lab.active.state.private_tabs.get(lab.active.state.tab)==Some(&false))) {
             return Err("Clone controls unavailable");
         }
         use crate::customize::Control;
@@ -875,7 +1000,7 @@ fn command(action: Action) -> Result<String, &'static str> {
     if let Action::Plugin(request) = action { return plugin_host::handle(request); }
     if matches!(action, Action::SwitchSpace{..} | Action::CreateSpace{..} | Action::NewPrivateTab{} | Action::DeleteSpace{..}) {
         plugin_host::clear();
-    } else if matches!(action, Action::Select{..} | Action::NewTab{} | Action::CloseTab{..} | Action::Navigate{..} | Action::Search{..} | Action::Split{..}) {
+    } else if matches!(action, Action::Select{..} | Action::NewTab{} | Action::HomeTab{} | Action::QuickLink{..} | Action::CloseTab{..} | Action::Navigate{..} | Action::Search{..} | Action::Split{..}) {
         plugin_host::close_panel();
     }
     match action {
@@ -894,13 +1019,37 @@ fn command(action: Action) -> Result<String, &'static str> {
     let mut answer = None;
     let response = LAB.with_borrow_mut(|lab| {
         let lab = lab.as_mut().ok_or("Window unavailable")?;
+        let retry_handoff = lab.handoff_error && matches!(action, Action::CloseTab {..} | Action::DeleteSpace {..} | Action::SetTabPinned {..} | Action::ReorderTab {..});
         let save_normal = !lab.active.info.private && matches!(action,
             Action::CloseTab { .. } | Action::RestoreSession { .. } | Action::ReopenTab {} | Action::ArchiveOpen { .. } |
             Action::Select { .. } | Action::Split { .. } | Action::SetTabPinned { .. } | Action::ReorderTab { .. });
         let previous_normal = lab.last_normal;
         let mut save_metadata = false;
         match action {
+            #[cfg(target_os="macos")]
+            Action::MacWindowButtons{..}|Action::MacFullscreen{..} => unreachable!(),
             Action::State {} => return lab.shell_state(),
+            Action::UiUpdateReady {} => {
+                if let Some(root) = DATA_DIR.with_borrow(Clone::clone) {
+                    crate::ui_update::ready(&root).map_err(|_| "Cannot confirm UI update")?;
+                }
+                return Ok("true".into());
+            }
+            Action::SecurityRead {} | Action::SecuritySave { .. } => {
+                if lab.active.info.private || lab.active.state.private_tabs.get(lab.active.state.tab) != Some(&false) {
+                    return Err("Security settings require a normal tab");
+                }
+                let root = DATA_DIR.with_borrow(Clone::clone).ok_or("No CEF data directory")?;
+                if let Action::SecuritySave { require_approval } = action {
+                    crate::security::set(&root, require_approval).map_err(|_| "Cannot save security settings")?;
+                    refresh_open_boosts(lab, &root);
+                }
+                return Ok(serde_json::json!({"require_approval": crate::security::require_approval(&root)}).to_string());
+            }
+            #[cfg(not(target_os = "macos"))]
+            Action::WindowControl { .. } => unreachable!(),
+            Action::ProductLogo {} => return DATA_DIR.with_borrow(|root|
+                serde_json::to_string(&product_settings::logo(root.as_deref())).map_err(|_| "Cannot encode logo")),
             Action::PreviewIssue { improvement, portuguese } => return Ok(crate::help::preview(improvement, portuguese)),
             Action::DiscardIssue {} => { crate::help::discard(); return Ok("null".into()); }
             Action::OpenIssue { body } => {
@@ -910,12 +1059,15 @@ fn command(action: Action) -> Result<String, &'static str> {
             }
             Action::CloneControl(_) => unreachable!(),
             Action::Customize(request) => {
-                if lab.active.info.private { return Err("Customization unavailable in private space"); }
+                if lab.active.info.private || lab.active.state.private_tabs[lab.active.state.tab] { return Err("Customization unavailable in private space"); }
                 if AGENT.with_borrow(|bridge| bridge.as_ref().is_some_and(|b| b.pending())) {
                     return Err("Wait for the agent before changing customization files");
                 }
                 let root = DATA_DIR.with_borrow(Clone::clone).ok_or("No CEF data directory")?;
+                let pause_plugins=matches!(request, crate::customize::Request::Factory{enabled:true});
                 let result=crate::customize::handle(&root, request).map_err(|_| "Could not apply interface customization")?;
+                if pause_plugins { plugin_host::clear(); }
+                refresh_open_boosts(lab,&root);
                 let mut state:serde_json::Value=serde_json::from_str(&result).map_err(|_| "Invalid customization state")?;
                 match crate::customize::effective_preferences(&root) {
                     Ok(prefs) => {
@@ -979,19 +1131,25 @@ fn command(action: Action) -> Result<String, &'static str> {
             Action::Favorites {} => {
                 return serde_json::to_string(&lab.favorites).map_err(|_| "Cannot encode favorites");
             }
-            Action::BoostReview { ref url } | Action::ApproveProposal { ref url, .. } => {
-                let tab=lab.active.state.tab;
-                if lab.active.info.private || lab.active.state.private_tabs[tab] || lab.live_url(tab).as_ref()!=Some(url) {
+            Action::BoostReview {ref url} | Action::ApproveProposal {ref url,..}
+            | Action::ToggleProposal {ref url,..} | Action::RevokeReviewedBoost {ref url,..} => {
+                let tab = lab.active.state.tab;
+                if lab.active.info.private || lab.active.state.private_tabs[tab] || lab.live_url(tab).as_ref() != Some(url) {
                     return Err("Boost requires the reviewed normal page");
                 }
-                let root=DATA_DIR.with_borrow(Clone::clone).ok_or("No CEF data directory")?;
-                let mut store=crate::boosts::Store::profile(&root).map_err(|_| "Cannot open boosts")?;
-                if let Action::ApproveProposal { ref stamp,.. }=action {
-                    store.approve_review(&root,url,stamp).map_err(|_| "Boost changed; review again")?;
-                    navigation=Some(PageCommand::Reload(lab.content_browser(tab).ok_or("Page unavailable")?));
-                    return Ok("true".into());
+                let root = DATA_DIR.with_borrow(Clone::clone).ok_or("No CEF data directory")?;
+                let mut store = crate::boosts::Store::profile(&root).map_err(|_| "Cannot open boosts")?;
+                match action {
+                    Action::ToggleProposal {ref stamp, enabled,..} =>
+                        store.toggle(&root,url,stamp,enabled).map_err(|_| "Could not change automatic style")?,
+                    Action::ApproveProposal {ref stamp,..} =>
+                        store.approve_review(&root,url,stamp).map_err(|_| "Boost changed; review again")?,
+                    Action::RevokeReviewedBoost {ref name,..} =>
+                        store.revoke(name,url).map_err(|_| "Cannot revoke boost")?,
+                    _ => return store.review(&root,url).map(|v|v.to_string()).map_err(|_| "Could not list boost proposals"),
                 }
-                return store.review(&root,url).map(|v|v.to_string()).map_err(|_| "Could not list boost proposals");
+                apply_live_boosts(lab,Some(&store));
+                return Ok("true".into());
             }
             Action::ApproveBoost { ref name, ref url, .. } | Action::RevokeBoost { ref name, ref url } => {
                 let tab = lab.active.state.tab;
@@ -1043,22 +1201,20 @@ fn command(action: Action) -> Result<String, &'static str> {
                 return serde_json::to_string(&lab.session).map_err(|_| "Cannot encode session");
             }
             Action::SaveSession {} => return lab.save_session(),
-            Action::RestoreSession { space } => navigation = lab.restore_session(space)?,
+            Action::RestoreSession { space } => lab.restore_session(space)?,
             Action::CreateSpace { private, .. } => {
                 lab.activate_prepared_space()?;
                 save_metadata = !private;
             }
-            Action::SwitchSpace { space } => navigation = lab.switch_space(space)?,
+            Action::SwitchSpace { space } => lab.switch_space(space)?,
             Action::DeleteSpace { space } => {
-                let (removed, wake) = lab.delete_space(space)?;
-                deleted = Some(removed);
-                navigation = wake;
+                deleted = Some(lab.delete_space(space)?);
             }
             Action::TerminalState { .. } | Action::TerminalProfiles {} | Action::TerminalApprove { .. }
             | Action::TerminalRevoke { .. } | Action::TerminalOpen { .. } | Action::TerminalWrite { .. } | Action::TerminalResize { .. } | Action::TerminalClose { .. } => {
                 return terminal_sessions::action(action, lab.active.info.id, lab.active.info.private || lab.active.state.private_tabs[lab.active.state.tab]);
             }
-            Action::UpdateCheck { .. } | Action::UpdateDownload {} | Action::UpdatePoll {} | Action::UpdateReveal {}
+            Action::UpdateCheck { .. } | Action::UpdateDownload {} | Action::UpdateDownloadUi {} | Action::UpdatePoll {} | Action::UpdateReveal {}
             | Action::UpdateOpen {} | Action::UpdateDismiss {} => {
                 if lab.active.info.private || lab.active.state.private_tabs[lab.active.state.tab]
                     || std::env::var_os("OWNBROWSE_CEF_UI_DIR").is_some() {
@@ -1077,6 +1233,7 @@ fn command(action: Action) -> Result<String, &'static str> {
                             ("check", automatic)
                         }
                         Action::UpdateOpen {} => ("open", false),
+                        Action::UpdateDownloadUi {} => ("download-ui", false),
                         Action::UpdateReveal {} => ("reveal", false),
                         _ => ("download", false),
                     };
@@ -1190,6 +1347,10 @@ fn command(action: Action) -> Result<String, &'static str> {
             Action::Preferences {} => return PREFERENCES.with_borrow(|value|
                 serde_json::to_string(value).map_err(|_| "Cannot encode preferences")),
             Action::SetPreferences(preferences) => {
+                if (lab.active.info.private || lab.active.state.private_tabs[lab.active.state.tab])
+                    && PREFERENCES.with_borrow(|p| p.check_updates != preferences.check_updates) {
+                    return Err("Update preferences unavailable in private tabs");
+                }
                 if !preferences.accepts() { return Err("Invalid preferences"); }
                 DATA_DIR.with_borrow(|dir| -> Result<(), &'static str> {
                     if let Some(dir) = dir {
@@ -1212,12 +1373,15 @@ fn command(action: Action) -> Result<String, &'static str> {
                     let result = match action {
                         Action::NotesList { query } => serde_json::to_string(&notes.list(&query).map_err(|_| "Cannot list notes")?),
                         Action::Note { name } => serde_json::to_string(&notes.get(&name).map_err(|_| "Cannot read note")?),
-                        Action::CreateNote { text, url } => {
+                        Action::CreateNote { name, text, url, portuguese } => {
                             let page = if let Some(expected) = url {
                                 if lab.live_url(tab).as_ref() != Some(&expected) { return Err("The page changed before saving the note"); }
-                                lab.active.page_at(tab).filter(|p| p.url == expected).ok_or("Page unavailable").map(Some)?
+                                let title = lab.content_browser(tab).and_then(|b| b.host()).and_then(|h| h.visible_navigation_entry())
+                                    .filter(|entry| web_url(&CefString::from(&entry.url()).to_string()).as_ref() == Some(&expected))
+                                    .map(|entry| CefString::from(&entry.title()).to_string()).unwrap_or_default();
+                                Some((expected, title))
                             } else { None };
-                            let note = notes.create(&text, page.as_ref().map(|p| (p.url.as_str(), p.title.as_str())))
+                            let note = notes.create(&name, &text, page.as_ref().map(|(url, title)| (url.as_str(), title.as_str())), portuguese)
                                 .map_err(|_| "Cannot create note")?;
                             serde_json::to_string(&note)
                         }
@@ -1284,10 +1448,22 @@ fn command(action: Action) -> Result<String, &'static str> {
                     return Err(error);
                 }
             }
-            Action::NewTab {} => lab.new_tab()?,
+            Action::NewTab {} => lab.new_tab(String::new())?,
+            Action::HomeTab {} => {
+                let url = if lab.active.info.private { String::new() } else {
+                    PREFERENCES.with_borrow(|p| product_settings::configured_url(&p.home)).ok_or("Invalid home URL")?
+                };
+                lab.new_tab(url)?;
+            }
+            Action::QuickLink { index } => {
+                if lab.active.info.private { return Err("Quick links are not available in private spaces"); }
+                let url = PREFERENCES.with_borrow(|p| p.quick_links.get(index)
+                    .and_then(|link| product_settings::configured_url(&link.url))).ok_or("Invalid quick link")?;
+                lab.new_tab(url)?;
+            },
             Action::NewPrivateTab {} => {
                 if lab.active.info.private {
-                    lab.new_tab()?;
+                    lab.new_tab(String::new())?;
                 } else if let Some(id) = lab.inactive.iter().find(|space| space.info.private).map(|space| space.info.id) {
                     lab.check_slots(1)?;
                     let i = lab.inactive.iter().position(|s| s.info.id == id).unwrap();
@@ -1317,24 +1493,43 @@ fn command(action: Action) -> Result<String, &'static str> {
                 move_slot(&mut lab.active.slots, from, to);
             }
             Action::CloseTab { tab } if tab == 0 && lab.active.info.private && lab.active.state.urls.len() == 1 => {
-                let (removed, wake) = lab.delete_space(lab.active.info.id)?;
-                deleted = Some(removed);
-                navigation = wake;
+                deleted = Some(lab.delete_space(lab.active.info.id)?);
             }
             Action::CloseTab { tab } => {
-                let save = lab.active.state.private_tabs.get(tab) == Some(&false)
-                    && lab.active.state.pinned_tabs.get(tab) == Some(&false)
-                    && lab.active.state.urls.len() > 1;
-                let page = save.then(|| lab.active.page_at(tab)).flatten();
                 let window = lab.window().ok_or("Window unavailable")?;
-                let mut after = lab.active.state.clone();
-                after.close_tab(tab)?;
-                let survivor = after.tab + usize::from(after.tab >= tab);
-                lab.active.wake(&window, survivor)?;
-                lab.active.state = after;
-                closed = lab.active.slots.remove(tab).live;
-                if let Some(page) = page {
-                    let _ = ARCHIVE.with_borrow_mut(|a| a.record(&page.url, &page.title, NormalSpaceId(lab.active.info.id), false));
+                let pinned = *lab.active.state.pinned_tabs.get(tab).ok_or("Invalid tab")?;
+                let page = lab.active.page_at(tab);
+                if pinned {
+                    if lab.active.state.tab == tab {
+                        let awake = (0..lab.active.slots.len()).filter(|&i| i != tab && lab.active.slots[i].live.is_some())
+                            .max_by_key(|&i| lab.active.slots[i].last_used);
+                        if let Some(other) = awake { lab.active.select(&window, other)?; }
+                        else if lab.check_slots(1).is_ok() { lab.new_tab(String::new())?; }
+                        else if let Some(other) = (0..lab.active.slots.len()).find(|&i| i != tab) {
+                            lab.active.select(&window, other)?;
+                        } else { return Err("No available tab"); }
+                    }
+                    if lab.active.state.pair.is_some_and(|pair| pair.contains(&tab)) { lab.active.state.pair = None; }
+                    if let Some(page) = page {
+                        lab.active.state.urls[tab] = page.url;
+                        lab.active.slots[tab].title = page.title;
+                    }
+                    lab.active.slots[tab].failure = None;
+                    lab.active.slots[tab].played_audio = false;
+                    closed = lab.active.slots[tab].live.take();
+                } else {
+                    if lab.active.slots.len() == 1 {
+                        lab.active.new_tab(&window, Pin { url: String::new(), title: String::new() })?;
+                    }
+                    let mut after = lab.active.state.clone();
+                    after.close_tab(tab)?;
+                    let survivor = after.tab + usize::from(after.tab >= tab);
+                    lab.active.wake(&window, survivor)?;
+                    lab.active.state = after;
+                    closed = lab.active.slots.remove(tab).live;
+                    if !lab.active.info.private && let Some(page) = page {
+                        let _ = ARCHIVE.with_borrow_mut(|a| a.record(&page.url, &page.title, NormalSpaceId(lab.active.info.id), false));
+                    }
                 }
             }
             Action::Select { tab } => {
@@ -1391,6 +1586,9 @@ fn command(action: Action) -> Result<String, &'static str> {
                 lab.active.slots[lab.active.state.tab].failure = None;
             }
         }
+        if retry_handoff {
+            post_task(ThreadId::UI, Some(&mut OpenExternal::new()));
+        }
         if (save_normal || save_metadata || lab.last_normal != previous_normal) && lab.persist_spaces().is_err() {
             eprintln!("Could not persist Ownbrowse spaces");
         }
@@ -1432,7 +1630,7 @@ fn active_vault_browser() -> Option<Browser> {
         let lab = slot.try_borrow().ok()?;
         let lab = lab.as_ref()?;
         let index = lab.active.state.tab;
-        (!lab.active.info.private && lab.active.state.private_tabs.get(index) == Some(&false))
+        (!lab.active.info.private && lab.active.slots[index].failure.is_none() && lab.active.state.private_tabs.get(index) == Some(&false))
             .then(|| lab.content_browser(index)).flatten()
     })
 }
@@ -1670,13 +1868,13 @@ wrap_render_process_handler! {
         fn on_browser_created(&self, browser: Option<&mut Browser>, extra_info: Option<&mut DictionaryValue>) {
             if let Some(browser) = browser
                 && extra_info.is_some_and(|info| info.bool(Some(&vault::CONTENT.into())) != 0) {
-                VAULT_RENDERER.with(|renderer| renderer.enable(browser.identifier()));
+                VAULT_RENDERER.with(|renderer| renderer.enable(browser));
             }
         }
         #[cfg(feature = "native-vault")]
         fn on_browser_destroyed(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
-                VAULT_RENDERER.with(|renderer| renderer.disable(browser.identifier()));
+                VAULT_RENDERER.with(|renderer| renderer.disable(browser));
             }
         }
         fn on_context_created(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
@@ -1726,33 +1924,18 @@ type PaletteOsEvent<'a> = Option<&'a mut cef::sys::MSG>;
 
 wrap_client! { struct InterfaceInspector {} impl Client {} }
 
-// Native accelerators come from the Site view under the keyboard or from the shell.
-pub(crate) fn page_shortcut(source: &Browser, action: &str) -> bool {
-    let target = LAB.with_borrow(|slot| {
-        let lab = slot.as_ref()?;
-        let from_shell = lab.shell.browser().is_some_and(|b| b.identifier() == source.identifier());
-        let tab = if from_shell { lab.active.state.tab } else { lab.visible_page(source)? };
-        Some((lab.active.content_browser(tab)?, lab.active.info.private))
-    });
-    let Some((browser, private)) = target else { return false };
-    let command = match action {
-        "zoom-in" => PageCommand::Zoom(browser, 1, private),
-        "zoom-out" => PageCommand::Zoom(browser, -1, private),
-        "zoom-reset" => PageCommand::Zoom(browser, 0, private),
-        "print-page" => PageCommand::Print(browser),
-        "reopen-tab" => { let _ = command(Action::ReopenTab {}); return true; },
+// The keyboard handler has already selected the originating tab in split view.
+fn page_shortcut(action: &str) -> bool {
+    let action = match action {
+        "zoom-in" => Action::Zoom { step: 1 },
+        "zoom-out" => Action::Zoom { step: -1 },
+        "zoom-reset" => Action::Zoom { step: 0 },
+        "print-page" => Action::Print {},
+        "reopen-tab" => Action::ReopenTab {},
         _ => return false,
     };
-    if let Err(reason) = command.run() { eprintln!("{reason}"); }
+    if let Err(reason) = command(action) { eprintln!("{reason}"); }
     true
-}
-
-pub(crate) fn menu_open_tab(source: &Browser, url: String) {
-    if LAB.with_borrow(|slot| slot.as_ref().and_then(|lab| lab.visible_page(source))).is_some()
-        && web_url(&url).is_some()
-        && command(Action::NewTab {}).is_ok() {
-        let _ = command(Action::Navigate { url });
-    }
 }
 
 wrap_keyboard_handler! {
@@ -1761,6 +1944,9 @@ wrap_keyboard_handler! {
         fn on_pre_key_event(&self, browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: PaletteOsEvent<'_>, _shortcut: Option<&mut i32>) -> i32 {
             let (Some(browser), Some(event)) = (browser, event) else { return 0 };
             let Some(action) = crate::customize::keys::action(event) else { return 0 };
+            if action != "recover-interface" && browser.focused_frame().is_some_and(|f| CefString::from(&f.url()).to_string() == assets::TERMINAL_URL) {
+                return 0;
+            }
             let id=browser.identifier();
             let target=LAB.with_borrow_mut(|slot| {
                 let lab=slot.as_mut()?;
@@ -1776,7 +1962,7 @@ wrap_keyboard_handler! {
             });
             let Some((shell,frame,from_page))=target else {return 0};
             if event.modifiers & cef::sys::cef_event_flags_t::EVENTFLAG_IS_REPEAT.0 as u32 != 0 {return 1;}
-            if matches!(action,"zoom-in"|"zoom-out"|"zoom-reset"|"print-page"|"reopen-tab") && page_shortcut(browser,action) { return 1; }
+            if page_shortcut(action) { return 1; }
             if action=="inspect-interface" {
                 if let Some(host)=shell.host() {host.show_dev_tools(None,Some(&mut InterfaceInspector::new()),Some(&BrowserSettings::default()),None);}
                 return 1;
@@ -1907,10 +2093,10 @@ wrap_load_handler! {
             if let (Some(browser), Some(frame)) = (browser, frame) && frame.is_main() != 0 {
                 if let Some(url) = web_url(&CefString::from(&frame.url()).to_string()) {
                     with_site_tab(browser, |s,i| {
-                        if s.slots[i].failure.is_none() { s.state.urls[i] = url.clone(); }
+                        if s.slots[i].failure.is_none() { s.slots[i].pending_url = Some(url.clone()); }
                         s.slots[i].played_audio = false;
+                        if !self.private && s.state.visible(i) { crate::page_tools::zoom::restore(browser, &url); }
                     });
-                    if !self.private { crate::page_tools::zoom::restore(browser, &url); }
                 }
             }
         }
@@ -1919,6 +2105,7 @@ wrap_load_handler! {
             if code == Errorcode::ABORTED || !frame.is_some_and(|f| f.is_main() != 0) { return; }
             let (Some(browser),Some(url)) = (browser, failed_url.and_then(|s| web_url(&s.to_string()))) else { return };
             with_site_tab(browser, |space,tab| {
+                if space.slots[tab].failure == Some("crash") { return; }
                 space.state.urls[tab] = url;
                 space.slots[tab].failure = Some("load");
             });
@@ -1926,11 +2113,12 @@ wrap_load_handler! {
         }
         fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, status_code: i32) {
             let (Some(browser),Some(frame)) = (browser,frame) else { return };
-            if self.private || frame.is_main() == 0 || !(200..400).contains(&status_code) { return; }
+            if frame.is_main() == 0 || status_code <= 0 { return; }
+            with_site_tab(browser, |s,i| s.slots[i].pending_url = None);
+            if self.private || !(200..400).contains(&status_code) { return; }
             let Some(url) = web_url(&CefString::from(&frame.url()).to_string()) else { return };
             DATA_DIR.with_borrow(|root| {
                 if let Some(root) = root
-                    && root.join("boosts-approved.json").is_file()
                     && let Ok(store) = crate::boosts::Store::profile(root) {
                     crate::boosts::apply_main_frame(frame, &store);
                 }
@@ -1980,7 +2168,7 @@ wrap_request_handler! {
                     && let Some(browser) = browser.as_deref() && let Some(dest) = web_url(&url) {
                     with_site_tab(browser, |space, tab| {
                         if space.state.urls[tab] != dest { space.slots[tab].title.clear(); }
-                        space.state.urls[tab] = dest;
+                        space.slots[tab].pending_url = Some(dest);
                         space.slots[tab].failure = None;
                     });
                 }
@@ -1992,9 +2180,14 @@ wrap_request_handler! {
             };
             (!allowed).into()
         }
-        fn on_open_urlfrom_tab(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _target: Option<&CefString>, _disposition: WindowOpenDisposition, _gesture: i32) -> i32 { 1 }
-        fn resource_request_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut Request>, _navigation: i32, _download: i32, _initiator: Option<&CefString>, _disable_default: Option<&mut i32>) -> Option<ResourceRequestHandler> {
-            self.router.as_ref().map(|_| assets::OfflineShell::new())
+        fn on_open_urlfrom_tab(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, target: Option<&CefString>, disposition: WindowOpenDisposition, _gesture: i32) -> i32 {
+            if self.router.is_none() { queue_site_popup(browser.as_deref(), target, disposition); }
+            1
+        }
+        fn resource_request_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut Request>, navigation: i32, _download: i32, _initiator: Option<&CefString>, _disable_default: Option<&mut i32>) -> Option<ResourceRequestHandler> {
+            if self.router.is_some() { Some(assets::OfflineShell::new()) }
+            else if navigation != 0 { Some(product_settings::SiteTheme::new()) }
+            else { None }
         }
         fn on_render_process_terminated(&self, browser: Option<&mut Browser>, _status: TerminationStatus, _error: i32, _message: Option<&CefString>) {
             #[cfg(feature = "native-vault")]
@@ -2003,7 +2196,7 @@ wrap_request_handler! {
             else if let Some(browser) = browser {
                 with_site_tab(browser, |s, i| {
                     if let Some(page) = s.page_at(i) {
-                        s.state.urls[i] = page.url;
+                        s.state.urls[i] = if s.slots[i].failure.is_some() { page.url } else { s.slots[i].pending_url.clone().unwrap_or(page.url) };
                         s.slots[i].title = page.title;
                         s.slots[i].failure = Some("crash");
                     }
@@ -2036,10 +2229,42 @@ wrap_permission_handler! {
     }
 }
 
+pub(crate) fn queue_site_popup(browser: Option<&Browser>, target: Option<&CefString>, disposition: WindowOpenDisposition) {
+    let (Some(browser), Some(url)) = (browser, target.and_then(|url| web_url(&url.to_string()))) else { return };
+    if !matches!(disposition, WindowOpenDisposition::NEW_FOREGROUND_TAB | WindowOpenDisposition::NEW_BACKGROUND_TAB
+        | WindowOpenDisposition::NEW_POPUP | WindowOpenDisposition::NEW_WINDOW) { return; }
+    post_task(ThreadId::UI, Some(&mut SitePopup::new(browser.identifier(), url,
+        disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB)));
+}
+
+wrap_task! {
+    struct SitePopup { source: i32, url: String, background: bool }
+    impl Task {
+        fn execute(&self) {
+            LAB.with_borrow_mut(|lab| {
+                let Some(lab) = lab else { return };
+                if lab.check_slots(1).is_err() { return; }
+                let active = lab.active.info.id;
+                let Some(window) = lab.window() else { return };
+                let Some(space) = lab.live_spaces_mut().find(|s| s.browser_tab(self.source).is_some()) else { return };
+                let page = Pin { url: self.url.clone(), title: String::new() };
+                if space.info.id != active || self.background {
+                    space.push_tab(page, false);
+                } else if space.new_tab(&window, page).is_err() { return; }
+                if !space.info.private && lab.persist_spaces().is_err() { eprintln!("Could not persist popup tab"); }
+                lab.layout(&window);
+            });
+        }
+    }
+}
+
 wrap_life_span_handler! {
     struct Lifetime { router: Option<Arc<BrowserSideRouter>>, permissions: Option<Rc<crate::permissions::State>> }
     impl LifeSpanHandler {
-        fn on_before_popup(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _id: i32, _url: Option<&CefString>, _name: Option<&CefString>, _disposition: WindowOpenDisposition, _gesture: i32, _features: Option<&PopupFeatures>, _info: Option<&mut WindowInfo>, _client: Option<&mut Option<Client>>, _settings: Option<&mut BrowserSettings>, _extra: Option<&mut Option<DictionaryValue>>, _no_js: Option<&mut i32>) -> i32 { 1 }
+        fn on_before_popup(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _id: i32, url: Option<&CefString>, _name: Option<&CefString>, disposition: WindowOpenDisposition, _gesture: i32, _features: Option<&PopupFeatures>, _info: Option<&mut WindowInfo>, _client: Option<&mut Option<Client>>, _settings: Option<&mut BrowserSettings>, _extra: Option<&mut Option<DictionaryValue>>, _no_js: Option<&mut i32>) -> i32 {
+            if self.router.is_none() { queue_site_popup(browser.as_deref(), url, disposition); }
+            1
+        }
         fn on_after_created(&self, _browser: Option<&mut Browser>) { BROWSERS.set(BROWSERS.get() + 1); }
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser.as_ref() { crate::favicons::forget(browser.identifier()); }
@@ -2072,11 +2297,39 @@ wrap_window_delegate! {
     impl PanelDelegate {}
     impl WindowDelegate {
         fn window_runtime_style(&self) -> RuntimeStyle { RuntimeStyle::ALLOY }
+        #[cfg(not(target_os = "macos"))]
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 { CUSTOM_TITLE_BAR.get().into() }
+        fn on_theme_colors_changed(&self, window: Option<&mut Window>, _chrome_theme: i32) {
+            PREFERENCES.with_borrow(|p| product_settings::update_dark(&p.theme, window.as_deref()));
+        }
+
+        #[cfg(target_os="macos")]
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 { 1 }
+        #[cfg(target_os="macos")]
+        fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> i32 { 1 }
+        #[cfg(target_os="macos")]
+        fn titlebar_height(&self, _window: Option<&mut Window>, height: Option<&mut f32>) -> i32 {
+            if let Some(height)=height { *height=50.0; return 1; }
+            0
+        }
+        #[cfg(target_os="macos")]
+        fn can_resize(&self, _window: Option<&mut Window>) -> i32 { 1 }
+        #[cfg(target_os="macos")]
+        fn can_maximize(&self, _window: Option<&mut Window>) -> i32 { 1 }
+        #[cfg(target_os="macos")]
+        fn can_minimize(&self, _window: Option<&mut Window>) -> i32 { 1 }
+        #[cfg(target_os="macos")]
+        fn on_window_fullscreen_transition(&self, window:Option<&mut Window>,completed:i32) {
+            if completed!=0 && let Some(window)=window { crate::mac::completed(window); }
+        }
         fn on_window_created(&self, window: Option<&mut Window>) {
             let Some(window) = window else { return };
             let shell = LAB.with_borrow(|lab| lab.as_ref().expect("window lab").shell.clone());
             window.set_title(Some(&"Ownbrowse CEF".into()));
             window.add_child_view(Some(&mut View::from(&shell)));
+            PREFERENCES.with_borrow(|p| product_settings::update_dark(&p.theme, Some(window)));
+            #[cfg(not(target_os = "macos"))]
+            if CUSTOM_TITLE_BAR.get() { title_drag_region(window); }
             let navigation = LAB.with_borrow_mut(|lab| {
                 let lab = lab.as_mut().expect("window lab");
                 lab.active.wake(window, lab.active.state.tab)
@@ -2091,12 +2344,16 @@ wrap_window_delegate! {
                 }
             }
             window.show();
+            #[cfg(target_os="macos")]
+            crate::mac::completed(window);
             post_delayed_task(ThreadId::UI, Some(&mut IdleSweep::new()), 5000);
             if INCOMING_URLS.with_borrow(|queue| !queue.is_empty()) { post_task(ThreadId::UI, Some(&mut OpenExternal::new())); }
             LAB.with_borrow(|lab| { if let Some(lab) = lab { lab.layout(window); } });
         }
         fn on_window_bounds_changed(&self, window: Option<&mut Window>, _bounds: Option<&Rect>) {
             if let Some(window) = window {
+                #[cfg(not(target_os = "macos"))]
+                if CUSTOM_TITLE_BAR.get() { title_drag_region(window); }
                 LAB.with_borrow(|lab| { if let Some(lab) = lab { lab.layout(window); } });
             }
         }
@@ -2127,6 +2384,15 @@ wrap_window_delegate! {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+fn title_drag_region(window: &Window) {
+    let width = (window.client_area_bounds_in_screen().width - 120).max(0);
+    window.set_draggable_regions(Some(&[DraggableRegion {
+        bounds: Rect { x: 0, y: 0, width, height: product_settings::TITLE_HEIGHT },
+        draggable: 1,
+    }]));
+}
+
 fn site_view(context: &mut RequestContext, private: bool, permissions: &PermissionRoute, downloads: crate::downloads::Downloads, url: &str) -> Option<BrowserView> {
     #[cfg(feature = "native-vault")]
     let mut extra = if !private && VAULT.with_borrow(Option::is_some) {
@@ -2137,7 +2403,7 @@ fn site_view(context: &mut RequestContext, private: bool, permissions: &Permissi
     #[cfg(not(feature = "native-vault"))]
     let mut extra = None;
     browser_view_create(Some(&mut LabClient::new(None, private, Some(permissions.clone()), Some(downloads))), Some(&if url.is_empty() { "about:blank" } else { url }.into()),
-        Some(&BrowserSettings::default()), extra.as_mut(), Some(context), Some(&mut AlloyView::new()))
+        Some(&BrowserSettings { background_color: product_settings::background(), ..Default::default() }), extra.as_mut(), Some(context), Some(&mut AlloyView::new()))
 }
 
 fn strip_loose_tabs(session: &mut Option<serde_json::Value>) {
@@ -2162,12 +2428,17 @@ fn open_window() -> Option<()> {
     router.add_handler(Arc::new(Query), false)?;
     let root = UI_DIR.with(|dir| dir.take())?;
     let mut shell_context = request_context_create_context(Some(&RequestContextSettings::default()), None)?;
-    if shell_context.register_scheme_handler_factory(Some(&"ownbrowse".into()), Some(&"shell".into()), Some(&mut assets::ShellAssets::new(root))) != 1 { return None; }
+    if shell_context.register_scheme_handler_factory(Some(&"ownbrowse".into()), Some(&"shell".into()), Some(&mut assets::ShellAssets::new(root, crate::ui_update::resources()))) != 1 { return None; }
     let terminal_ui = crate::update_host::tools_directory().ok()?.join("terminal-ui");
-    if shell_context.register_scheme_handler_factory(Some(&"ownbrowse".into()), Some(&"terminal".into()), Some(&mut assets::ShellAssets::new(terminal_ui))) != 1 { return None; }
+    if shell_context.register_scheme_handler_factory(Some(&"ownbrowse".into()), Some(&"terminal".into()), Some(&mut assets::ShellAssets::new(terminal_ui, None))) != 1 { return None; }
     if let Some(dir) = DATA_DIR.with_borrow(Clone::clone)
         && shell_context.register_scheme_handler_factory(Some(&"ownbrowse".into()), Some(&"interface".into()),
             Some(&mut assets::CloneAssets::new(dir))) != 1 { return None; }
+    PREFERENCES.with_borrow(|p| {
+        product_settings::apply_theme(&shell_context, &p.theme);
+        #[cfg(not(target_os = "macos"))]
+        CUSTOM_TITLE_BAR.set(p.title_bar == product_settings::TitleBar::Custom);
+    });
     let mut client = LabClient::new(Some(router), false, None, None);
     let shell = browser_view_create(Some(&mut client), Some(&SHELL_URL.into()), Some(&BrowserSettings::default()),
         None, Some(&mut shell_context), Some(&mut AlloyView::new()))?;
@@ -2213,7 +2484,12 @@ fn open_window() -> Option<()> {
         LiveSpace::new(space, false, if is_new { 2 } else { 1 }, Some(ready))
     })
         .collect::<Option<Vec<_>>>()?;
-    let active = inactive.remove(inactive.iter().position(|space| space.info.id == last_normal.0)?);
+    let mut active = inactive.remove(inactive.iter().position(|space| space.info.id == last_normal.0)?);
+    // Pins remain asleep on relaunch until selected. An empty page owns the initial focus.
+    if active.state.pinned_tabs.iter().all(|p| *p) {
+        active.state.tab = active.slots.len();
+        active.push_tab(Pin { url: String::new(), title: String::new() }, false);
+    }
     let clock_id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()
         .and_then(|duration| i64::try_from(duration.as_millis()).ok()).unwrap_or(2);
     let next_id = inactive.iter().map(|space| space.info.id).chain([active.info.id, clock_id]).max()? + 1;
@@ -2240,27 +2516,46 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             if DESTROYED.get() { return; }
-            for url in INCOMING_URLS.with(|slot| slot.take()) {
-                let page = LAB.with_borrow_mut(|slot| -> Option<(Frame, Window)> {
+            let mut urls = INCOMING_URLS.with(|slot| slot.take()).into_iter();
+            while let Some(url) = urls.next() {
+                let opened = LAB.with_borrow_mut(|slot| -> Option<(Option<PageCommand>, Window)> {
                     let lab = slot.as_mut()?;
                     let window = lab.window()?;
-                    if lab.active.info.private {
-                        let id = lab.last_normal.0;
-                        let i = lab.inactive.iter().position(|s| s.info.id == id && !s.info.private)?;
+                    let primary = lab.last_normal.0;
+                    let (id, empty) = if lab.check_slots(1).is_ok() { (primary, None) } else {
+                        lab.live_spaces().filter(|s| !s.info.private)
+                            .filter_map(|s| Some((s.info.id, Some(s.state.urls.iter().position(String::is_empty)?))))
+                            .max_by_key(|(id,_)| *id == primary)?
+                    };
+                    let space = lab.live_spaces_mut().find(|s| s.info.id == id && !s.info.private)?;
+                    let navigation = if let Some(tab) = empty {
+                        space.select(&window, tab).ok()?;
+                        let frame = space.content_browser(tab)?.main_frame()?;
+                        space.state.urls[tab] = url.clone();
+                        Some(PageCommand::Load(frame, url.as_str().into()))
+                    } else {
+                        space.new_tab(&window, Pin { url: url.clone(), title: String::new() }).ok()?;
+                        None
+                    };
+                    if lab.active.info.id != id {
+                        let i = lab.inactive.iter().position(|s| s.info.id == id)?;
                         let space = lab.inactive.remove(i);
                         lab.activate(space);
+                        plugin_host::clear();
                     }
-                    lab.new_tab().ok()?;
-                    let tab = lab.active.state.tab;
-                    let frame = lab.content_browser(tab)?.main_frame()?;
-                    lab.active.state.urls[tab] = url.clone();
+                    lab.handoff_error = false;
                     lab.layout(&window);
-                    Some((frame,window))
+                    Some((navigation,window))
                 });
-                if let Some((frame,window)) = page {
-                    frame.load_url(Some(&url.as_str().into()));
+                if let Some((navigation,window)) = opened {
+                    if let Some(command) = navigation { let _ = command.run(); }
                     if window.is_minimized() != 0 { window.restore(); }
                     window.show(); window.activate();
+                } else {
+                    eprintln!("Cannot open external link: no normal tab available");
+                    LAB.with_borrow_mut(|lab| { if let Some(lab) = lab { lab.handoff_error = true; } });
+                    INCOMING_URLS.with_borrow_mut(|pending| pending.extend(std::iter::once(url).chain(urls)));
+                    break;
                 }
             }
         }
@@ -2272,6 +2567,7 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             if DESTROYED.get() { return; }
+            plugin_host::refresh_local();
             let (sleep, archive) = PREFERENCES.with_borrow(|p| (p.sleep_after_min * 60.0, p.archive_after_hours * 3600.0));
             if sleep > 0.0 || archive > 0.0 {
                 let mut retired = Vec::new();
@@ -2306,7 +2602,10 @@ wrap_task! {
                             }
                         }
                     }
-                    if changed && lab.persist_spaces().is_err() { eprintln!("Cannot persist archived tab removal"); }
+                    if changed {
+                        if lab.persist_spaces().is_err() { eprintln!("Cannot persist archived tab removal"); }
+                        if lab.handoff_error { post_task(ThreadId::UI, Some(&mut OpenExternal::new())); }
+                    }
                 });
                 for (_, pane) in retired { pane.destroy(); }
             }
@@ -2392,6 +2691,18 @@ mod tests {
         assert_eq!((state.tab, state.pair), (0, None));
         state.close_tab(1).unwrap();
         assert!(state.close_tab(0).is_err());
+    }
+
+    #[test]
+    fn agent_followups_accept_answers_and_clone_decision_only() {
+        let ask = |payload| serde_json::from_value::<Action>(serde_json::json!({"action":"agent_ask","payload":payload}));
+        assert!(ask(serde_json::json!({"text":"old caller"})).is_ok());
+        assert!(ask(serde_json::json!({"text":"fixture","followUps":[{"question":"q","answer":"a"}],"cloneFirst":true})).is_ok());
+        for invalid in [
+            serde_json::json!({"text":"fixture","cloneFirst":"/tmp/custom"}),
+            serde_json::json!({"text":"fixture","followUps":[{"question":"q","answer":"a","approved":true}]}),
+            serde_json::json!({"text":"fixture","cwd":"/tmp/custom"}),
+        ] { assert!(ask(invalid).is_err()); }
     }
 
     #[test]

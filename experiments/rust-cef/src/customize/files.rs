@@ -56,15 +56,20 @@ fn open(root: &Path, parts: &[&str]) -> io::Result<File> {
 }
 
 pub(crate) fn read(root: &Path, parts: &[&str], limit: usize) -> io::Result<String> {
+    String::from_utf8(read_bytes(root, parts, limit)?)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+pub(crate) fn read_bytes(root: &Path, parts: &[&str], limit: usize) -> io::Result<Vec<u8>> {
     let file = open(root, parts)?;
     let meta = file.metadata()?;
     if !meta.is_file() || meta.len() > limit as u64 {
         return Err(io::Error::other("Invalid customization file"));
     }
-    let mut text = String::new();
-    file.take(limit as u64 + 1).read_to_string(&mut text)?;
-    if text.len() > limit {
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
         return Err(io::Error::other("Customization file too large"));
     }
-    Ok(text)
+    Ok(bytes)
 }

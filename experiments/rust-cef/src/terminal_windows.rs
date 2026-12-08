@@ -98,7 +98,7 @@ unsafe extern "system" {
         startup: *mut StartupInfoEx,
         process: *mut ProcessInfo,
     ) -> i32;
-    fn GetExitCodeProcess(process: RawHandle, code:*mut u32) -> i32;
+    fn GetExitCodeProcess(process: RawHandle, code: *mut u32) -> i32;
     fn WaitForSingleObject(object: RawHandle, milliseconds: u32) -> u32;
     fn TerminateProcess(process: RawHandle, exit_code: u32) -> i32;
 }
@@ -195,7 +195,9 @@ fn command_line(application: &[u16], args: &[String]) -> io::Result<Vec<u16>> {
     line.extend_from_slice(&application[..application.len() - 1]);
     line.push(quote);
     for arg in args {
-        if arg.contains('\0') { return Err(io::ErrorKind::InvalidInput.into()); }
+        if arg.contains('\0') {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         line.push(b' ' as u16);
         if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
             line.extend(arg.encode_utf16());
@@ -204,8 +206,15 @@ fn command_line(application: &[u16], args: &[String]) -> io::Result<Vec<u16>> {
         line.push(quote);
         let mut escapes = 0;
         for unit in arg.encode_utf16() {
-            if unit == slash { escapes += 1; continue; }
-            let count = if unit == quote { 2 * escapes + 1 } else { escapes };
+            if unit == slash {
+                escapes += 1;
+                continue;
+            }
+            let count = if unit == quote {
+                2 * escapes + 1
+            } else {
+                escapes
+            };
             line.extend(std::iter::repeat_n(slash, count));
             line.push(unit);
             escapes = 0;
@@ -370,7 +379,9 @@ impl Terminal {
         terminal.waiter = Some(thread::Builder::new().spawn(move || {
             unsafe { WaitForSingleObject(process.as_raw_handle(), u32::MAX) };
             let mut code = 0;
-            if unsafe { GetExitCodeProcess(process.as_raw_handle(), &mut code) } != 0 { exit.lock().unwrap().code = Some(code.into()); }
+            if unsafe { GetExitCodeProcess(process.as_raw_handle(), &mut code) } != 0 {
+                exit.lock().unwrap().code = Some(code.into());
+            }
             slot.lock().unwrap().take();
         })?);
         Ok(terminal)
@@ -389,14 +400,24 @@ impl Terminal {
             })
     }
 
-    pub fn resize(&self, cols:u16, rows:u16) -> io::Result<()> {
+    pub fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
         if !(2..=500).contains(&cols) || !(1..=300).contains(&rows) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let slot = self.console.lock().unwrap();
         let console = slot.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
-        let hr = unsafe { ResizePseudoConsole(console.0, Coord { x:cols as i16, y:rows as i16 }) };
-        if hr < 0 { return Err(io::Error::other(format!("ResizePseudoConsole: {hr:#x}"))); }
+        let hr = unsafe {
+            ResizePseudoConsole(
+                console.0,
+                Coord {
+                    x: cols as i16,
+                    y: rows as i16,
+                },
+            )
+        };
+        if hr < 0 {
+            return Err(io::Error::other(format!("ResizePseudoConsole: {hr:#x}")));
+        }
         Ok(())
     }
 

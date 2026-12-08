@@ -1,3 +1,4 @@
+const ui = require("./cef-ui-pack.cjs");
 const { isNewer, selectUpdate, verifyCandidate } = require("./rules.cjs");
 const { packagesFor, maxPackageBytes } = require("./packages.cjs");
 
@@ -50,7 +51,7 @@ function createUpdateSource(fetcher = fetch, channel = "experimental") {
   const tagPrefix = stable ? "v" : "experimental-rust-cef-";
   const checked = new WeakMap();
 
-  async function checkUpdate({ target, current }) {
+  async function checkUpdate({ target, current, host }) {
     const matches = pkg => pkg.platform === target?.platform && pkg.arch === target?.arch &&
       (!stable || pkg.platform !== "linux" || pkg.type === (target.portable ? "AppImage" : "deb"));
     if (!packagesFor("0.0.0", channel).some(matches)) return null;
@@ -81,6 +82,28 @@ function createUpdateSource(fetcher = fetch, channel = "experimental") {
     if (!candidate || candidate.type !== pkg.type || candidate.size > maxPackageBytes) {
       throw new Error("Invalid update manifest");
     }
+    if (stable && host) {
+      const versioned = ui.packFile(version);
+      const sizes = [ui.manifestFile, versioned, "SHA256SUMS.txt"].map(name => {
+        const entries = chosen.assets.filter(asset => asset?.name === name);
+        return entries.length === 1 ? entries[0].size : 0;
+      });
+      if (sizes.every((size, i) => Number.isSafeInteger(size) && size > 0 && size <= [4096,ui.limit,65536][i])) {
+        try {
+          const raw = await read(fetcher,assetUrl(chosen.tag_name,ui.manifestFile),sizes[0],sizes[0],true);
+          const manifest = JSON.parse(raw);
+          const sums = (await read(fetcher,assetUrl(chosen.tag_name,"SHA256SUMS.txt"),sizes[2],sizes[2],true)).toString().split(/\r?\n/);
+          const matches = (name, hash) => {
+            const rows = sums.filter(line => line.endsWith("  "+name));
+            return rows.length === 1 && rows[0] === hash+"  "+name;
+          };
+          if (ui.validManifest(version,manifest) && manifest.hosts[target.platform+"-"+target.arch] === host &&
+              manifest.size === sizes[1] && matches(ui.manifestFile,ui.sha(raw)) && matches(versioned,manifest.sha256)) {
+            candidate.ui = JSON.stringify(manifest);
+          }
+        } catch { /* The verified installer remains available. */ }
+      }
+    }
     checked.set(candidate, input);
     return Object.freeze(candidate);
   }
@@ -94,7 +117,15 @@ function createUpdateSource(fetcher = fetch, channel = "experimental") {
     return bytes;
   }
 
-  return { checkUpdate, downloadUpdate };
+  async function downloadUi(candidate) {
+    const input = checked.get(candidate);
+    if (!input || !candidate.ui) throw Error("Expected a compatible CEF shell package");
+    const manifest = JSON.parse(candidate.ui);
+    const bytes = await read(fetcher,assetUrl(input.release.tag_name,manifest.file),manifest.size,manifest.size,true);
+    ui.verifyPack(manifest.version,manifest,bytes);
+    return {manifest, bytes: bytes.toString("utf8")};
+  }
+  return { checkUpdate, downloadUpdate, downloadUi };
 }
 
 module.exports = { ...createUpdateSource(), createUpdateSource };

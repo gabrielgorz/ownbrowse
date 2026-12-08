@@ -61,6 +61,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Read the stable product version at the requested commit
+        if: inputs.stable
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          python - <<'PYTHON'
+          import json, os, re, tomllib
+          from pathlib import Path
+          version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
+          assert re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version), version
+          lock = tomllib.loads(Path("Cargo.lock").read_text())["package"]
+          assert [p["version"] for p in lock if p["name"] == "ownbrowse-cef"] == [version]
+          npm = json.loads(Path("../../package.json").read_text())
+          npm_lock = json.loads(Path("../../package-lock.json").read_text())
+          assert npm["version"] == npm_lock["version"] == npm_lock["packages"][""]["version"] == version
+          if os.environ["GITHUB_REF_TYPE"] == "tag":
+              assert os.environ["GITHUB_REF_NAME"] == "v" + version
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
+              print("PRODUCT_VERSION=" + version, file=output)
+          PYTHON
       - name: Test the default launcher contract
         run: python -B ../../scripts/test-start-rust-cef.py
       - name: Verify the isolated bookmarks import
@@ -155,17 +177,18 @@ jobs:
           if [[ "$OWNBROWSE_RELEASE_CHANNEL" == stable ]]; then
             app="$mount/Ownbrowse.app"
             test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = dev.ownbrowse.app
-            test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "${GITHUB_REF_NAME#v}"
+            test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$PRODUCT_VERSION"
           fi
           codesign --verify --deep --strict "$app"
           python tests/macos-smoke.py "$app"
+          python -B tests/macos-terminal.py "$app"
       - name: Smoke test the installed Linux DEB with sandbox
         if: runner.os == 'Linux'
         run: |
           unshare --user --map-root-user true
           sudo apt-get install -y xvfb xauth libfuse2 "$PACKAGE_OUT"/*.deb
           if [[ "$OWNBROWSE_RELEASE_CHANNEL" == stable ]]; then
-            test "$(dpkg-query -W -f='${Version}' ownbrowse)" = "${GITHUB_REF_NAME#v}"
+            test "$(dpkg-query -W -f='${Version}' ownbrowse)" = "$PRODUCT_VERSION"
             xvfb-run -a python tests/linux-smoke.py --stable-deb
           else
             xvfb-run -a python tests/linux-smoke.py
@@ -189,7 +212,7 @@ jobs:
           $exports = dumpbin /exports "$env:STAGE/$exe.dll"
           if ($LASTEXITCODE -ne 0 -or !($exports -match '\bRunWinMain\b')) { throw 'Missing CEF sandbox entry point' }
           if ($stable) {
-            $version = $env:GITHUB_REF_NAME.Substring(1)
+            $version = $env:PRODUCT_VERSION
             $installer = Join-Path $env:PACKAGE_OUT "Ownbrowse-$version-win-x64.exe"
             if ((Get-Item $installer).VersionInfo.ProductName -ne 'Ownbrowse' -or (Get-Item $installer).VersionInfo.ProductVersion -notin @($version, "$version.0")) { throw 'Incorrect installer version' }
           } else {
@@ -240,15 +263,22 @@ jobs:
             test "$GITHUB_REF_NAME" = "experimental-rust-cef-$version"
           fi
           node updates/generate.cjs "$PACKAGE_OUT" "$PLATFORM" "$version"
-      - name: Download and verify the generated NSIS package through the fixture origin
-        if: runner.os == 'Windows'
+      - name: Verify the real installers through the fixture update source
+        if: inputs.stable || runner.os == 'Windows'
         run: |
           if [[ "$OWNBROWSE_RELEASE_CHANNEL" == stable ]]; then
-            node --test updates/stable.test.cjs
+            OWNBROWSE_STABLE_TEST_DIR="$PACKAGE_OUT" node --test updates/stable.test.cjs
             exit
           fi
           export OWNBROWSE_UPDATE_TEST_NSIS="$PACKAGE_OUT/ownbrowse-rust-cef-experiment-windows-x64.exe"
           node --test updates/source.test.cjs
+      - uses: actions/upload-artifact@v4
+        if: inputs.stable && runner.os == 'macOS'
+        with:
+          name: staged-cef-ui-${{ inputs.revision }}
+          path: ${{ env.STAGE }}/Ownbrowse.app/Contents/Resources/ui/
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: inputs.stable
         with:

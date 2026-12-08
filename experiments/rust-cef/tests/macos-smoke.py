@@ -95,9 +95,9 @@ const base = __FIXTURE_BASE__;
  if(!(await request('terminal_state',{})).available) throw Error('fixture terminal unavailable');
  const [shellProfile] = await request('terminal_profiles',{});
  if(!shellProfile?.installed || shellProfile.approved) throw Error('fixture profile not reviewable');
- let denied = false;
- try { await request('terminal_open',{profile:shellProfile.id,space:start.active_space}); } catch { denied = true; }
- if(!denied) throw Error('terminal opened without approval');
+ let terminalDenied = false;
+ try { await request('terminal_open',{profile:shellProfile.id,space:start.active_space}); } catch { terminalDenied = true; }
+ if(!terminalDenied) throw Error('terminal opened without approval');
  await request('terminal_approve',{profile:shellProfile.id,space:start.active_space});
  const term = await request('terminal_open',{profile:shellProfile.id,space:start.active_space});
  await request('terminal_write',{session:term.session,text:"printf '%s%s\\n' CEF-TERM- OK\n"});
@@ -119,15 +119,18 @@ const base = __FIXTURE_BASE__;
     || sessions.spaces[0].pinnedTabs[0].url!==base+'/first'
     || sessions.spaces[0].tabs[0].url!==base+'/second') throw Error('bad imported session');
  const restored=await request('restore_session',{space:7});
- if(restored.urls.length!==4 || restored.tab!==3 || restored.navigation[2].url!==''
+ if(restored.urls.length!==4 || restored.tab!==3 || !restored.navigation[2].sleeping || restored.navigation[2].title!=='Pinned'
     || restored.pinned_tabs.join()!=='false,false,true,false') throw Error('session did not restore lazily');
- await observe(state=>state.navigation[3].url===base+'/second' && state.navigation[2].url==='');
+ await observe(state=>state.navigation[3].url===base+'/second' && state.navigation[2].sleeping);
  await request('select',{tab:2});
  await observe(state=>state.navigation[2].url===base+'/first');
- if((await request('close_tab',{tab:2})).pinned_tabs.some(Boolean)) throw Error('pin leaked into another slot');
+ const sleepingPin=await request('close_tab',{tab:2});
+ if(!sleepingPin.pinned_tabs[2] || !sleepingPin.navigation[2].sleeping || sleepingPin.tab===2) throw Error('closed pin did not sleep');
  let archivedPin=false;
  try { await request('reopen_tab',{}); archivedPin=true; } catch {}
  if(archivedPin) throw Error('closed pin was archived');
+ await request('set_tab_pinned',{tab:2,pinned:false});
+ await request('close_tab',{tab:2});
  await request('close_tab',{tab:2});
  await request('select',{tab:0});
  if(!start.favorites_writable) throw Error('copy not writable');
@@ -147,7 +150,7 @@ const base = __FIXTURE_BASE__;
  await new Promise(resolve=>setTimeout(resolve,800));
  await request('navigate',{url:saved.url});
  await observe(state=>state.navigation[0].url===saved.url);
- const note = await request('create_note',{url:saved.url,text:'<b>Note is plain text</b>'});
+ const note = await request('create_note',{name:'20261208-112233-fixture.md',url:saved.url,text:'<b>Note is plain text</b>'});
  const savedNote = await request('note',{name:note.name});
  if(!savedNote.text.startsWith('<b>Note is plain text</b>\n') || !savedNote.text.endsWith(saved.url)) throw Error('missing saved note');
  await request('navigate',{url:base+'/redirect'});
@@ -262,7 +265,7 @@ const base = __FIXTURE_BASE__;
  await request('area',{x:-20.25,y:120.25,width:620.5,height:400.25});
  await new Promise(resolve=>setTimeout(resolve, 650));
  await request('navigate',{url:base+'/done'});
-})();
+})().catch(error => window.ownbrowse.request('navigate',{url:base+'/smoke-error/'+encodeURIComponent(String(error))}));
 '''.replace('__FIXTURE_BASE__', json.dumps(url)))
     log = (p/'host.log').open('w+',errors='replace')
     started=time.perf_counter()
@@ -276,7 +279,7 @@ const base = __FIXTURE_BASE__;
         'OWNBROWSE_CEF_DATA_DIR':str(data),'TMPDIR':tmp}, stdout=log,stderr=log)
     try:
         for _ in range(200):
-            if '/done' in hits or proc.poll() is not None: break
+            if '/done' in hits or any(hit.startswith('/smoke-error/') for hit in hits) or proc.poll() is not None: break
             time.sleep(.1)
         ps = subprocess.check_output(['ps','-axo','pid,ppid,command'], text=True)
         renderer=[line for line in ps.splitlines() if str(proc.pid) in line.split()[1:2] and '--type=renderer' in line]
@@ -320,6 +323,7 @@ const base = __FIXTURE_BASE__;
         assert proc.returncode == 0
         remaining = subprocess.check_output(['ps','-axo','command'], text=True)
         assert str(app / 'Contents') + '/' not in remaining, 'CEF test process remains'
+    if proc.returncode == 0:
         assert (source/'bookmarks.json').read_text() == original, 'source favorites changed'
         assert (source/'state.json').read_text() == session_original, 'source session changed'
         assert json.loads((p/'snapshot'/'favorites.json').read_text())['items'][0]['title'] == 'Saved page'

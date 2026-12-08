@@ -67,20 +67,25 @@ impl VaultWorker {
     }
 
     fn spawn<B: SealOpen>(
-        initialize: impl FnOnce() -> Result<(PathBuf, B), VaultError> + Send + 'static,
+        mut initialize: impl FnMut() -> Result<(PathBuf, B), VaultError> + Send + 'static,
     ) -> io::Result<Self> {
         let (requests, incoming) = sync_channel(1);
         let (outgoing, results) = sync_channel(1);
         thread::Builder::new()
             .name("vault-worker".into())
             .spawn(move || {
-                let Ok(first) = incoming.recv() else { return };
-                let backend = initialize();
-                for operation in std::iter::once(first).chain(incoming) {
+                let mut backend = None;
+                for operation in incoming {
+                    if backend.is_none() {
+                        backend = initialize().ok();
+                    }
                     let result = match &backend {
-                        Ok((dir, backend)) => execute(&Vault::new(dir, backend), operation),
-                        Err(_) => Err(VaultError::Unavailable),
+                        Some((dir, backend)) => execute(&Vault::new(dir, backend), operation),
+                        None => Err(VaultError::Unavailable),
                     };
+                    if matches!(result, Err(VaultError::Unavailable)) {
+                        backend = None;
+                    }
                     if outgoing.send(result).is_err() {
                         break;
                     }
@@ -230,7 +235,7 @@ mod tests {
     fn single_slot_and_exact_origin_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_path_buf();
-        let mut worker = VaultWorker::spawn(move || Ok((path, Fake))).unwrap();
+        let mut worker = VaultWorker::spawn(move || Ok((path.clone(), Fake))).unwrap();
         let origin = "https://fixture.test";
         let other = "https://fixture.test:444";
         let save = |user: &str, pass: &str| {

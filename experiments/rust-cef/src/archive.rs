@@ -103,7 +103,7 @@ pub struct IdleArchive(Store<IdleTab>);
 
 impl IdleArchive {
     pub fn open(root: &Path) -> io::Result<Self> {
-        let store: Store<IdleTab> = Store::open(root, "cef-idle-tabs-v1.json", 4 * 1024 * 1024)?;
+        let store: Store<IdleTab> = Store::open(root, "cef-idle-tabs-v1.json", 8 * 1024 * 1024)?;
         if store.items.len() > MAX_IDLE || store.items.iter().any(|t|
             canonical_url(&t.url).as_ref() != Some(&t.url) || clean_title(&t.title) != t.title) {
             return Err(invalid());
@@ -260,6 +260,23 @@ mod tests {
         assert_eq!(archive.list().map(|row| row.space.0).collect::<Vec<_>>(), [1, 1]);
         archive.clear().unwrap();
         assert!(archive.reopen().unwrap().is_none());
+    }
+
+    #[test]
+    fn idle_archive_is_separate_bounded_and_uses_the_newest_visit() {
+        let mut archive = IdleArchive::default();
+        for n in 0..=MAX_IDLE {
+            let page = crate::spaces::Pin { url: format!("https://example.test/{n}"), title: "Tab".into() };
+            archive.record(&page, n as u64).unwrap();
+        }
+        let page = crate::spaces::Pin { url: "https://example.test/1".into(), title: "Updated".into() };
+        archive.record(&page, 999).unwrap();
+        assert_eq!(archive.list().len(), MAX_IDLE);
+        assert_eq!(archive.list()[0].title, "Updated");
+        archive.forget(&page.url, 1).unwrap();
+        assert_eq!(archive.list()[0].at, 999);
+        archive.forget(&page.url, 999).unwrap();
+        assert!(archive.list().iter().all(|row| row.url != page.url && !row.url.ends_with("/0")));
     }
 
     #[test]

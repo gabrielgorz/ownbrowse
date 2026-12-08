@@ -3,17 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src ownbrowse://interface ownbrowse://terminal; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; frame-src ownbrowse://interface ownbrowse://terminal; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <title data-tr>Ownbrowse Runtime Lab</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="shell.js"></script>
   <script defer src="customization.js"></script>
 </head>
 <body>
+  <div id="custom-title-strip" hidden>
+    <button type="button" data-window-control="minimize" aria-label="Minimize window" title="Minimize window">−</button>
+    <button type="button" data-window-control="maximize_or_restore" aria-label="Maximize or restore window" title="Maximize or restore window">□</button>
+    <button type="button" data-window-control="close" aria-label="Close window" title="Close window">×</button>
+  </div>
   <header>
     <div class="toolbar">
       <button id="sidebar-toggle" type="button" aria-label="Hide sidebar" title="Hide sidebar" aria-expanded="true" aria-controls="tabs-sidebar" hidden>◧</button>
       <strong class="brand"><span aria-hidden="true"></span>Ownbrowse <small data-tr>CEF Lab</small></strong>
+      <div id="update-banner" class="controls" role="group" aria-label="Browser updates" hidden>
+        <span id="update-version" role="status"></span>
+        <button id="update-banner-download" type="button" data-tr>Download installer</button>
+        <button id="update-notes" type="button" data-tr>What changed</button>
+        <button id="update-dismiss" type="button" data-tr>Dismiss this version</button>
+      </div>
       <div id="toolbar-controls" class="controls" role="group" aria-label="Browser views">
         <div id="tabs" class="controls" role="group" aria-label="Tabs"></div>
         <button id="new-tab" type="button" aria-disabled="true" aria-label="New tab" title="New tab">+</button>
@@ -48,6 +59,7 @@
       <button id="go" type="submit" aria-disabled="true" data-tr>Go</button>
       <output id="page-zoom-notice" aria-label="Page zoom" hidden></output>
       <span id="plugin-message" role="status" hidden></span>
+      <span id="vault-page-error" role="status" hidden></span>
       <span id="vault-offer" hidden role="group">
         <span id="vault-offer-site" role="status"></span>
         <button id="vault-offer-save" type="button" data-tr>Save login</button>
@@ -59,6 +71,7 @@
         <button id="vault-fill-active" type="button"></button>
       </span>
       <span id="private-indicator" hidden data-tr>Private tab</span>
+      <span id="handoff-error" role="status" data-tr hidden>An external link is waiting for an available normal tab.</span>
       <span id="status" role="status">Connecting to CEF…</span>
     </form>
     <div id="custom-navigation" hidden></div>
@@ -66,8 +79,10 @@
   <div class="workspace">
     <div id="sidebar-edge" aria-hidden="true" hidden></div>
     <aside id="tabs-sidebar" class="workspace-panel" aria-label="Tabs" hidden>
+      <div id="quick-links" role="group" aria-label="Quick links" hidden></div>
       <span id="pinned-label" data-tr>Pinned tabs</span>
       <div id="pinned-tabs" class="controls" role="group" aria-label="Pinned tabs"></div>
+      <img id="sidebar-logo" alt="" hidden>
     </aside>
     <aside id="settings-panel" class="workspace-panel" aria-labelledby="settings-heading" hidden>
       <h2 id="settings-heading" data-tr>Settings</h2>
@@ -80,7 +95,7 @@
         <button id="help-problem" type="button" data-tr>Report a problem</button>
         <button id="help-improvement" type="button" data-tr>Suggest an improvement</button>
         <div id="issue-review" hidden>
-          <p data-tr>Review the text below. Open the draft on github.com/gabrielgorz/ownbrowse to edit it and decide whether to publish.</p>
+          <p data-tr>Review the text below. The draft opens in your system browser at github.com/gabrielgorz/ownbrowse, where you can edit it and decide whether to publish.</p>
           <pre id="issue-body"></pre>
           <button id="issue-cancel" type="button" data-tr>Cancel</button>
           <button id="issue-open" type="button" data-tr>Open draft on GitHub</button>
@@ -115,11 +130,26 @@
           <label><input type="checkbox" id="pref-spellcheck"> <span data-tr>Check spelling on pages</span></label>
           <label for="pref-search" data-tr>Search URL (use %s for the query)</label>
           <input id="pref-search" type="text" spellcheck="false" required>
+          <label for="pref-home" data-tr>Home page for the New Tab button</label>
+          <input id="pref-home" type="url" maxlength="2048" spellcheck="false" required>
+          <label for="pref-favorites_view" data-tr>Pinned tabs in the sidebar</label>
+          <select id="pref-favorites_view">
+            <option value="icons" data-tr>Icons</option>
+            <option value="list" data-tr>List</option>
+          </select>
+          <label><input id="pref-show-logo" type="checkbox" checked> <span data-tr>Show the sidebar logo</span></label>
+          <label id="window-title-setting" hidden><span data-tr>Window title bar (restart to apply)</span>
+            <select id="pref-title_bar">
+              <option value="native" data-tr>Native</option>
+              <option value="custom" data-tr>Custom</option>
+            </select>
+          </label>
           <label><input id="pref-restore-tabs" type="checkbox" checked> <span data-tr>Restore open tabs on startup</span></label>
           <label for="pref-sleep" data-tr>Put idle tabs to sleep after (minutes, 0 to disable)</label>
           <input id="pref-sleep" type="number" step="any" min="0" max="10080" required>
           <label for="pref-archive" data-tr>Archive idle tabs after (hours, 0 to disable)</label>
           <input id="pref-archive" type="number" step="any" min="0" max="8760" required>
+          <label><input id="pref-updates" type="checkbox" checked> <span data-tr>Check for updates daily</span></label>
           <label><input id="pref-history" type="checkbox" checked> <span data-tr>Save browsing history</span></label>
           <label><input id="pref-session-per-space" type="checkbox" checked> <span data-tr>Keep site logins separate by space</span></label>
           <small data-tr>Applies to new spaces and after restarting. Private spaces always stay separate.</small>
@@ -128,6 +158,18 @@
       </form>
       <button id="settings-terminal" type="button" disabled data-tr>Terminal profiles</button>
       <p id="settings-status" role="status"></p>
+      <details id="security" hidden>
+        <summary data-tr>Security</summary>
+        <form id="security-form">
+          <fieldset id="security-fields" disabled>
+            <label><input id="security-require-approval" type="checkbox" checked>
+              <span data-tr>Require my approval before turning on plugins, boosts and proposed terminals</span>
+            </label>
+            <button type="submit" data-tr>Save settings</button>
+          </fieldset>
+          <p id="security-status" role="status"></p>
+        </form>
+      </details>
       <details id="customization">
         <summary data-tr>Interface customization</summary>
         <label for="custom-css" data-tr>Personal style sheet</label>
@@ -135,6 +177,7 @@
         <button id="custom-reload" type="button" data-tr>Reload files</button>
         <button id="custom-save" type="button" data-tr>Apply CSS</button>
         <button id="custom-clone" type="button" data-tr>Clone interface</button>
+        <p data-tr>Use settings.json for quick links and a custom user agent, and AGENTS.md for examples.</p>
         <p><code id="custom-folder"></code></p>
         <button id="custom-reveal" type="button" data-tr>Open customization folder</button>
         <label><input type="checkbox" id="custom-factory"> <span data-tr>Use factory interface</span></label>
@@ -186,10 +229,11 @@
         </fieldset>
         <p id="vault-status" role="status"></p>
       </details>
-      <details>
+      <details id="update-settings">
         <summary data-tr>Browser updates</summary>
         <button id="update-check" type="button" data-tr>Check for updates</button>
         <button id="update-download" type="button" hidden data-tr>Download verified installer</button>
+        <button id="update-open" type="button" hidden data-tr>Open verified installer</button>
         <button id="update-reveal" type="button" hidden data-tr>Open installer folder</button>
         <p id="update-status" role="status"></p>
       </details>
@@ -243,7 +287,12 @@
       <button id="terminal-approve" type="button" disabled data-tr>Approve profile</button>
       <button id="terminal-revoke" type="button" disabled data-tr>Revoke approval</button>
       <button id="terminal-open" type="button" data-tr>Start terminal</button>
-      <button id="terminal-close" type="button" data-tr>Close</button>
+      <button id="terminal-close" type="button" data-tr>Close terminal</button>
+      <dialog id="terminal-confirm" aria-labelledby="terminal-confirm-title">
+        <p id="terminal-confirm-title" data-tr>Stop the running terminal?</p>
+        <button id="terminal-keep" type="button" autofocus data-tr>Keep running</button>
+        <button id="terminal-stop" type="button" data-tr>Close terminal</button>
+      </dialog>
       <label><span data-tr>Open terminals</span> <select id="terminal-session"></select></label>
       <div id="terminal-output"></div>
       <p id="terminal-status" role="status"></p>
@@ -295,6 +344,7 @@
         <button id="zoom-reset" type="button" title="Reset zoom" aria-label="Reset zoom">100%</button>
         <button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button>
       </div>
+      <button id="mac-fullscreen" type="button" hidden data-tr>Enter full screen</button>
       <button id="print" type="button" disabled data-tr>Print</button>
       <h2 data-tr>History</h2>
       <form id="history-search">
@@ -324,6 +374,7 @@
           </form>
         </div>
         <button id="import-favorites" type="button" data-tr>Import a bookmarks export</button>
+        <button id="import-resume" type="button" hidden data-tr>Open restored space</button>
         <button id="import-discover" type="button" data-tr>Choose a browser profile</button>
         <div id="import-sources" hidden>
           <label for="import-profile" data-tr>Browser profile</label>

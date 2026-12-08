@@ -57,13 +57,17 @@
     return privateSpace;
   }
   new MutationObserver(privacy).observe(get("private-indicator"), {attributes:true, attributeFilter:["hidden"]});
-  let prefsKey;
+  let prefsKey, factory;
   function apply(next) {
     if (next.preferences && prefsKey !== JSON.stringify(next.preferences)) {
       prefsKey = JSON.stringify(next.preferences);
       applyPreferences(next.preferences);
     }
-    get("custom-factory").checked = next.factory;
+    if (factory !== next.factory) {
+      if (factory !== undefined) void refreshPluginThemes();
+      factory = next.factory;
+    }
+    get("custom-factory").checked = factory;
     displayClone(next.factory ? null : next.revision);
     if (!draft) { editor.value = next.css; previous = next.css; }
     const css = !next.factory && next.applyCss ? next.css : "";

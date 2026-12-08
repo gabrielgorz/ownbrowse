@@ -54,9 +54,14 @@ impl Proposal {
     pub fn name(&self) -> &str {
         &self.name
     }
+    fn for_host(&self, host: &str) -> bool {
+        self.sites.iter().any(|s| matches(s, host))
+    }
+
     fn stamp(&self) -> String {
-        let digest=ring::digest::digest(&ring::digest::SHA256,&serde_json::to_vec(self).unwrap());
-        digest.as_ref().iter().map(|b|format!("{b:02x}")).collect()
+        let digest =
+            ring::digest::digest(&ring::digest::SHA256, &serde_json::to_vec(self).unwrap());
+        digest.as_ref().iter().map(|b| format!("{b:02x}")).collect()
     }
 
     pub fn sites(&self) -> &[String] {
@@ -74,13 +79,22 @@ impl Proposal {
             List(Vec<serde_json::Value>),
             Object { boosts: Vec<serde_json::Value> },
         }
-        let name=path.file_name().and_then(|s|s.to_str()).ok_or_else(||invalid("Invalid proposal file"))?;
-        let parent=path.parent().ok_or_else(||invalid("Missing proposal folder"))?;
-        let text=if path.ends_with("agent/cef-config/boosts.json") {
-            let root=parent.parent().and_then(Path::parent).ok_or_else(||invalid("Missing profile root"))?;
-            crate::customize::read_config(root,"boosts.json",MAX_FILE as usize)?
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| invalid("Invalid proposal file"))?;
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let text = if path.ends_with("agent/cef-config/boosts.json") {
+            let root = parent
+                .parent()
+                .and_then(Path::parent)
+                .ok_or_else(|| invalid("Missing profile root"))?;
+            crate::customize::read_config(root, "boosts.json", MAX_FILE as usize)?
         } else {
-            crate::customize::files::read(parent,&[name],MAX_FILE as usize)?
+            crate::customize::files::read(parent, &[name], MAX_FILE as usize)?
         };
         let rows = match serde_json::from_str(&text)? {
             Input::List(rows) | Input::Object { boosts: rows } => rows,
@@ -268,6 +282,7 @@ pub struct Store {
     key: hmac::Key,
     approved: Vec<Approval>,
     current: Vec<Proposal>,
+    disabled: Option<Vec<String>>,
 }
 
 impl Store {
@@ -278,11 +293,14 @@ impl Store {
         let key: [u8; 32] = match read_bounded(&key_path) {
             Ok(key) => key.try_into().map_err(|_| invalid("Invalid boost key"))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                if !matches!(fs::symlink_metadata(&path), Err(error) if error.kind() == io::ErrorKind::NotFound) {
+                if !matches!(fs::symlink_metadata(&path), Err(error) if error.kind() == io::ErrorKind::NotFound)
+                {
                     return Err(invalid("Missing boost key"));
                 }
                 let mut key = [0; 32];
-                SystemRandom::new().fill(&mut key).map_err(|_| invalid("Cannot generate boost key"))?;
+                SystemRandom::new()
+                    .fill(&mut key)
+                    .map_err(|_| invalid("Cannot generate boost key"))?;
                 let mut file = tempfile::NamedTempFile::new_in(root)?;
                 file.write_all(&key)?;
                 file.as_file().sync_all()?;
@@ -291,8 +309,17 @@ impl Store {
             }
             Err(error) => return Err(error),
         };
-        let mut store=Self::open(&path,&key)?;
-        if store.approved.iter().any(|a|a.proposed) { store.current=Self::proposals(root).unwrap_or_default(); }
+        let mut store = Self::open(&path, &key)?;
+        if !crate::security::require_approval(root) {
+            store.current = Self::proposals(root).unwrap_or_default();
+            store.disabled = Some(
+                match crate::customize::files::read(root, &["boosts-disabled.json"], 32768) {
+                    Ok(text) => serde_json::from_str::<Vec<String>>(&text)?,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+                    Err(e) => return Err(e),
+                },
+            );
+        }
         Ok(store)
     }
 
@@ -331,40 +358,97 @@ impl Store {
             path: path.into(),
             key,
             approved,
-            current:Vec::new(),
+            current: Vec::new(),
+            disabled: None,
         })
     }
 
     /// Only approve the immutable snapshot and origin shown by trusted UI.
     pub fn approve(&mut self, proposal: &Proposal, reviewed_url: &str) -> io::Result<()> {
-        self.save_reviewed(proposal,reviewed_url,false)
+        self.save_reviewed(proposal, reviewed_url, false)
     }
 
-    fn proposals(root:&Path) -> io::Result<Vec<Proposal>> {
+    fn proposals(root: &Path) -> io::Result<Vec<Proposal>> {
         match Proposal::read(&root.join("agent/cef-config/boosts.json")) {
-            Err(e) if e.kind()==io::ErrorKind::NotFound => Ok(Vec::new()), result=>result,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            result => result,
         }
     }
 
-    pub(crate) fn review(&self,root:&Path,url:&str) -> io::Result<serde_json::Value> {
-        let url=web_url(url).ok_or_else(||invalid("Invalid boost origin"))?;
-        let origin=url.origin().ascii_serialization();
-        let proposals=Self::proposals(root)?;
-        let available=proposals.iter().filter(|p|p.sites.iter().any(|s|matches(s,url.host_str().unwrap())))
-            .map(|p|serde_json::json!({"name":p.name,"sites":p.sites,"css":p.css,"stamp":p.stamp()})).collect::<Vec<_>>();
-        let approved=self.approved.iter().filter(|a|a.origin==origin).map(|a| serde_json::json!({"name":a.proposal.name,"active":!a.proposed || proposals.contains(&a.proposal)})).collect::<Vec<_>>();
-        Ok(serde_json::json!({"origin":origin,"available":available,"approved":approved}))
+    pub(crate) fn review(&self, root: &Path, url: &str) -> io::Result<serde_json::Value> {
+        let url = web_url(url).ok_or_else(|| invalid("Invalid boost origin"))?;
+        let origin = url.origin().ascii_serialization();
+        let proposed = Self::proposals(root);
+        let invalid = proposed.is_err();
+        let proposals = proposed.unwrap_or_default();
+        let available=proposals.iter().filter(|p|p.for_host(url.host_str().unwrap()))
+            .map(|p|serde_json::json!({"name":p.name,"sites":p.sites,"css":p.css,"stamp":p.stamp(),
+            "enabled":self.disabled.as_ref().is_some_and(|off|!off.contains(&p.name.to_lowercase()))})).collect::<Vec<_>>();
+        let approved = self
+            .approved
+            .iter()
+            .filter(|a| a.origin == origin && (!a.proposed || self.disabled.is_none()))
+            .map(|a| serde_json::json!({"name":a.proposal.name,"active":true}))
+            .collect::<Vec<_>>();
+        Ok(
+            serde_json::json!({"origin":origin,"available":available,"approved":approved,"invalid":invalid,"automatic":self.disabled.is_some()}),
+        )
     }
 
-    pub(crate) fn approve_review(&mut self,root:&Path,url:&str,stamp:&str) -> io::Result<()> {
-        let proposals=Self::proposals(root)?;
-        let proposal=proposals.iter().find(|p|p.stamp()==stamp).ok_or_else(||invalid("Proposal changed; review again"))?;
-        self.save_reviewed(proposal,url,true)?;
-        self.current=proposals;
+    pub(crate) fn toggle(
+        &mut self,
+        root: &Path,
+        url: &str,
+        stamp: &str,
+        enabled: bool,
+    ) -> io::Result<()> {
+        let off = self
+            .disabled
+            .as_mut()
+            .ok_or_else(|| invalid("Explicit approval required"))?;
+        let url = web_url(url).ok_or_else(|| invalid("Invalid boost origin"))?;
+        let proposals = Self::proposals(root)?;
+        let name = proposals
+            .iter()
+            .find(|p| p.stamp() == stamp && p.for_host(url.host_str().unwrap()))
+            .ok_or_else(|| invalid("Proposal changed; review again"))?
+            .name
+            .to_lowercase();
+        let mut next = off.clone();
+        next.retain(|value| value != &name);
+        if !enabled {
+            next.push(name);
+        }
+        if next.len() > 100 {
+            return Err(invalid("Too many disabled boosts"));
+        }
+        let mut file = tempfile::NamedTempFile::new_in(root)?;
+        serde_json::to_writer(&mut file, &next)?;
+        file.as_file().sync_all()?;
+        file.persist(root.join("boosts-disabled.json"))?;
+        *off = next;
         Ok(())
     }
 
-    fn save_reviewed(&mut self, proposal:&Proposal,reviewed_url:&str,proposed:bool)->io::Result<()> {
+    pub(crate) fn approve_review(&mut self, root: &Path, url: &str, stamp: &str) -> io::Result<()> {
+        if self.disabled.is_some() {
+            return Err(invalid("Use the automatic style toggle"));
+        }
+        let proposals = Self::proposals(root)?;
+        let proposal = proposals
+            .iter()
+            .find(|p| p.stamp() == stamp)
+            .ok_or_else(|| invalid("Proposal changed; review again"))?;
+        self.save_reviewed(proposal, url, true)?;
+        Ok(())
+    }
+
+    fn save_reviewed(
+        &mut self,
+        proposal: &Proposal,
+        reviewed_url: &str,
+        proposed: bool,
+    ) -> io::Result<()> {
         let proposal = Proposal::new(&proposal.name, &proposal.sites, &proposal.css)?;
         let url = web_url(reviewed_url).ok_or_else(|| invalid("Invalid boost origin"))?;
         if !proposal
@@ -379,7 +463,11 @@ impl Store {
         if approved.len() >= MAX_BOOSTS {
             return Err(invalid("Too many boost approvals"));
         }
-        approved.push(Approval { origin, proposal, proposed });
+        approved.push(Approval {
+            origin,
+            proposal,
+            proposed,
+        });
         self.save(approved)
     }
 
@@ -424,28 +512,39 @@ impl Store {
             return String::new();
         };
         let origin = url.origin().ascii_serialization();
-        self.approved
+        let manual = self
+            .approved
             .iter()
-            .filter(|entry| entry.origin == origin && (!entry.proposed || self.current.contains(&entry.proposal)))
-            .map(|entry| entry.proposal.css())
-            .collect::<Vec<_>>()
-            .join("\n")
+            .filter(|entry| entry.origin == origin && (!entry.proposed || self.disabled.is_none()))
+            .map(|entry| entry.proposal.css());
+        let proposed = self
+            .current
+            .iter()
+            .filter(|p| {
+                self.disabled
+                    .as_ref()
+                    .is_some_and(|off| !off.contains(&p.name.to_lowercase()))
+                    && p.for_host(url.host_str().unwrap())
+            })
+            .map(Proposal::css);
+        manual.chain(proposed).collect::<Vec<_>>().join("\n")
     }
 }
 
 /// Schedule CSS on a main frame. The fixed script rechecks the actual document
 /// origin after CEF dispatch, as the frame can navigate before the script runs.
 pub fn apply_main_frame(frame: &Frame, store: &Store) {
+    refresh_frame(frame, Some(store));
+}
+
+pub(crate) fn refresh_frame(frame: &Frame, store: Option<&Store>) {
     if frame.is_main() == 0 {
         return;
     }
     let url = CefString::from(&frame.url()).to_string();
-    let css = store.css_for_url(&url);
-    if css.is_empty() {
-        return;
-    }
-    let origin = web_url(&url).unwrap().origin().ascii_serialization();
-    let script = application_script(&origin, &css);
+    let Some(parsed) = web_url(&url) else { return };
+    let css = store.map(|s| s.css_for_url(&url)).unwrap_or_default();
+    let script = application_script(&parsed.origin().ascii_serialization(), &css);
     frame.execute_java_script(Some(&script.as_str().into()), None, 1);
 }
 
@@ -456,16 +555,103 @@ fn application_script(origin: &str, css: &str) -> String {
         r#"(() => {{
         const expected = {origin};
         if (this !== this.top || this.location.origin !== expected || this.origin !== expected) return;
+        const css = {css};
         const id = "ownbrowse-approved-boost-css";
         const document = this.document;
         let style = document.getElementById(id);
         if (style && style.localName !== "style") return;
+        if (!css) {{ style?.remove(); return; }}
         if (!style) {{
             style = document.createElement("style");
             style.id = id;
             (document.head || document.documentElement).append(style);
         }}
-        style.textContent = {css};
+        style.textContent = css;
     }})();"#
     )
+}
+
+#[cfg(test)]
+mod reviewed_proposal_tests {
+    use super::*;
+    #[test]
+    fn automatic_css_matches_sites_respects_off_and_never_grants_a_strict_approval() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let config = root.join("agent/cef-config");
+        fs::create_dir_all(&config).unwrap();
+        fs::write(
+            config.join("boosts.json"),
+            r#"[{"name":"Reading","sites":["example.test"],"css":"body {color: red}"}]"#,
+        )
+        .unwrap();
+        let url = "https://example.test/page";
+        let mut store = Store::profile(root).unwrap();
+        let stamp = store.review(root, url).unwrap()["available"][0]["stamp"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(store.css_for_url(url), "body {color: red}");
+        assert!(store.css_for_url("https://another.test").is_empty());
+        assert!(store.css_for_url("ownbrowse://shell/index.html").is_empty());
+        store.toggle(root, url, &stamp, false).unwrap();
+        assert!(Store::profile(root).unwrap().css_for_url(url).is_empty());
+        store.toggle(root, url, &stamp, true).unwrap();
+        crate::security::set(root, true).unwrap();
+        let mut strict = Store::profile(root).unwrap();
+        assert!(strict.css_for_url(url).is_empty());
+        assert!(strict.toggle(root, url, &stamp, true).is_err());
+        assert!(
+            strict.review(root, url).unwrap()["approved"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+    }
+    #[test]
+    fn approved_snapshot_matches_the_reviewed_config_and_one_exact_origin() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let config = root.join("agent/cef-config");
+        fs::create_dir_all(&config).unwrap();
+        let path = config.join("boosts.json");
+        let initial =
+            r#"[{"name":"Reading","sites":["*.example.test"],"css":"body {color: red}"}]"#;
+        fs::write(&path, initial).unwrap();
+        let url = "https://one.example.test:8443/page";
+        crate::security::set(root, true).unwrap();
+        let mut store = Store::profile(root).unwrap();
+        let stamp = store.review(root, url).unwrap()["available"][0]["stamp"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(store.css_for_url(url).is_empty());
+        fs::write(&path, initial.replace("red", "blue")).unwrap();
+        assert!(store.approve_review(root, url, &stamp).is_err());
+        fs::write(&path, initial).unwrap();
+        assert!(
+            store
+                .approve_review(root, "https://other.test", &stamp)
+                .is_err()
+        );
+        store.approve_review(root, url, &stamp).unwrap();
+        assert_eq!(store.css_for_url(url), "body {color: red}");
+        assert!(
+            store
+                .css_for_url("https://two.example.test:8443/page")
+                .is_empty()
+        );
+        fs::write(&path, "{").unwrap();
+        let mut store = Store::profile(root).unwrap();
+        assert_eq!(store.css_for_url(url), "body {color: red}");
+        assert_eq!(
+            store.review(root, url).unwrap()["approved"][0]["active"],
+            true
+        );
+        store.revoke("Reading", url).unwrap();
+        assert_eq!(
+            store.review(root, url).unwrap()["approved"],
+            serde_json::json!([])
+        );
+    }
 }

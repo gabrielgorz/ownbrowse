@@ -1,15 +1,14 @@
 # Local terminal bridge (CEF experiment)
 
-Launch a fresh process per session with a trusted POSIX Python 3.11+ executable:
+Launch a fresh process per session with a trusted POSIX Python 3.9+ executable:
 
 ```text
-python3 -I -S -u experiments/rust-cef/terminal/bridge.py /absolute/path/to/shell
+python3 -I -S -u experiments/rust-cef/terminal/bridge.py /absolute/path/to/program [arg ...]
 ```
 
-The host supplies its resolved default shell as the only argument, and only
-after an explicit user action. The bridge checks that the path is absolute,
-regular and executable, then runs it directly with no arguments. It does not
-resolve a fallback or establish whether a path is an approved default shell.
+The host passes the approved executable and argv as separate process arguments
+and starts the bridge in the approved directory. The bridge checks that the
+path is absolute, regular and executable, then calls execve with those arguments.
 The host must not take the path or send terminal input from sites, plugins,
 agent-writable configuration, or page-controlled events. Pipe stdin/stdout
 privately and use a trusted working directory and environment. The shell has

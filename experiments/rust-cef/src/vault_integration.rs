@@ -205,7 +205,7 @@ pub(crate) struct Integration {
     preview_waiting: bool,
     preview: Option<crate::vault_csv::Preview>,
     busy: bool,
-    failed: bool,
+    error: Option<&'static str>,
 }
 
 impl Integration {
@@ -227,7 +227,7 @@ impl Integration {
             preview_waiting: false,
             preview: None,
             busy: false,
-            failed: false,
+            error: None,
         })
     }
 
@@ -305,7 +305,7 @@ impl Integration {
             .submit(operation)
             .map_err(|_| "Password manager busy")?;
         self.busy = true;
-        self.failed = false;
+        self.error = None;
         Ok(())
     }
 
@@ -333,12 +333,12 @@ impl Integration {
             .flatten()
             .filter(|row| target.as_ref().is_some_and(|t| t.origin == row.origin))
             .collect();
-        serde_json::json!({"offer":offer,"choices":choices,"document":target.map(|t|t.token)})
+        serde_json::json!({"offer":offer,"error":self.error,"choices":choices,"document":target.map(|t|t.token)})
     }
 
     pub fn state(&self, browser: &Browser) -> serde_json::Value {
         serde_json::json!({"available": self.target(browser).is_some(), "enabled":self.policy.settings.password_manager,
-            "entries":self.index,"never":self.policy.settings.never, "busy":self.busy || self.picker.is_some(), "failed":self.failed,
+            "entries":self.index,"never":self.policy.settings.never, "busy":self.busy || self.picker.is_some(), "failed":self.error.is_some(), "error":self.error,
             "hint":self.hint(browser), "preview": self.preview.as_ref().map(|p| [p.rows.len(),p.duplicates,p.invalid])})
     }
 
@@ -351,7 +351,7 @@ impl Integration {
     }
 
     pub fn copy_failed(&mut self) {
-        self.failed = true;
+        self.error = Some("operation");
     }
 
     pub fn single_choice(&self, browser: &Browser) -> Option<Request> {
@@ -522,7 +522,7 @@ impl Integration {
                 }
                 let export = matches!(request, Request::PickExport {});
                 self.preview = None;
-                self.failed = false;
+                self.error = None;
                 let (tx, rx) = std::sync::mpsc::channel();
                 self.picker = Some((export, rx));
                 crate::vault_dialog::pick(&browser.host().ok_or("Window unavailable")?, export, tx);
@@ -535,6 +535,7 @@ impl Integration {
                 self.submit(Operation::Import(preview.rows))?;
             }
             Request::CancelImport {} => {
+                self.preview_waiting = false;
                 self.preview = None;
             }
         }
@@ -658,7 +659,7 @@ impl Integration {
                     self.preview_waiting = !*export;
                     self.picker = None;
                     if self.submit(op).is_err() {
-                        self.failed = true;
+                        self.error = Some("operation");
                     }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -678,7 +679,7 @@ impl Integration {
             }
             if self.index.is_none()
                 && !self.busy
-                && !self.failed
+                && self.error.is_none()
                 && active.is_some_and(|b| {
                     self.policy.settings.password_manager && self.forms.contains(&b.identifier())
                 })
@@ -735,7 +736,15 @@ impl Integration {
                 }
                 _ => {}
             },
-            Err(_) => self.failed = true,
+            Err(error) => {
+                self.error = Some(match error {
+                    crate::vault::Error::Unavailable => "unavailable",
+                    crate::vault::Error::Corrupt => "corrupt",
+                    crate::vault::Error::Limit => "limit",
+                    crate::vault::Error::Io(e) if e.kind() == io::ErrorKind::AlreadyExists => "exists",
+                    _ => "operation",
+                })
+            }
             _ => {}
         }
         None
@@ -779,22 +788,34 @@ struct Document {
 
 #[derive(Default)]
 pub(crate) struct Renderer {
-    enabled: RefCell<HashSet<i32>>,
-    documents: std::rc::Rc<RefCell<HashMap<i32, Document>>>,
+    enabled: RefCell<HashMap<i32, Browser>>,
+    documents: RefCell<HashMap<i32, Document>>,
 }
 
 impl Renderer {
-    pub(crate) fn enable(&self, browser: i32) {
-        self.enabled.borrow_mut().insert(browser);
+    pub(crate) fn enable(&self, browser: &Browser) {
+        self.enabled
+            .borrow_mut()
+            .insert(browser.identifier(), browser.clone());
     }
 
-    pub(crate) fn disable(&self, browser: i32) {
-        self.enabled.borrow_mut().remove(&browser);
-        self.documents.borrow_mut().remove(&browser);
+    fn owns_instance(&self, browser: &Browser) -> bool {
+        self.enabled
+            .borrow()
+            .get(&browser.identifier())
+            .is_some_and(|current| current.is_same(Some(&mut browser.clone())) != 0)
+    }
+
+    pub(crate) fn disable(&self, browser: &Browser) {
+        // CEF creates a replacement before destroying the previous browser with the same ID.
+        if self.owns_instance(browser) {
+            self.enabled.borrow_mut().remove(&browser.identifier());
+            self.documents.borrow_mut().remove(&browser.identifier());
+        }
     }
 
     pub(crate) fn created(&self, browser: &Browser, frame: &Frame, context: &V8Context) {
-        if !self.enabled.borrow().contains(&browser.identifier()) {
+        if !self.owns_instance(browser) {
             return;
         }
         let Some(target) = token().and_then(|token| Target::from_frame(browser, frame, token))

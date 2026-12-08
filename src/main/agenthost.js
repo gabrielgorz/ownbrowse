@@ -5,13 +5,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
+const { ipcMain } = require("electron");
 const A = require("./agent.js");
 const TM = require("./terminals.js");
 const S = require("./seals.js");
 
 const MAX_FILES = 5000, MAX_BYTES = 50 * 1024 * 1024, MAX_TIME_MS = 5 * 60 * 1000, MAX_OUTPUT = 200 * 1024, KEEP = 20;
 
-module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneInterface, preferred, fromShell, ipcMain = fromShell && require("electron").ipcMain }) {
+module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneInterface, preferred, fromShell }) {
   const AGENT_APPROVAL_FILE = path.join(DATA_DIR, "agent.json"), CHANGES_DIR = path.join(DATA_DIR, "changes");   // OUTSIDE the config folder, where the agent writes
   const pendingMap = new Map(); let nextPending = 1, running = null;
 
@@ -158,16 +159,14 @@ module.exports = function createAgent({ CONFIG, DATA_DIR, TEST_MODE, key, cloneI
   }
 
   // ------------------------------------------------------------ IPC (the interface only sees these commands)
-  if (ipcMain) {
-    const attempt = fn => async (...a) => { try { return { ok: true, ...(await fn(...a)) }; } catch (e) { return { ok: false, error: e.message }; } };
-    const handle = (channel, fn) => ipcMain.handle(channel, (event, ...args) =>
-      fromShell(event) ? fn(event, ...args) : { ok: false });
-    handle("agent-state", () => state());
-    handle("agent-prepare", attempt(async () => ({ review: prepare() })));
-    handle("agent-approve", attempt(async (_e, id) => { approve(id); return {}; }));
-    handle("agent-ask", async (_e, text, opts) => { try { const r = await askFor(text, { followUps: opts?.followUps, cloneFirst: opts?.cloneFirst === true }); return r.needsApproval ? { ok: false, needsApproval: true } : { ok: true, ...r }; } catch (e) { return { ok: false, error: e.message }; } });
-    handle("agent-cancel", () => cancel());
-    handle("agent-undo", attempt(async (_e, id) => ({ result: undo(id) })));
-  }
+  const attempt = fn => async (...a) => { try { return { ok: true, ...(await fn(...a)) }; } catch (e) { return { ok: false, error: e.message }; } };
+  const handle = (channel, fn) => ipcMain.handle(channel, (event, ...args) =>
+    fromShell(event) ? fn(event, ...args) : { ok: false });
+  handle("agent-state", () => state());
+  handle("agent-prepare", attempt(async () => ({ review: prepare() })));
+  handle("agent-approve", attempt(async (_e, id) => { approve(id); return {}; }));
+  handle("agent-ask", async (_e, text, opts) => { try { const r = await askFor(text, { followUps: opts?.followUps, cloneFirst: opts?.cloneFirst === true }); return r.needsApproval ? { ok: false, needsApproval: true } : { ok: true, ...r }; } catch (e) { return { ok: false, error: e.message }; } });
+  handle("agent-cancel", () => cancel());
+  handle("agent-undo", attempt(async (_e, id) => ({ result: undo(id) })));
   return { state, prepare, approve, askFor, cancel, undo, readApproval, get running() { return !!running; }, AGENT_APPROVAL_FILE, CHANGES_DIR };
 };

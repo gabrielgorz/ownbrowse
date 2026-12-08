@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Ownbrowse Runtime Bench Experiment
-Exec=ownbrowse-runtime-bench
-Icon=ownbrowse-runtime-bench
-Terminal=true
-Categories=Development;

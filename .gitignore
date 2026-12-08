@@ -1,7 +1,5 @@
 node_modules/
 dist/
-experiments/rust-cef/target/
-__pycache__/
 *.png
 !build/icon.png
 !assets/icon.png

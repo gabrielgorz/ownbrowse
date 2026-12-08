@@ -1,21 +1,20 @@
 {
   "name": "ownbrowse",
-  "version": "0.3.2",
+  "version": "0.2.22",
   "ownbrowse": {
     "updateRepo": "gabrielgorz/ownbrowse",
-    "codeUpdate": false
+    "codeUpdate": true
   },
-  "description": "Ownbrowse web browser with a Rust host and Chromium Embedded Framework",
+  "description": "An Electron browser whose interface (layout, style, keys) is made of files that an AI agent edits",
   "main": "src/boot.js",
   "scripts": {
-    "start": "node scripts/start-rust-cef.cjs",
-    "start:electron": "node scripts/dev-app-name.js && electron .",
+    "start": "node scripts/dev-app-name.js && electron .",
     "test": "node --test test/arc-import.test.js test/url.test.js test/copilot-provider.test.mjs",
     "selftest": "electron . --test",
     "measure": "electron . --measure",
     "check": "electron . --check",
-    "package": "node scripts/start-rust-cef.cjs --package",
-    "installer": "node scripts/start-rust-cef.cjs --installer",
+    "package": "electron-builder --dir",
+    "installer": "electron-builder",
     "clone-interface": "electron . --clone-interface",
     "selftest:ci": "electron . --test --no-sandbox",
     "review-plugin": "electron . --review-plugin",

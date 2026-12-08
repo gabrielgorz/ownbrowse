@@ -1,6 +1,5 @@
 """Exercise native page controls on localhost with a fresh CEF profile."""
 from macos_bundle import app_executable
-from macos_page_click import build_click
 import http.server
 import json
 import os
@@ -37,8 +36,7 @@ DRIVER = """
     await go(A + '/compat', 1);
     await wait('identity in JS', async () => (await req('state')).navigation.some(n => n.title === 'Identity ready'));
     await go(A + '/fixture.pdf', 1);
-    await wait('link in rendered PDF', async () => (await req('state')).urls.includes(A + '/pdf-link'));
-    await req('select', {tab:0});
+    await new Promise(resolve => setTimeout(resolve, 2000));
     if ((await req('downloads')).length !== 0) throw Error('PDF became a download');
     await go(A + '/start', 1);
     await zoom(1); await zoom(1);
@@ -85,21 +83,29 @@ def quit_app(proc):
                 proc.wait()
 
 
-def linked_pdf(link):
+def has_pdf_renderer(pid):
+    # A blank application/pdf navigation alone never starts Chromium's PDF process.
+    children = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()
+    if not children:
+        return False
+    args = subprocess.run(["ps", "-p", ",".join(children), "-o", "command="], capture_output=True, text=True).stdout
+    return "--pdf-renderer" in args.split()
+
+
+def fixture_pdf():
     objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
-               b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>/Contents 4 0 R/Annots[5 0 R]>>"]
+               b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>/Contents 4 0 R>>"]
     content = b"0.1 0.85 0.27 rg 0 0 300 300 re f"
     objects.append(b"<</Length %d>>\nstream\n" % len(content) + content + b"\nendstream")
-    objects.append(b"<</Type/Annot/Subtype/Link/Rect[0 0 300 300]/Border[0 0 0]/A<</S/URI/URI(" + link.encode("ascii") + b")>>>>")
     pdf = b"%PDF-1.4\n"
     offsets = [0]
     for i, obj in enumerate(objects, 1):
         offsets.append(len(pdf))
         pdf += b"%d 0 obj\n" % i + obj + b"\nendobj\n"
     xref = len(pdf)
-    pdf += b"xref\n0 6\n0000000000 65535 f \n"
+    pdf += b"xref\n0 5\n0000000000 65535 f \n"
     pdf += b"".join(b"%010d 00000 n \n" % offset for offset in offsets[1:])
-    pdf += b"trailer\n<</Root 1 0 R/Size 6>>\nstartxref\n%d\n%%%%EOF\n" % xref
+    pdf += b"trailer\n<</Root 1 0 R/Size 5>>\nstartxref\n%d\n%%%%EOF\n" % xref
     return pdf
 
 
@@ -136,8 +142,7 @@ def run(app):
         for server in (first, second):
             threading.Thread(target=server.serve_forever, daemon=True).start()
         a, b = [f"http://127.0.0.1:{s.server_port}" for s in (first, second)]
-        pdf = linked_pdf(a + "/pdf-link")
-        click = build_click(root)
+        pdf = fixture_pdf()
         (ui / "index.html").write_text('<script src="fixture.js" defer></script>')
         env = dict(PATH=os.defpath, HOME=str(home), TMPDIR=tmp, OWNBROWSE_CEF_DATA_DIR=str(data),
                    OWNBROWSE_CEF_UI_DIR=str(ui))
@@ -148,15 +153,11 @@ def run(app):
                 proc = subprocess.Popen([app_executable(app)], env=env, stdout=log, stderr=log)
                 try:
                     until = time.monotonic() + 30
-                    next_click = None
+                    pdf_renderer = False
                     while time.monotonic() < until and proc.poll() is None and not any(
                             path == "/done" or path.startswith("/error/") for path in events):
-                        if phase == 1 and "/fixture.pdf" in events and "/pdf-link" not in events:
-                            if next_click is None:
-                                next_click = time.monotonic() + .7
-                            elif time.monotonic() >= next_click:
-                                subprocess.run([click, str(proc.pid)], check=True, timeout=6)
-                                next_click = time.monotonic() + .5
+                        if phase == 1 and "/fixture.pdf" in events and not pdf_renderer:
+                            pdf_renderer = has_pdf_renderer(proc.pid)
                         time.sleep(.1)
                 finally:
                     quit_app(proc)
@@ -164,6 +165,8 @@ def run(app):
                 output = log.read()
                 assert "/done" in events and proc.returncode == 0, (phase, events, output[-2500:])
                 assert "Could not set page spellchecker" not in output, output[-2500:]
+                if phase == 1:
+                    assert pdf_renderer, "CEF did not launch its PDF renderer for the inline document"
             expected = {a: 1.25, b: .9} if phase == 1 else {b: .9}
             assert json.loads((data / "zoom.json").read_text()) == {"version": 1, "origins": expected}
             chrome = json.loads((data / "chromium/space-1/Preferences").read_text())

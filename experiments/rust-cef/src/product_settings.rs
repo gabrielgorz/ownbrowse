@@ -169,22 +169,27 @@ pub(crate) fn forget_identity(browser: i32) {
 }
 
 fn without_ua_hints(request: &Request) {
-    let (Some(mut incoming), Some(mut outgoing)) = (string_multimap_alloc(), string_multimap_alloc()) else { return };
-    request.header_map(Some(&mut incoming));
-    let mut changed = false;
-    let mut key = CefString::default();
-    let mut value = CefString::default();
-    for i in 0..string_multimap_size(Some(&mut incoming)) {
-        if string_multimap_key(Some(&mut incoming), i, Some(&mut key)) == 0 { return; }
-        if key.to_string().to_ascii_lowercase().starts_with("sec-ch-ua") {
-            changed = true;
-        } else if string_multimap_value(Some(&mut incoming), i, Some(&mut value)) == 0
-            || string_multimap_append(Some(&mut outgoing), Some(&key), Some(&value)) == 0
-        {
-            return;
-        }
+    let Some(mut incoming) = string_multimap_alloc() else { return };
+    if let Some(mut outgoing) = string_multimap_alloc() {
+        request.header_map(Some(&mut incoming));
+        let mut changed = false;
+        // Default CefString is a null pointer, not writable CEF output storage.
+        let mut key = CefString::from(" ");
+        let mut value = CefString::from(" ");
+        let complete = (0..string_multimap_size(Some(&mut incoming))).all(|i| {
+            if string_multimap_key(Some(&mut incoming), i, Some(&mut key)) == 0 { return false; }
+            if key.to_string().to_ascii_lowercase().starts_with("sec-ch-ua") {
+                changed = true;
+                true
+            } else {
+                string_multimap_value(Some(&mut incoming), i, Some(&mut value)) != 0
+                    && string_multimap_append(Some(&mut outgoing), Some(&key), Some(&value)) != 0
+            }
+        });
+        if changed && complete { request.set_header_map(Some(&mut outgoing)); }
+        string_multimap_free(Some(&mut outgoing));
     }
-    if changed { request.set_header_map(Some(&mut outgoing)); }
+    string_multimap_free(Some(&mut incoming));
 }
 
 wrap_resource_request_handler! {

@@ -51,6 +51,7 @@ with tempfile.TemporaryDirectory(dir=out, prefix=".cef-package-") as tmp:
     artifacts.mkdir()
     if platform == "windows-x64":
         # Use the original NSIS app ID, upgrade and uninstall protocol with the staged Rust payload.
+        (stage / "resources").mkdir(exist_ok=True)  # electron-builder copies its NSIS elevation helper here.
         subprocess.run(["node", str(repo / "node_modules/electron-builder/cli.js"), "--win", "nsis", "--x64",
                         "--prepackaged", str(stage), "--publish", "never", f"-c.directories.output={artifacts}"],
                        cwd=repo, env=env, check=True)

@@ -133,7 +133,7 @@ def run(app):
         (data / ".ownbrowse-cef-data-v1").write_text("ownbrowse-cef-data-v1\n")
         config.parent.mkdir(parents=True, mode=0o700)
         config.write_text(json.dumps([proposal]))
-        subprocess.run(["cp","-cR",app,copy],check=True)
+        subprocess.run(["ditto", app, copy], check=True)
         resources = copy / "Contents/Resources"
         with (resources / "terminal-ui/terminal.js").open("a") as script:
             script.write(WAIT+SCREEN)

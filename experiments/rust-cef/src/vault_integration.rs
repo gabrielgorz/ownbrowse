@@ -987,10 +987,16 @@ const FORM: &str = r#"
     let mode = "off";
     const fields = (submitted, args, probe = false) => {
         const all = call(query, doc, ['input[type="password"]']);
-        if (call(length, all, []) !== 1) return;
-        const pass = call(item, all, [0]);
+        let pass;
+        for (let i = 0, n = call(length, all, []); i < n; i++) {
+            const field = call(item, all, [i]);
+            if ((submitted && call(form, field, []) !== submitted) || !visible(field)) continue;
+            if (pass) return;
+            pass = field;
+        }
+        if (!pass || call(autocomplete, pass, []) === 'new-password') return;
         const owner = call(form, pass, []);
-        if (!owner || (submitted && submitted !== owner) || !visible(pass) || call(autocomplete, pass, []) === 'new-password') return;
+        if (!owner) return;
         let user, fallback, ambiguous = false;
         const inputs = call(query, doc, ['input']);
         for (let i = 0, n = call(length, inputs, []); i < n; i++) {

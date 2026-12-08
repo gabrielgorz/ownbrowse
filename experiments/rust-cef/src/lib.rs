@@ -72,11 +72,10 @@ wrap_app! {
         fn on_before_command_line_processing(&self, kind: Option<&CefString>, command: Option<&mut CommandLine>) {
             if kind.is_some_and(|kind| !kind.to_string().is_empty()) { return; }
             if let Some(command) = command {
-                // CEF clears argv before forwarding a second launch. Restore only validated web addresses.
-                for arg in std::env::args_os().skip(1).take(32) {
-                    if let Some(url) = arg.to_str().and_then(crate::policy::web_url) {
-                        command.append_argument(Some(&url.as_str().into()));
-                    }
+                // Positional URLs can open a second Chromium window. Relay validated URLs as private switches.
+                for (i, url) in std::env::args_os().skip(1).take(32)
+                    .filter_map(|arg| arg.to_str().and_then(crate::policy::web_url)).enumerate() {
+                    command.append_switch_with_value(Some(&format!("ownbrowse-open-{i}").as_str().into()), Some(&url.as_str().into()));
                 }
                 for switch in ["disable-background-networking", "disable-sync", "site-per-process"] {
                     command.append_switch(Some(&switch.into()));

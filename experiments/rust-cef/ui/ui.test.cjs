@@ -1047,6 +1047,44 @@ test("password controls submit no secret and become unavailable in private space
   assert.equal(get("#vault-fill").disabled, true);
 });
 
+test("password controls bind the chosen account to its document and import only after confirmation", async () => {
+  const choices = [{id:"one",username:"First"},{id:"two",username:"Second"}];
+  const hint = { document:"active-document", choices, offer:{id:"offer",origin:"https://example.test",update:true} };
+  const model = { available:true, enabled:true, entries:[], never:[], hint };
+  const calls = [];
+  const get = launch(async (action, payload) => {
+    if (action === "vault_manage") {
+      calls.push({...payload});
+      if (payload.op === "pick_import") model.preview = [2,1,0];
+      if (payload.op === "cancel_import" || payload.op === "import") delete model.preview;
+      return {...model};
+    }
+    if (action === "vault_state") return {...model};
+    return {...hostState(0,false,["https://example.test"]), vault_hint:hint};
+  });
+  await tick();
+  assert.equal(get("#vault-offer-save").textContent,"Update login");
+  await get("#vault-offer-later").click();
+  assert.deepEqual(calls.pop(),{op:"answer",offer:"offer",choice:"later"});
+  await get("#vault-fill-active").click();
+  assert.equal(get("#vault-account").focused,true);
+  assert.equal(calls.length,0);
+  get("#vault-account").value = "two";
+  await get("#vault-fill-active").click();
+  assert.deepEqual(calls.pop(),{op:"choose",id:"two",document:"active-document"});
+  get("#vault").open = true;
+  await get("#vault").events.toggle();
+  calls.length = 0;
+  await get("#vault-import-file").click();
+  assert.equal(get("#vault-preview").hidden,false);
+  assert.equal(get("#vault-preview-counts").textContent,"2 to import, 1 duplicates, 0 invalid");
+  await get("#vault-cancel-import").click();
+  assert.equal(get("#vault-preview").hidden,true);
+  await get("#vault-import-file").click();
+  await get("#vault-import").click();
+  assert.deepEqual(calls.map(x=>x.op),["pick_import","cancel_import","pick_import","import"]);
+});
+
 test("checking for updates does not download without the separate button", async () => {
   const calls = [];
   const get = launch(async action => {

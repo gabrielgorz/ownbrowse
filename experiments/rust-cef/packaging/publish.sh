@@ -9,26 +9,62 @@ check_tag() {
 }
 check_tag
 bash experiments/rust-cef/packaging/verify-release.sh "$VERSION" packages staged-ui
-expected=$(($(wc -l < packages/SHA256SUMS.txt) + 1))
-# Only the completed, verified draft becomes visible as latest.
-if ! gh release view "$TAG" --json tagName >/dev/null; then
-  gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
+wanted=$(cd packages && { cat SHA256SUMS.txt; sha256sum SHA256SUMS.txt; } |
+  jq -Rn '[inputs | capture("^(?<value>[0-9a-f]{64})  (?<key>[^/ ]+)$") | .value = ("sha256:" + .value)] | from_entries')
+
+if ! id=$(gh release view "$TAG" --json databaseId --jq .databaseId); then
+  gh release create "$TAG" --draft --verify-tag --target "$RELEASE_COMMIT" --title "$TAG" --generate-notes
+  id=$(gh release view "$TAG" --json databaseId --jq .databaseId)
 fi
-metadata=$(gh release view "$TAG" --json assets,isDraft)
-for path in packages/*; do
-  name=$(basename "$path")
-  if ! jq -e --arg n "$name" '.assets | any(.name == $n)' <<<"$metadata" >/dev/null; then
-    test "$(jq -r .isDraft <<<"$metadata")" = true
-    gh release upload "$TAG" "$path"
+[[ "$id" =~ ^[0-9]+$ ]]
+refresh() {
+  release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id")
+  jq -e --arg tag "$TAG" --argjson wanted "$wanted" '
+    .tag_name == $tag and .prerelease == false and
+    (.draft | type == "boolean") and
+    (.assets | type == "array") and
+    (.assets | map(.name) | length == (unique | length)) and
+    all(.assets[]; .name as $name | $wanted | has($name))' <<<"$release" >/dev/null
+  if [[ $(jq -r .draft <<<"$release") == true ]]; then
+    local target
+    target=$(jq -er '.target_commitish | select(type == "string" and length > 0)' <<<"$release")
+    if [[ "$target" != "$RELEASE_COMMIT" ]]; then
+      # An older draft can name a branch. Resolve it before changing any asset.
+      target=$(jq -rn --arg ref "$target" '$ref | @uri')
+      test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$target" --jq .sha)" = "$RELEASE_COMMIT"
+    fi
+  fi
+}
+complete() {
+  jq -e --argjson wanted "$wanted" '
+    (.assets | length) == ($wanted | length) and
+    all(.assets[]; .state == "uploaded" and .digest == $wanted[.name])' <<<"$release" >/dev/null
+}
+refresh
+if [[ $(jq -r .draft <<<"$release") == false ]]; then
+  complete
+  exit 0
+fi
+
+for file in packages/*; do
+  name=$(basename "$file")
+  refresh
+  if jq -e --arg name "$name" --argjson wanted "$wanted" '
+    any(.assets[]; .name == $name and .state == "uploaded" and .digest == $wanted[$name])' <<<"$release" >/dev/null; then
+    continue
+  fi
+  test "$(jq -r .draft <<<"$release")" = true
+  if jq -e --arg name "$name" 'any(.assets[]; .name == $name)' <<<"$release" >/dev/null; then
+    check_tag
+    gh release upload "$TAG" "$file" --clobber
+  else
+    gh release upload "$TAG" "$file"
   fi
 done
-# Re-read the release so a partial retry or an unrelated asset cannot be published.
-release_id=$(gh release view "$TAG" --json databaseId --jq .databaseId)
-assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets?per_page=100")
-test "$(jq length <<<"$assets")" -eq "$expected"
-for path in packages/*; do
-  digest=$(sha256sum "$path" | cut -d' ' -f1)
-  jq -e --arg n "$(basename "$path")" --arg d "sha256:$digest" 'any(.[]; .name == $n and .digest == $d)' <<<"$assets" >/dev/null
-done
+
 check_tag
-if test "$(jq -r .isDraft <<<"$metadata")" = true; then gh release edit "$TAG" --draft=false --latest; fi
+refresh
+complete
+if [[ $(jq -r .draft <<<"$release") == true ]]; then
+  gh release edit "$TAG" --draft=false --latest
+fi

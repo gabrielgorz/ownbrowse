@@ -117,6 +117,7 @@ jobs:
         run: |
           test "$(rustc -vV | sed -n 's/^host: //p')" = "$RUST_TARGET"
           OWNBROWSE_TEST_NODE="$(command -v node)" cargo test --locked --lib --features native-vault --test boosts --test declarative_plugins --test plugin_cef
+          cargo test --locked --lib --features native-vault platform_vault_roundtrip -- --ignored
       - name: Test Windows host utilities
         if: runner.os == 'Windows'
         shell: pwsh
@@ -124,6 +125,8 @@ jobs:
           $env:PATH = "$env:CEF_PATH;$env:PATH"
           $env:OWNBROWSE_TEST_NODE = (Get-Command node.exe).Source
           cargo test --locked --lib --features native-vault --target "$env:RUST_TARGET"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --lib --features native-vault --target "$env:RUST_TARGET" platform_vault_roundtrip -- --ignored
       - name: Build the host and stage its runtime
         run: |
           rustup target add "$RUST_TARGET"
@@ -132,9 +135,15 @@ jobs:
             windows-x64) set -- --features native-vault --lib ;;
             linux-x64)
               sudo apt-get update
-              sudo apt-get install -y libdbus-1-dev
+              sudo apt-get install -y libdbus-1-dev gnome-keyring dbus-daemon
               export RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN'
               export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/packaging/link-linux.sh"
+              dbus-run-session -- bash -ec '
+                export XDG_DATA_HOME="$RUNNER_TEMP/vault-fixture"
+                mkdir -m 700 "$XDG_DATA_HOME"
+                printf %s synthetic-fixture | gnome-keyring-daemon --unlock --components=secrets
+                LD_LIBRARY_PATH="$CEF_PATH" cargo test --locked --release --target "$RUST_TARGET" --lib --features native-vault platform_vault_roundtrip -- --ignored
+              '
               set -- --features native-vault --bin ownbrowse-cef
               ;;
             *) echo "Unknown package target: $OWNBROWSE_PACKAGE_TARGET" >&2; exit 2 ;;

@@ -2172,6 +2172,7 @@ wrap_request_handler! {
                     || crate::page_tools::pdf_viewer_frame(&url, frame.as_deref());
                 if frame.as_ref().is_some_and(|frame| frame.is_main() != 0)
                     && let Some(browser) = browser.as_deref() && let Some(dest) = web_url(&url) {
+                    if product_settings::defer_navigation(browser, &dest) { return 1; }
                     with_site_tab(browser, |space, tab| {
                         if space.state.urls[tab] != dest { space.slots[tab].title.clear(); }
                         space.slots[tab].pending_url = Some(dest);
@@ -2278,7 +2279,10 @@ wrap_life_span_handler! {
             }
         }
         fn on_before_close(&self, browser: Option<&mut Browser>) {
-            if let Some(browser) = browser.as_ref() { crate::favicons::forget(browser.identifier()); }
+            if let Some(browser) = browser.as_ref() {
+                product_settings::forget_identity(browser.identifier());
+                crate::favicons::forget(browser.identifier());
+            }
             if let (Some(broker), Some(browser)) = (&self.permissions, browser.as_ref()) {
                 broker.cancel_browser(browser.identifier());
             }
@@ -2649,9 +2653,11 @@ wrap_browser_process_handler! {
     impl BrowserProcessHandler {
         fn on_already_running_app_relaunch(&self, command: Option<&mut CommandLine>, _dir: Option<&CefString>) -> i32 {
             if let Some(command) = command {
-                let mut args = CefStringList::new();
-                command.arguments(Some(&mut args));
-                for arg in args.into_iter().take(32) { queue_external_url(&arg); }
+                for i in 0..32 {
+                    let name = CefString::from(format!("ownbrowse-open-{i}").as_str());
+                    if command.has_switch(Some(&name)) == 0 { break; }
+                    queue_external_url(&CefString::from(&command.switch_value(Some(&name))).to_string());
+                }
             }
             1
         }

@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createServer } = require("node:http");
 const { createHash } = require("node:crypto");
-const { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } = require("node:fs");
+const { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, chmodSync, symlinkSync } = require("node:fs");
 const path = require("node:path");
 const { tmpdir } = require("node:os");
 const { execFile, execFileSync } = require("node:child_process");
@@ -171,4 +171,57 @@ test("release aggregation admits only the four installers, manifests and explici
     for (const file of ["cef-ui-manifest.json","cef-ui-"+version+".json"]) {
       assert.equal(sealed[file],createHash("sha256").update(readFileSync(path.join(assets,file))).digest("hex"));
     }
+  });
+
+
+test("partial draft retries repair an owned digest, and public or unrelated releases retain their bytes",
+  {skip:process.platform === "win32"}, async t => {
+    const root = mkdtempSync(path.join(tmpdir(),"ownbrowse-draft-"));
+    t.after(() => rmSync(root,{recursive:true,force:true}));
+    const bin = path.join(root,"bin"), assets = path.join(root,"packages");
+    mkdirSync(bin); mkdirSync(assets); mkdirSync(path.join(root,"experiments"));
+    symlinkSync(path.resolve(__dirname,".."),path.join(root,"experiments","rust-cef"));
+    const version = "1.3.0", commit = "a".repeat(40);
+    for (const pkg of packagesFor(version,"stable")) {
+      const bytes = sample(pkg.type);
+      writeFileSync(path.join(assets,pkg.file),bytes);
+      writeFileSync(path.join(assets,pkg.manifestFile),JSON.stringify(buildManifest(version,pkg,bytes)));
+    }
+    const gh = path.join(bin,"gh"), fakeGit = path.join(bin,"git");
+    copyFileSync(path.join(__dirname,"../tests/mock-github-release.cjs"),gh);
+    chmodSync(gh,0o755);
+    writeFileSync(fakeGit,'#!/bin/sh\ncase "$1" in fetch) exit 0 ;; rev-parse) echo "$RELEASE_COMMIT" ;; *) exit 1 ;; esac\n',{mode:0o755});
+    const stateFile = path.join(root,"mock.json");
+    const load = () => JSON.parse(readFileSync(stateFile));
+    const save = s => writeFileSync(stateFile,JSON.stringify(s));
+    const env = {...process.env,PATH:bin + path.delimiter + process.env.PATH, FIXTURE_STATE:stateFile,
+      GITHUB_REPOSITORY:"fixture/project", GITHUB_REF:"refs/tags/v"+version, RELEASE_COMMIT:commit, VERSION:version, TAG:"v"+version};
+    const publish = () => run("bash",[path.join(__dirname,"../packaging/publish.sh")],{cwd:root,env});
+    save({writes:[],interrupt:true,branch:commit});
+    await assert.rejects(publish());
+    const partial = load();
+    assert.equal(partial.release.draft,true);
+    assert.equal(partial.release.assets.length,1);
+    const asset = partial.release.assets[0].name;
+    for (const patch of [
+      {tag_name:"other"}, {target_commitish:"main", branch:"b".repeat(40)},
+      {assets:[...partial.release.assets,{name:"foreign.zip"}]}, {assets:[...partial.release.assets,...partial.release.assets]},
+      {draft:false},
+    ]) {
+      const {branch=commit,...fields} = patch;
+      const before = {...partial,branch,release:{...partial.release,...fields}};
+      save(before);
+      await assert.rejects(publish());
+      assert.deepEqual(load(),before);
+    }
+    partial.release.target_commitish="main";
+    save(partial);
+    await publish();
+    const published = load();
+    assert.equal(published.release.draft,false);
+    assert.equal(published.release.assets.length,9);
+    assert.deepEqual(published.writes.filter(op=>Array.isArray(op) && op[0]==="clobber"),[["clobber",asset]]);
+    assert.equal(published.writes.at(-1),"publish");
+    await publish();
+    assert.deepEqual(load(),published);
   });

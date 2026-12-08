@@ -10,8 +10,13 @@ expected=9
 hosts="$here/compatible-ui-hosts/$version.json"
 if [[ -f "$hosts" ]]; then
   tool="$here/cef-ui-pack.cjs"
-  node "$tool" pack "$version" "$ui" "$assets" "$hosts"
-  checks=$(node "$tool" verify "$version" "$assets")
+  staging=$(mktemp -d)
+  trap 'rm -r "$staging"' EXIT
+  node "$tool" pack "$version" "$ui" "$staging" "$hosts"
+  checks=$(node "$tool" verify "$version" "$staging")
+  for name in "cef-ui-$version.json" cef-ui-manifest.json; do
+    install -m 0644 "$staging/$name" "$assets/$name"
+  done
   actual=$(cd "$assets" && sha256sum "cef-ui-$version.json" cef-ui-manifest.json)
   diff -u <(sort <<<"$checks") <(sort <<<"$actual")
   printf '%s\n' "$actual" >> "$assets/SHA256SUMS.txt"

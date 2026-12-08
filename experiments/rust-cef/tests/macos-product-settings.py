@@ -57,6 +57,21 @@ DRIVER = r"""
   if (after.navigation.length !== before.navigation.length + 1) throw Error('quick link did not create one tab');
   get('help-welcome').click();
   await wait(() => !get('welcome-actions').hidden && get('address').value === '', 'explicit Welcome missing');
+  await req('navigate', {url: BASE + '/typed'});
+  await wait(async () => {
+    const s = await req('state');
+    return s.navigation[s.tab].title === 'Fixture /typed';
+  }, 'navigation from a new empty tab did not load');
+  get('settings').click();
+  get('pref-theme').value = 'system';
+  get('settings-form').requestSubmit();
+  await wait(() => document.documentElement.dataset.theme === 'system', 'system theme not applied');
+  const system = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  await req('navigate', {url: BASE + '/system?theme=' + system});
+  await wait(async () => {
+    const s = await req('state');
+    return s.navigation[s.tab].title === 'Fixture /system';
+  }, 'system theme fixture did not load');
   await req('navigate', {url: BASE + '/passed'});
 })().catch(e => window.ownbrowse.request('navigate', {url: BASE + '/failed?error=' + encodeURIComponent(e.message)}));
 """
@@ -84,14 +99,16 @@ def run(app):
             requests.setdefault(url.path, []).append(dict((k.lower(), v) for k, v in self.headers.items()))
             fields = {k: v[0] for k, v in parse_qs(url.query).items()}
             if url.path in ("/first-script", "/theme-change"):
-                samples[(fields["page"], url.path)] = fields
+                samples.setdefault((fields["page"], url.path), []).append(fields)
+            if url.path == "/system":
+                samples["system"] = fields["theme"]
             if url.path == "/failed":
                 errors.append(fields)
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            if url.path.startswith(("/home", "/quick-")):
+            if url.path.startswith(("/home", "/quick-", "/typed", "/system")):
                 self.wfile.write(PAGE)
             if url.path in ("/passed", "/failed"):
                 done.set()
@@ -129,17 +146,18 @@ def run(app):
             try:
                 assert done.wait(22) and not errors, (errors, list(requests), (root / "host.log").read_text(errors="replace")[-3000:])
                 print("First page samples:", samples, flush=True)
-                for page, theme in [("/home", "dark"), ("/quick-8", "light")]:
+                for page, theme in [("/home", "dark"), ("/quick-8", "light"), ("/typed", "light"),
+                                    ("/system", samples["system"])]:
                     headers = requests[page][0]
                     assert headers.get("user-agent") == UA, (page, headers)
                     assert headers.get("sec-ch-prefers-color-scheme") == theme, (page, headers)
                     assert not any(k.startswith("sec-ch-ua") for k in headers), (page, headers)
-                    first = samples[(page, "/first-script")]
+                    first = samples[(page, "/first-script")][0]
                     assert first["ua"] == UA and first["theme"] == theme and first["brands"] == "[]", first
-                assert samples[("/home", "/theme-change")]["theme"] == "light", samples
+                assert any(row["theme"] == "light" for row in samples[("/home", "/theme-change")]), samples
                 assert len(requests["/subresource"]) >= 2
                 assert all("sec-ch-prefers-color-scheme" not in h for h in requests["/subresource"])
-                assert "/quick-1" not in requests
+                assert {path for path in requests if path.startswith("/quick-")} == {"/quick-8"}
             finally:
                 try:
                     if proc.poll() is None:

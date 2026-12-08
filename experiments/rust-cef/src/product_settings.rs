@@ -1,7 +1,7 @@
 use crate::{policy, preferences::Theme};
 use cef::*;
 use serde::{Deserialize, Serialize};
-use std::{path::Path, sync::atomic::{AtomicBool, Ordering::Relaxed}};
+use std::{cell::RefCell, collections::HashMap, path::Path, sync::atomic::{AtomicBool, Ordering::Relaxed}};
 
 pub(crate) const DEFAULT_HOME: &str = "https://www.google.com";
 #[cfg(not(target_os = "macos"))]
@@ -105,28 +105,67 @@ pub(crate) fn apply_theme(context: &RequestContext, theme: &Theme) {
     }, 0);
 }
 
+struct PendingIdentity {
+    url: String,
+    _observer: Registration,
+}
+
+thread_local! {
+    static IDENTITIES: RefCell<HashMap<i32, PendingIdentity>> = RefCell::new(HashMap::new());
+}
+
+const IDENTITY_COMMAND: i32 = 1;
+
+wrap_dev_tools_message_observer! {
+    struct IdentityObserver;
+    impl DevToolsMessageObserver {
+        fn on_dev_tools_method_result(&self, browser: Option<&mut Browser>, id: i32, success: i32, _result: Option<&[u8]>) {
+            if id == IDENTITY_COMMAND && let Some(browser) = browser {
+                post_task(ThreadId::UI, Some(&mut IdentityReady::new(browser.clone(), success != 0)));
+            }
+        }
+    }
+}
+
 wrap_task! {
-    struct LoadSite { browser: Browser, url: String }
+    struct IdentityReady { browser: Browser, success: bool }
     impl Task {
         fn execute(&self) {
-            if let Some(frame) = self.browser.main_frame() { frame.load_url(Some(&self.url.as_str().into())); }
+            let pending = IDENTITIES.with_borrow_mut(|map| map.remove(&self.browser.identifier()));
+            if !self.success {
+                eprintln!("Could not set the site user agent");
+            } else if let Some(pending) = pending && !pending.url.is_empty() && let Some(frame) = self.browser.main_frame() {
+                frame.load_url(Some(&pending.url.as_str().into()));
+            }
         }
     }
 }
 
 pub(crate) fn set_identity(browser: &Browser, ua: &str, url: &str) {
-    let (Some(host), Some(params)) = (browser.host(), dictionary_value_create()) else { return };
+    let (Some(host), Some(mut params)) = (browser.host(), dictionary_value_create()) else { return };
     // No metadata: Chromium suppresses the client hints instead of contradicting the override.
     if params.set_string(Some(&"userAgent".into()), Some(&ua.into())) == 0 { return; }
-    let mut params = params;
-    if host.execute_dev_tools_method(0, Some(&"Emulation.setUserAgentOverride".into()), Some(&mut params)) == 0 {
+    let Some(observer) = host.add_dev_tools_message_observer(Some(&mut IdentityObserver::new())) else { return };
+    let id = browser.identifier();
+    IDENTITIES.with_borrow_mut(|map| map.insert(id, PendingIdentity { url: url.to_owned(), _observer: observer }));
+    // Browser and renderer apply the override asynchronously. A request can carry the
+    // custom UA before the renderer has switched navigator.userAgent.
+    if host.execute_dev_tools_method(IDENTITY_COMMAND, Some(&"Emulation.setUserAgentOverride".into()), Some(&mut params)) == 0 {
+        forget_identity(id);
         eprintln!("Could not set the site user agent");
-        return;
     }
-    if !url.is_empty() {
-        // Let CEF finish creating the blank browser before sending its first site navigation.
-        post_task(ThreadId::UI, Some(&mut LoadSite::new(browser.clone(), url.to_owned())));
-    }
+}
+
+pub(crate) fn defer_navigation(browser: &Browser, url: &str) -> bool {
+    IDENTITIES.with_borrow_mut(|map| {
+        let Some(pending) = map.get_mut(&browser.identifier()) else { return false };
+        pending.url = url.to_owned();
+        true
+    })
+}
+
+pub(crate) fn forget_identity(browser: i32) {
+    IDENTITIES.with_borrow_mut(|map| map.remove(&browser));
 }
 
 wrap_resource_request_handler! {

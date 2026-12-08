@@ -183,6 +183,21 @@ mod tests {
     use crate::vault::{Login, Vault};
     use std::cell::RefCell;
 
+    #[test]
+    #[ignore = "requires a disposable account with an unlocked OS credential store"]
+    fn platform_vault_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = NativeVault::new(dir.path()).unwrap();
+        assert!(backend.provider.load().unwrap().is_none());
+        let blob = backend.seal(b"ownbrowse synthetic credential fixture").unwrap();
+        drop(backend);
+        let reopened = NativeVault::new(dir.path()).unwrap();
+        let recovered = reopened.open(&blob);
+        reopened.provider.delete_credential().unwrap();
+        assert_eq!(recovered.unwrap(), b"ownbrowse synthetic credential fixture");
+        assert!(reopened.provider.load().unwrap().is_none());
+    }
+
     #[derive(Default)]
     struct FakeKey(RefCell<Option<Vec<u8>>>);
 

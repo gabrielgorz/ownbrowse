@@ -91,6 +91,19 @@ test('manual fill uses the original native methods and never selects another doc
   assert.deepEqual(events, ['input', 'change', 'input', 'change']);
 });
 
+test('submit selects the single visible password in the submitted form', () => {
+  const { top, submit, handle, offers, password, HTMLInputElement } = fixture();
+  const other = new HTMLInputElement('password', 'another form', {});
+  const hidden = new HTMLInputElement('password', 'unused');
+  hidden.hidden = true;
+  top.push(other, hidden);
+  submit();
+  assert.deepEqual(offers, [['fixture-user', 'fixture-password']]);
+  handle('replacement', 'replacement');
+  assert.equal(password.text, 'fixture-password');
+  assert.equal(other.text, 'another form');
+});
+
 test('capture and fill refuse ambiguous, hidden, new-password and oversized fields', () => {
   const { handle, top, password, HTMLInputElement } = fixture();
   top.push(new HTMLInputElement('password', 'second'));

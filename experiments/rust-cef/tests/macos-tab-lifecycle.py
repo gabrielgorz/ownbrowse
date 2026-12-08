@@ -1,6 +1,5 @@
 """Exercise lazy restore, split recovery, idle tabs and private renderer death in a temporary profile."""
 from macos_bundle import app_executable
-from macos_page_click import build_click
 import http.server
 import json
 import os
@@ -94,9 +93,17 @@ SHELL = r"""
    await go("/check-cookie"); await loaded("/check-cookie");
    const count = s.urls.length;
    await go("/popup-source");
+   s = await wait("popup tab missing", s => s.urls.includes(origin+"/popup"));
+   const popup = s.urls.indexOf(origin+"/popup");
+   if (s.tab !== popup) await req("select", {tab:popup});
    s = await loaded("/popup");
    check(s.urls.length === count+1 && s.private_tabs[s.tab], "HTTP popup became a private tab");
-   check(s.urls.every(url => !url.startsWith("file:")), "non-web popup denied");
+   await go("/window-source");
+   s = await wait("window.open tab missing", s => s.urls.includes(origin+"/window-popup"));
+   const child = s.urls.indexOf(origin+"/window-popup");
+   if (s.tab !== child) await req("select", {tab:child});
+   s = await loaded("/window-popup");
+   check(s.urls.length === count+2 && s.private_tabs[s.tab] && s.urls.every(url => !url.startsWith("file:")), "only the web window.open target entered the private space");
    await go("/relaunch-source");
    s = await loaded("/external-second");
    check(s.active_space === 7 && !s.private_tabs[s.tab], "secondary launch entered the normal space");
@@ -138,7 +145,7 @@ def renderer_times(parent):
 
 def run(app):
     hits, errors = [], []
-    done, killed, click_ready = threading.Event(), threading.Event(), threading.Event()
+    done, killed = threading.Event(), threading.Event()
     private_cookie = []
     relaunches = []
 
@@ -162,7 +169,7 @@ def run(app):
                 killed.set()
                 os.kill(busy[0], signal.SIGKILL)
                 return
-            if url.path in {"/check-cookie", "/popup"}:
+            if url.path in {"/check-cookie", "/popup", "/window-popup"}:
                 private_cookie.append(self.headers.get("Cookie"))
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
@@ -182,12 +189,9 @@ def run(app):
             if url.path == "/external-second" and self.headers.get("Cookie"):
                 errors.append("External URL received a private cookie")
             if url.path == "/popup-source":
-                self.wfile.write(b"""<a target="_blank" href="/popup" style="position:fixed;inset:0">Open fixture</a><script>
-                    window.open("file:///not-a-page");
-                    window.onload = () => requestAnimationFrame(() => requestAnimationFrame(() => fetch('/click-ready')));
-                </script>""")
-            if url.path == "/click-ready":
-                click_ready.set()
+                self.wfile.write(b'<a target="_blank" href="/popup">Open fixture</a><script>onload=()=>document.querySelector("a").click()</script>')
+            if url.path == "/window-source":
+                self.wfile.write(b'<script>onload=()=>{window.open("file:///not-a-page");window.open("/window-popup")}</script>')
             if url.path.startswith("/done/"):
                 done.set()
             elif url.path == "/error":
@@ -200,7 +204,6 @@ def run(app):
     with tempfile.TemporaryDirectory(prefix="ownbrowse-tab-lifecycle-") as tmp, \
             http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site) as server:
         root = Path(tmp).resolve()
-        click = build_click(root)
         profile, home, ui = (root / name for name in ("profile", "home", "ui"))
         profile.mkdir(mode=0o700)
         home.mkdir(mode=0o700)
@@ -216,6 +219,13 @@ def run(app):
             "tabs":[{"url":origin+f"/restored/{n}","title":f"Tab {n}","active":n==179} for n in range(200)]}]}))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         for phase in (1, 2):
+            if phase == 2:
+                # Allow this fixture origin to exercise Chromium's popup callbacks without a physical click.
+                partition = profile / "chromium/Default/Preferences"
+                chrome = json.loads(partition.read_text())
+                settings = chrome.setdefault("profile", {}).setdefault("content_settings", {}).setdefault("exceptions", {})
+                settings.setdefault("popups", {})[origin + ",*"] = {"setting": 1}
+                partition.write_text(json.dumps(chrome))
             (ui / "fixture.js").write_text(SHELL.replace("ORIGIN", json.dumps(origin)).replace("PHASE", str(phase)))
             done.clear()
             with (root / "log").open("w+") as log:
@@ -228,9 +238,7 @@ def run(app):
                 try:
                     deadline = time.monotonic() + 65
                     while not done.wait(.1) and proc.poll() is None and time.monotonic() < deadline:
-                        if click_ready.is_set():
-                            click_ready.clear()
-                            subprocess.run([click, str(proc.pid)], check=True, timeout=6)
+                        pass
                     log.flush()
                     assert done.is_set() and not errors, (phase, errors, hits[-25:], (root/"log").read_text(errors="replace")[-3000:])
                 finally:
@@ -254,7 +262,7 @@ def run(app):
             if phase == 1:
                 assert {h for h in hits if h.startswith("/restored/")} == {"/restored/179", "/restored/22"}, hits
                 assert json.loads(snapshot.read_text())["spaces"][0]["tabs"] == []
-        assert killed.is_set() and private_cookie == ["private=fixture"] * 2, private_cookie
+        assert killed.is_set() and private_cookie == ["private=fixture"] * 3, private_cookie
         assert "/pin" not in hits and "/private" not in snapshot.read_text()
         print("PASS: 200 loose tabs + pin, lazy restore, restore_tabs off, chosen split, sleep and idle archive, "
               "load retry, private renderer recovery, isolated popup and external handoff at capacity and from private")

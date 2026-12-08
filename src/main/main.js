@@ -2120,7 +2120,21 @@ async function selftest() {
     ok(tr("arc layout: page next to the sidebar"), activeTab().view.getBounds().x > 200, `x=${activeTab().view.getBounds().x}`);
     // resizable sidebar: dragging the edge moves the page; limits hold; double-click goes back to the default
     const dragEdge = x => js(`(() => { const r = document.querySelector('#sidebar-resizer'); r.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: 300 })); r.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: ${x} })); r.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 })); })()`);
-    const x0 = activeTab().view.getBounds().x; await dragEdge(400); await wait(500); const xWide = activeTab().view.getBounds().x, savedWide = readUi().sidebarWidth; await dragEdge(50); await wait(500); const xMin = activeTab().view.getBounds().x; await dragEdge(2000); await wait(500); const xMax = activeTab().view.getBounds().x;
+    const x0 = activeTab().view.getBounds().x;
+    const handle = await js(`(() => {
+      const r = document.querySelector('#sidebar-resizer').getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round((r.top + r.bottom) / 2), right: r.right };
+    })()`);
+    ok("expanded sidebar: the resize handle stays out of the native page", handle.right <= x0, JSON.stringify({handle, pageX:x0}));
+    const pointer = win.webContents.debugger;
+    pointer.attach();
+    try {
+      const {x, y} = handle;
+      await pointer.sendCommand("Input.dispatchMouseEvent", {type:"mousePressed", x, y, button:"left", buttons:1, clickCount:1});
+      await pointer.sendCommand("Input.dispatchMouseEvent", {type:"mouseMoved", x:400, y, button:"left", buttons:1});
+      await pointer.sendCommand("Input.dispatchMouseEvent", {type:"mouseReleased", x:400, y, button:"left", clickCount:1});
+    } finally { pointer.detach(); }
+    await wait(500); const xWide = activeTab().view.getBounds().x, savedWide = readUi().sidebarWidth; await dragEdge(50); await wait(500); const xMin = activeTab().view.getBounds().x; await dragEdge(2000); await wait(500); const xMax = activeTab().view.getBounds().x;
     await js("document.querySelector('#sidebar-resizer').dispatchEvent(new MouseEvent('dblclick'))"); await wait(500); const xDef = activeTab().view.getBounds().x;
     const savedDefault = readUi().sidebarWidth;
     ok(tr("sidebar resizes by dragging its edge (limits hold, double-click restores the default width)"), xWide === 400 && xMin === (MAC ? 250 : 180) && xMax === 560 && xDef === x0 && savedWide === 400 && savedDefault === null, `${x0} ${xWide} ${xMin} ${xMax} ${xDef} saved=${savedWide}/${savedDefault}`);

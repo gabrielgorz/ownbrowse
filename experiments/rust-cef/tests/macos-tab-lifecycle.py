@@ -40,12 +40,9 @@ SHELL = r"""
    await req("split", {enabled:true, other:start.navigation[23].id});
    const pair = await wait("chosen split", s => s.navigation[23].title === "/restored/22");
    check(pair.tab === 180 && String(pair.pair) === "180,23" && pair.navigation.filter(n => !n.sleeping).length === 2, "split woke only the chosen neighbor");
+   await wait("external link queued at capacity", s => s.handoff_error && !s.can_add_tab);
    const closed = await req("close_tab", {tab:1});
    check(String(closed.pair) === "179,22" && closed.can_add_tab, "reindexed pair");
-   await req("new_tab");
-   await go("/handoff-start");
-   await wait("external link queued at capacity", s => s.handoff_error && !s.can_add_tab);
-   await req("close_tab", {tab:1});
    const handoff = await loaded("/external");
    check(!handoff.handoff_error && !handoff.private_tabs[handoff.tab], "queued external link delivered to a normal tab");
    await req("set_preferences", {...prefs, restore_tabs:false});
@@ -99,7 +96,9 @@ SHELL = r"""
    s = await loaded("/popup");
    check(s.urls.length === count+1 && s.private_tabs[s.tab], "HTTP popup became a private tab");
    check(s.urls.every(url => !url.startsWith("file:")), "non-web popup denied");
-   await req("switch_space",{space:7});
+   await go("/relaunch-source");
+   s = await loaded("/external-second");
+   check(s.active_space === 7 && !s.private_tabs[s.tab], "secondary launch entered the normal space");
  }
  await go("/done/"+PHASE);
 })().catch(async err => {
@@ -159,9 +158,11 @@ def run(app):
                 self.send_header("Set-Cookie", "private=fixture; Path=/")
             self.end_headers()
             self.wfile.write(f"<title>{url.path}</title>".encode())
-            if url.path == "/handoff-start" and not relaunches:
-                relaunches.append(subprocess.Popen([app / "Contents/MacOS/ownbrowse-cef", origin + "/external"],
-                    env=fixture_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            if url.path == "/relaunch-source" and not relaunches:
+                relaunches.append(subprocess.Popen([app_executable(app), origin + "/external-second"],
+                    env=fixture_env, stdout=log, stderr=log))
+            if url.path == "/external-second" and self.headers.get("Cookie"):
+                errors.append("External URL received a private cookie")
             if url.path == "/popup-source":
                 self.wfile.write(b"""<a target="_blank" href="/popup" id="open">Open fixture</a><script>
                     window.open("file:///not-a-page");
@@ -197,9 +198,12 @@ def run(app):
             (ui / "fixture.js").write_text(SHELL.replace("ORIGIN", json.dumps(origin)).replace("PHASE", str(phase)))
             done.clear()
             with (root / "log").open("w+") as log:
-                proc = subprocess.Popen([app_executable(app)], stdout=log, stderr=log,
-                    env=dict(HOME=str(home), TMPDIR=str(root), PATH=os.defpath,
-                    OWNBROWSE_CEF_UI_DIR=str(ui), OWNBROWSE_CEF_DATA_DIR=str(profile)))
+                fixture_env = dict(HOME=str(home), TMPDIR=str(root), PATH=os.defpath,
+                    OWNBROWSE_CEF_UI_DIR=str(ui), OWNBROWSE_CEF_DATA_DIR=str(profile))
+                args = [app_executable(app)]
+                if phase == 1:
+                    args.append(origin + "/external")
+                proc = subprocess.Popen(args, stdout=log, stderr=log, env=fixture_env)
                 try:
                     deadline = time.monotonic() + 65
                     while not done.wait(.1) and proc.poll() is None and time.monotonic() < deadline:
@@ -229,7 +233,8 @@ def run(app):
                 assert json.loads(snapshot.read_text())["spaces"][0]["tabs"] == []
         assert killed.is_set() and private_cookie == ["private=fixture"] * 2, private_cookie
         assert "/pin" not in hits and "/private" not in snapshot.read_text()
-        print("PASS: 200+1 lazy restore, restore_tabs off, chosen split, sleep and idle archive, load retry and private renderer recovery")
+        print("PASS: 200 loose tabs + pin, lazy restore, restore_tabs off, chosen split, sleep and idle archive, "
+              "load retry, private renderer recovery, isolated popup and external handoff at capacity and from private")
 
 
 if __name__ == "__main__":

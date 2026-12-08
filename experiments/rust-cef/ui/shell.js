@@ -3509,7 +3509,7 @@ async function refreshPluginThemes() {
   const version = ++themeVersion;
   try {
     const themes = await pluginCall("themes");
-    if (version !== themeVersion || isPrivate()) return;
+    if (version !== themeVersion || isPrivate() || document.documentElement.dataset.recovering === "true") return;
     replacePluginThemes(themes.map(css => {
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(css);
@@ -3576,7 +3576,7 @@ async function startPluginReview(op, fields) {
       localize($("#plugin-status"), "");
       $("#plugin-origin").textContent = review.git_origin ?? "";
       $("#plugin-origin").hidden = !review.git_origin;
-      pluginReview = review.hash;
+      pluginReview = { hash: review.hash, git_origin: review.git_origin ?? undefined };
       const p = review.plugin;
       $("#plugin-summary").textContent = [p.name, p.id, p.version, tr("{0} files").replace("{0}", p.files), p.bytes + " B"].join(" · ");
       const labels = {commands:"Run isolated commands","tabs.read":"Read the active tab title and address",
@@ -3616,7 +3616,7 @@ $("#plugin-cancel").addEventListener("click", cancelPluginReview);
 $("#plugin-approve").addEventListener("click", async () => {
   if (!pluginReview) return;
   try {
-    await pluginCall("approve", {hash:pluginReview});
+    await pluginCall("approve", pluginReview);
     clearPluginReview();
     await Promise.all([loadPlugins(), refreshPluginThemes()]);
   } catch (error) { pluginError(error); }

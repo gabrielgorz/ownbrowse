@@ -45,7 +45,7 @@ pub(super) enum Request {
     GitUpdate { id: String },
     Review {},
     Cancel {},
-    Approve { hash: String },
+    Approve { hash: String, git_origin: Option<String> },
     Revoke { id: String },
     Command { id: String, command: String },
     Panel { id: String, panel: String },
@@ -394,13 +394,8 @@ pub(super) fn handle(request: Request) -> Result<String> {
             REVIEW.take();
             Value::Null
         }
-        Request::Approve { hash } => {
-            let (plugin, source) = REVIEW.with_borrow(|r| {
-                r.as_ref().filter(|(h, _, _)| *h == hash)
-                    .map(|(_, p, source)| (p.clone(), source.clone()))
-            }).ok_or("Review changed")?;
-            save_selection(plugin, &source)?;
-            REVIEW.take();
+        Request::Approve { hash, git_origin } => {
+            approve_review(&hash, git_origin.as_deref())?;
             Value::Null
         }
         Request::Revoke { id } => {
@@ -453,11 +448,27 @@ pub(super) fn handle(request: Request) -> Result<String> {
     Ok(result.to_string())
 }
 
+fn git_origin(source: &Source) -> Option<&str> {
+    match source {
+        Source::Git(url) => Some(url),
+        Source::Local(_) => None,
+    }
+}
+
+fn approve_review(hash: &str, origin: Option<&str>) -> Result<()> {
+    let (plugin, source) = REVIEW.with_borrow(|r| {
+        r.as_ref().filter(|(h, _, source)| h == hash && git_origin(source) == origin)
+            .map(|(_, p, source)| (p.clone(), source.clone()))
+    }).ok_or("Review changed")?;
+    save_selection(plugin, &source)?;
+    REVIEW.take();
+    Ok(())
+}
+
 fn review() -> Value {
     REVIEW.with_borrow(|r| match r {
         Some((hash, p, source)) => {
-            let origin = match source { Source::Git(url) => Some(url), _ => None };
-            json!({"hash":hash,"plugin":p.summary(),"git_origin":origin})
+            json!({"hash":hash,"plugin":p.summary(),"git_origin":git_origin(source)})
         }
         None => Value::Null,
     })
@@ -568,8 +579,10 @@ mod git_tests {
         STORE.set(Some(Store::open(dir.path()).unwrap()));
         let origin = Source::Git(URL.into());
         let approve = || {
-            let (_, plugin, source) = REVIEW.take().unwrap();
-            save_selection(plugin, &source).unwrap();
+            let fingerprint = REVIEW.with_borrow(|r| r.as_ref().unwrap().0.clone());
+            assert_eq!(approve_review(&fingerprint, Some(OTHER)), Err("Review changed"));
+            assert_eq!(approve_review(&fingerprint, None), Err("Review changed"));
+            approve_review(&fingerprint, Some(URL)).unwrap();
         };
         let installed = || {
             Store::open(dir.path()).unwrap().installed.get("theme").cloned()

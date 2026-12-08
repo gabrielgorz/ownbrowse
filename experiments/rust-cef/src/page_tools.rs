@@ -43,15 +43,33 @@ pub fn stop_find(browser: &Browser) {
     }
 }
 
-const PDF_VIEWER: &str = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html";
+const PDF_EXTENSION: &str = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/";
+
+fn pdf_child(url: &str, parent: &str) -> bool {
+    match url.strip_prefix(PDF_EXTENSION) {
+        Some("index.html") => crate::policy::web_url(parent).is_some(),
+        Some(stream) if parent.strip_prefix(PDF_EXTENSION) == Some("index.html") => {
+            // Chromium creates a child document for its own PDF stream at a generated UUID.
+            stream.len() == 36
+                && stream.bytes().enumerate().all(|(i, b)| {
+                    if matches!(i, 8 | 13 | 18 | 23) {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_hexdigit()
+                    }
+                })
+        }
+        _ => false,
+    }
+}
 
 pub(crate) fn pdf_viewer_frame(url: &str, frame: Option<&cef::Frame>) -> bool {
     use cef::ImplFrame;
-    url == PDF_VIEWER
+    url.starts_with(PDF_EXTENSION)
         && frame.is_some_and(|child| {
             child.is_main() == 0
                 && child.parent().is_some_and(|parent| {
-                    crate::policy::web_url(&CefString::from(&parent.url()).to_string()).is_some()
+                    pdf_child(url, &CefString::from(&parent.url()).to_string())
                 })
         })
 }
@@ -111,6 +129,18 @@ pub(crate) fn apply_spellcheck(context: &cef::RequestContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pdf_stream_belongs_to_the_embedded_chromium_viewer() {
+        let viewer = format!("{PDF_EXTENSION}index.html");
+        let stream = format!("{PDF_EXTENSION}81993ea5-fc87-4883-9d2c-b6d3f8ec39f9");
+        assert!(pdf_child(&viewer, "https://example.test/document"));
+        assert!(pdf_child(&stream, &viewer));
+        assert!(!pdf_child(&stream, "https://example.test/"));
+        assert!(!pdf_child(&viewer, "ownbrowse://shell/index.html"));
+        assert!(!pdf_child(&format!("{PDF_EXTENSION}other.html"), &viewer));
+        assert!(!pdf_viewer_frame(&viewer, None));
+    }
 
     #[test]
     fn find_text_is_bounded_in_utf16_units() {

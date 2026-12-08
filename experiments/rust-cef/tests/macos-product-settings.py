@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -124,9 +125,10 @@ def run(app):
         worker = threading.Thread(target=server.serve_forever)
         worker.start()
         with (root / "host.log").open("w+") as log:
-            proc = subprocess.Popen([app_executable(app)], env=env, stdout=log, stderr=log)
+            proc = subprocess.Popen([app_executable(app)], env=env, stdout=log, stderr=log, start_new_session=True)
             try:
                 assert done.wait(22) and not errors, (errors, list(requests), (root / "host.log").read_text(errors="replace")[-3000:])
+                print("First page samples:", samples, flush=True)
                 for page, theme in [("/home", "dark"), ("/quick-8", "light")]:
                     headers = requests[page][0]
                     assert headers.get("user-agent") == UA, (page, headers)
@@ -143,11 +145,15 @@ def run(app):
                     if proc.poll() is None:
                         script = f"ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({proc.pid}).terminate"
                         subprocess.run(["osascript", "-l", "JavaScript", "-e", script], check=True, timeout=4)
-                        proc.wait(timeout=6)
+                        proc.wait(timeout=4)
+                except (subprocess.SubprocessError, OSError):
+                    pass
                 finally:
-                    if proc.poll() is None:
-                        proc.kill()
-                        proc.wait()
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    proc.wait()
                     server.shutdown()
                     worker.join()
     print("PASS: local Welcome, home, eight quick links, list pins, logo, initial/live site theme, HTTP/JS UA")

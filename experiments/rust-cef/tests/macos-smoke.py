@@ -45,10 +45,15 @@ class Fixture(http.server.BaseHTTPRequestHandler):
           fetch(document.cookie.includes('normal_test=1') ? '/private-leak' : '/private-isolated');
         }
         if (location.pathname === '/permission-test') {
-          navigator.geolocation.getCurrentPosition(
-            () => fetch('/permission-unexpected'),
-            error => fetch(error.code === 1 ? '/permission-denied' : '/permission-unexpected')
-          );
+          addEventListener('DOMContentLoaded', () => {
+            const decoration = document.createElement('iframe');
+            decoration.onload = () => navigator.geolocation.getCurrentPosition(
+              () => fetch('/permission-unexpected'),
+              error => fetch(error.code === 1 ? '/permission-denied' : '/permission-unexpected')
+            );
+            decoration.src = 'http://localhost:' + location.port + '/decoration';
+            document.body.append(decoration);
+          });
         }
         </script>""")
 server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Fixture)
@@ -293,7 +298,7 @@ const base = __FIXTURE_BASE__;
         assert hits.count('/landing') >= 2, 'reload did not reach fixture'
         assert '/third' in hits, 'third tab did not reach fixture'
         assert '/private-isolated' in hits and '/private-leak' not in hits
-        assert '/permission-denied' in hits and '/permission-unexpected' not in hits
+        assert '/decoration' in hits and '/permission-denied' in hits and '/permission-unexpected' not in hits
         for tab in ('first','second'):
             samples=[(t, *map(int,hit.rsplit('-',1)[1].split('x')))
                      for t,hit in viewports if t < arrival['/done'] and hit.startswith('/viewport/'+tab+'-')]

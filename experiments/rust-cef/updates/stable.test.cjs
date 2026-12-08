@@ -5,7 +5,8 @@ const { createHash } = require("node:crypto");
 const { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } = require("node:fs");
 const path = require("node:path");
 const { tmpdir } = require("node:os");
-const { execFileSync } = require("node:child_process");
+const { execFile, execFileSync } = require("node:child_process");
+const run = require("node:util").promisify(execFile);
 const { packagesFor, buildManifest } = require("./packages.cjs");
 const { createUpdateSource } = require("./source.cjs");
 const { saveVerified, verifiedHandoff } = require("./install-file.cjs");
@@ -39,8 +40,10 @@ test("stable site, previous installer and CEF agree on four targets and generate
   const base = url.replace("/tag/", "/download/") + "/";
   const release = { tag_name:tag, html_url:url, draft:false, prerelease:false, assets:[] };
   const packages = packagesFor(version, "stable");
+  const target = process.env.OWNBROWSE_PACKAGE_TARGET;
+  if (installed) assert.ok(packages.some(p => p.slug + "-" + p.arch === target), "Unknown real package target");
   for (const pkg of packages) {
-    const real = installed && pkg.slug + "-" + pkg.arch === process.env.PLATFORM;
+    const real = installed && pkg.slug + "-" + pkg.arch === target;
     const bytes = real ? readFileSync(path.join(installed, pkg.file)) : sample(pkg.type);
     const manifest = Buffer.from(JSON.stringify(buildManifest(version, pkg, bytes)) + "\n");
     if (real) assert.deepEqual(manifest, readFileSync(path.join(installed, pkg.manifestFile)));
@@ -79,6 +82,26 @@ test("stable site, previous installer and CEF agree on four targets and generate
     assert.ok(seen.at(-1).endsWith("/" + pkg.manifestFile));
     const bytes = await source.downloadUpdate(candidate);
     assert.equal(createHash("sha256").update(bytes).digest("hex"), parseSums(sums)[pkg.file]);
+  }
+  if (installed && process.env.STAGE) {
+    const resources = process.platform === "darwin" ? path.join(process.env.STAGE,"Ownbrowse.app/Contents/Resources") : process.env.STAGE;
+    const chain = path.join(resources,"toolchain");
+    const bundledNode = path.join(chain,process.platform === "win32" ? "node.exe" : "node");
+    const cli = path.join(chain,"experiments/rust-cef/updates/cli.cjs");
+    const preload = path.join(pkgDir,"loopback.cjs");
+    // Only this test process replaces transport. The installed CLI keeps its fixed release source.
+    writeFileSync(preload, `const localFetch = global.fetch;
+global.fetch = (url,options) => localFetch("http://127.0.0.1:${server.address().port}" + new URL(url).pathname, options);`);
+    const launch = async (...args) => JSON.parse((await run(bundledNode,["--require",preload,cli,...args])).stdout);
+    const downloads = path.join(pkgDir,"downloads");
+    mkdirSync(downloads);
+    const before = seen.length;
+    const checked = await launch("check","0.2.22","","","");
+    assert.equal(checked.file,old.assets.installer.split("/").pop());
+    assert.equal(seen.length-before,2);
+    await assert.rejects(launch("download","0.2.22",downloads,JSON.stringify({...checked,sha256:"0".repeat(64)}),""));
+    assert.deepEqual(await launch("download","0.2.22",downloads,JSON.stringify(checked),""),{file:checked.file});
+    assert.equal(createHash("sha256").update(readFileSync(path.join(downloads,checked.file))).digest("hex"),checked.sha256);
   }
   for (const patch of [{draft:true},{prerelease:true},{tag_name:"experimental-rust-cef-" + version},
     {tag_name:"v0.2.22"}, {assets:release.assets.filter(a => !a.name.startsWith("ownbrowse-cef-"))},

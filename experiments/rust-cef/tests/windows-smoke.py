@@ -147,18 +147,11 @@ if (['ownbrowse', 'cefQuery', 'cefQueryCancel'].every(name => !(name in window))
                 if time.monotonic() >= deadline:
                     raise RuntimeError("site JS did not signal readiness without a bridge within 30s")
             print("PASS: installed browser executed localhost JavaScript without the shell bridge")
-            try:
-                evidence = renderer_tokens(pid)
-            except (OSError, subprocess.SubprocessError) as exc:
-                print(f"UNVERIFIED: Windows renderer token probe failed ({exc})")
-                return
+            evidence = renderer_tokens(pid)
             print(f"Renderer token evidence for browser PID {pid}: {evidence}", flush=True)
-            if "not restricted" in evidence.values():
-                raise RuntimeError("Windows reported an unrestricted renderer token")
-            if evidence and all(state == "restricted" for state in evidence.values()):
-                print("PASS: Windows reported restricted tokens for sampled renderer processes")
-            else:
-                print("UNVERIFIED: could not establish restricted tokens for renderer processes")
+            if not evidence or any(state != "restricted" for state in evidence.values()):
+                raise RuntimeError("Could not verify restricted tokens for installed browser renderers")
+            print("PASS: Windows reported restricted tokens for sampled renderer processes")
 
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()

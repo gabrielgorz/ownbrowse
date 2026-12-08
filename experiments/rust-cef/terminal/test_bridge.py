@@ -129,10 +129,8 @@ class SmokeTest(unittest.TestCase):
 
     def test_exec_preserves_argv_boundaries_and_cwd(self):
         with tempfile.TemporaryDirectory() as home:
-            script = Path(home, "fixture")
-            script.write_text('#!/bin/sh\nprintf "ARG=<%s>\\n" "$@"\npwd -P\nexit 17\n')
-            script.chmod(0o700)
-            with self.launch(home, str(script), "", "a b", "$(literal);!", 'quote"') as proc:
+            script = 'printf "ARG=<%s>\\n" "$@"; pwd -P; exit 17'
+            with self.launch(home, "/bin/sh", "-c", script, "fixture", "", "a b", "$(literal);!", 'quote"') as proc:
                 proc.stdin.write(b'{"type":"open","cols":80,"rows":24}\n')
                 proc.stdin.flush()
                 try:

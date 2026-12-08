@@ -68,12 +68,13 @@ DRIVER = r"""
     let denied=false;
     try { await api("plugin",{op:"command",id:"fixture",command:"run"}); } catch { denied=true; }
     if(!denied) throw Error("revoked command still available");
+    await api("security_save",{require_approval:false});
     await page("/pick-control");
-    $("#plugin-pick").click();
-    await wait(()=>!$("#plugin-review").hidden,"control selection");
-    $("#plugin-approve").click();
-    await wait(()=>button("Open loopback tab"),"control approval");
     const count=(await api("state")).urls.length;
+    $("#plugin-pick").click();
+    await wait(()=>button("Open loopback tab"),"automatic control install from native selection");
+    if (!$("#plugin-review").hidden || (await api("state")).urls.length !== count)
+      throw Error("automatic install displayed review or opened a tab");
     button("Open loopback tab").click();
     await wait(async()=>{
       const s=await api("state");
@@ -218,7 +219,7 @@ plugin.onCommand(async id => {
                         assert proc.returncode==0,proc.returncode
             assert not list((data/"approved-plugins").glob("*.plugin"))
         finally: server.shutdown()
-    print("PASS native folder selection, exact approval after source change, restart, offline command and panel, scoped bridge, palette, allowed tab controls, theme and live revocation")
+    print("PASS native folder selection, explicit and automatic install, exact reviewed bytes, restart, same-origin refresh, offline command and panel, allowed tab controls and revocation")
 
 if __name__ == "__main__":
     if sys.platform!="darwin" or len(sys.argv)!=2: sys.exit("Usage: python3 macos-plugins.py /path/to/ownbrowse-cef.app")

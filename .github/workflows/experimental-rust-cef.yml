@@ -42,7 +42,7 @@ jobs:
     env:
       OWNBROWSE_RELEASE_CHANNEL: ${{ inputs.stable && 'stable' || 'experimental' }}
       RUST_TARGET: ${{ matrix.target }}
-      PLATFORM: ${{ matrix.platform }}
+      OWNBROWSE_PACKAGE_TARGET: ${{ matrix.platform }}
       CEF_SDK: ${{ matrix.sdk }}
       OWNBROWSE_PACKAGE_NODE: "1"
     steps:
@@ -127,7 +127,7 @@ jobs:
       - name: Build the host and stage its runtime
         run: |
           rustup target add "$RUST_TARGET"
-          case "$PLATFORM" in
+          case "$OWNBROWSE_PACKAGE_TARGET" in
             macos-arm64) set -- --features native-vault --bin ownbrowse-cef --bin ownbrowse-cef-helper ;;
             windows-x64) set -- --features native-vault --lib ;;
             linux-x64)
@@ -137,6 +137,7 @@ jobs:
               export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/packaging/link-linux.sh"
               set -- --features native-vault --bin ownbrowse-cef
               ;;
+            *) echo "Unknown package target: $OWNBROWSE_PACKAGE_TARGET" >&2; exit 2 ;;
           esac
           cargo build --locked --release --target "$RUST_TARGET" "$@"
           python packaging/stage.py "$CEF_SDK" "$CEF_PATH" "$CARGO_TARGET_DIR/$RUST_TARGET/release" ui "$STAGE" "$CEF_PATH"
@@ -156,10 +157,10 @@ jobs:
           chmod +x appimagetool
       - name: Build production installers and CEF update manifests
         if: inputs.stable
-        run: python packaging/stable.py "$PLATFORM" "$STAGE" "$PACKAGE_OUT"
+        run: python packaging/stable.py "$OWNBROWSE_PACKAGE_TARGET" "$STAGE" "$PACKAGE_OUT"
       - name: Build and verify DMG or Linux packages
         if: ${{ !inputs.stable && runner.os != 'Windows' }}
-        run: bash packaging/package-unix.sh "$PLATFORM" "$STAGE" "$PACKAGE_OUT"
+        run: bash packaging/package-unix.sh "$OWNBROWSE_PACKAGE_TARGET" "$STAGE" "$PACKAGE_OUT"
         env:
           APPIMAGETOOL: ${{ runner.temp }}/appimagetool
           APPIMAGE_RUNTIME: ${{ runner.temp }}/appimage-runtime
@@ -235,7 +236,9 @@ jobs:
               throw "Installed file differs from staging: $relative"
             }
           }
-          python tests/windows-smoke.py (Join-Path $payload "$exe.exe")
+          $installedBrowser = Join-Path $payload "$exe.exe"
+          if (!(Test-Path -LiteralPath $installedBrowser -PathType Leaf)) { throw "Missing installed browser: $installedBrowser" }
+          python tests/windows-smoke.py "$installedBrowser"
           if ($LASTEXITCODE -ne 0) { throw 'Installed CEF launch smoke failed' }
           $uninstaller = if ($stable) { 'Uninstall Ownbrowse.exe' } else { 'Uninstall.exe' }
           $uninstall = Start-Process -FilePath (Join-Path $instDir $uninstaller) -ArgumentList '/S' -Wait -PassThru
@@ -262,7 +265,7 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             test "$GITHUB_REF_NAME" = "experimental-rust-cef-$version"
           fi
-          node updates/generate.cjs "$PACKAGE_OUT" "$PLATFORM" "$version"
+          node updates/generate.cjs "$PACKAGE_OUT" "$OWNBROWSE_PACKAGE_TARGET" "$version"
       - name: Verify the real installers through the fixture update source
         if: inputs.stable || runner.os == 'Windows'
         run: |

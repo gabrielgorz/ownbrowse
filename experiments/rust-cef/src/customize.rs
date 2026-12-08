@@ -232,6 +232,7 @@ pub(crate) fn initialize(root: &Path) -> io::Result<()> {
     let schema = dir.join("schema");
     crate::private_dir(&reference)?;
     crate::private_dir(&schema)?;
+    write_file(&schema, "plugin.schema.json", include_bytes!("customize/plugin.schema.json"), true)?;
     let template = reference.join("interface");
     crate::private_dir(&template)?;
     for &(name, text) in TEMPLATE {
@@ -325,7 +326,7 @@ pub(crate) fn initialize(root: &Path) -> io::Result<()> {
         &schema,
         "settings.schema.json",
         &serde_json::to_vec_pretty(
-            &serde_json::json!({"type":"object","additionalProperties":false,"properties":{"theme":{"enum":["dark","light","system"]},"tab_layout":{"enum":["arc","top"]},"language":{"enum":["auto","en","pt-BR"]},"search":{"type":"string","maxLength":2048},"home":{"type":"string","maxLength":2048,"pattern":"^[Hh][Tt][Tt][Pp][Ss]?://"},"quick_links":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["title","url"],"properties":{"title":{"type":"string","minLength":1,"maxLength":40,"pattern":"\\\\S"},"url":{"type":"string","maxLength":2048,"pattern":"^[Hh][Tt][Tt][Pp][Ss]?://"}}}},"favorites_view":{"enum":["icons","list"]},"show_logo":{"type":"boolean"},"title_bar":{"enum":["native","custom"]},"user_agent":{"type":"string","pattern":"^(?:[ -~]{20,300})?(?![\\\\s\\\\S])"},"spellcheck":{"type":"boolean"},"check_updates":{"type":"boolean"},"restore_tabs":{"type":"boolean"},"sleep_after_min":{"type":"number","minimum":0,"maximum":10080},"archive_after_hours":{"type":"number","minimum":0,"maximum":8760}}}),
+            &serde_json::json!({"type":"object","additionalProperties":false,"properties":{"theme":{"enum":["dark","light","system"]},"tab_layout":{"enum":["arc","top"]},"language":{"enum":["auto","en","pt-BR"]},"search":{"type":"string","maxLength":2048},"home":{"type":"string","maxLength":2048,"pattern":"^[Hh][Tt][Tt][Pp][Ss]?://"},"quick_links":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["title","url"],"properties":{"title":{"type":"string","minLength":1,"maxLength":40,"pattern":r"\S"},"url":{"type":"string","maxLength":2048,"pattern":"^[Hh][Tt][Tt][Pp][Ss]?://"}}}},"favorites_view":{"enum":["icons","list"]},"show_logo":{"type":"boolean"},"title_bar":{"enum":["native","custom"]},"user_agent":{"type":"string","pattern":"^(?:[ -~]{20,300})?(?![\\s\\S])"},"spellcheck":{"type":"boolean"},"check_updates":{"type":"boolean"},"restore_tabs":{"type":"boolean"},"sleep_after_min":{"type":"number","minimum":0,"maximum":10080},"archive_after_hours":{"type":"number","minimum":0,"maximum":8760}}}),
         )?,
         true,
     )?;
@@ -533,12 +534,38 @@ mod tests {
         );
     }
     #[test]
+    fn product_settings_are_editable_and_described_by_the_schema() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        initialize(root).unwrap();
+        let dir = config(root).unwrap();
+        let schema: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("schema/settings.schema.json")).unwrap()).unwrap();
+        let sample = serde_json::json!({
+            "home": "https://example.test",
+            "quick_links": [{"title":"Example","url":"https://example.test"}],
+            "favorites_view": "list", "show_logo": false, "title_bar": "custom",
+            "user_agent": "Mozilla/5.0 Ownbrowse fixture"
+        });
+        fs::write(dir.join("settings.json"), serde_json::to_vec(&sample).unwrap()).unwrap();
+        let effective = serde_json::to_value(effective_preferences(root).unwrap()).unwrap();
+        for (key, value) in sample.as_object().unwrap() {
+            assert_eq!(&effective[key], value);
+            assert!(schema["properties"][key].is_object(), "missing schema property {key}");
+        }
+        assert_eq!(schema["properties"]["quick_links"]["maxItems"], 8);
+        assert_eq!(schema["properties"]["quick_links"]["items"]["properties"]["title"]["pattern"], r"\S");
+    }
+
+    #[test]
     fn guide_defaults_import_snapshot_and_restore_follow_the_live_profile() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path();
         initialize(root).unwrap();
         let dir = config(root).unwrap();
         assert!(dir.join("AGENTS.md").is_file());
+        let plugin: serde_json::Value=serde_json::from_slice(&fs::read(dir.join("schema/plugin.schema.json")).unwrap()).unwrap();
+        assert_eq!(plugin["properties"]["api"]["const"],0);
         let original = read_config(root, "keys.json", 32768).unwrap();
         let changed = r#"{"CmdOrCtrl+K":"palette-address"}"#;
         import_keys(root, changed, &original).unwrap();

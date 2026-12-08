@@ -403,6 +403,27 @@ fn matches_frame(browser: &Browser, frame: &Frame, expected: &str) -> bool {
         && origin(&CefString::from(&frame.url()).to_string(), false).as_deref() == Some(expected)
 }
 
+// The generic CEF prompt supplies an origin and a browser, without a frame ID.
+// Bind it to the top document only when every other frame has a distinct web origin.
+fn prompt_frame(browser: &Browser, expected: &str) -> Option<Frame> {
+    let main = browser.main_frame()?;
+    if !matches_frame(browser, &main, expected) { return None; }
+    if browser.frame_count() == 1 { return Some(main); }
+    let mut ids = CefStringList::new();
+    browser.frame_identifiers(Some(&mut ids));
+    let main_id = frame_id(&main);
+    let ids: Vec<_> = ids.into_iter().collect();
+    if ids.len() != browser.frame_count() || !ids.contains(&main_id) { return None; }
+    for id in ids {
+        if id == main_id { continue; }
+        let child = browser.frame_by_identifier(Some(&id.as_str().into()))?;
+        let url = Url::parse(&CefString::from(&child.url()).to_string()).ok()?;
+        if child.is_valid() == 0 || !matches!(url.scheme(), "https" | "http")
+            || url.origin().ascii_serialization() == expected { return None; }
+    }
+    Some(main)
+}
+
 wrap_permission_handler! {
     struct CefPermissions {
         state: Rc<State>,
@@ -429,9 +450,8 @@ wrap_permission_handler! {
             requesting_origin: Option<&CefString>, mask: u32, callback: Option<&mut PermissionPromptCallback>,
         ) -> i32 {
             if let Some(callback) = callback.cloned() {
-                // shortcut: CEF does not pass the requesting frame here, allow only single-frame
-                // browsers until the API can identify the actual requesting frame.
-                let frame = browser.as_deref().filter(|b| b.frame_count() == 1).and_then(ImplBrowser::main_frame);
+                let frame = requesting_origin.and_then(|raw| origin(&raw.to_string(), true))
+                    .and_then(|site| prompt_frame(browser.as_deref()?, &site));
                 self.enqueue(browser, frame, requesting_origin, kinds(mask, PROMPT), Some(id),
                     Box::new(move |outcome| callback.cont(match outcome {
                         Outcome::Allow => PermissionRequestResult::ACCEPT,
@@ -501,7 +521,8 @@ impl CefPermissions {
             cef_id,
             Box::new(move || {
                 browser.is_valid() != 0
-                    && (cef_id.is_none() || browser.frame_count() == 1)
+                    && (cef_id.is_none() || prompt_frame(&browser, &expected)
+                        .is_some_and(|frame| frame_id(&frame) == identifier.to_string()))
                     && browser
                         .frame_by_identifier(Some(&identifier))
                         .is_some_and(|current| {

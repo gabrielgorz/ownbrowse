@@ -37,6 +37,7 @@ addEventListener("message", async e => {
     if (e.data.test !== "exercise") return;
     if (typeof ownbrowse !== "undefined" || typeof cefQuery !== "undefined") throw Error("privileged bridge exposed in terminal");
     await wait(()=>window.__text().replaceAll("\n","").includes("ARGS=<two words; literal>"),"argv did not arrive");
+    await wait(()=>window.__text().replaceAll("\n","").includes("CWD=<"+e.data.cwd+">"),"working directory");
     screen.paste("printf '\\033[?1049h\\033[2J\\033[HSCREEN-%s' READY; sleep 30\r");
     await wait(()=>screen.buffer.active.type === "alternate" && window.__text().includes("SCREEN-READY"),"alternate screen");
     const key = {key:"c", code:"KeyC", keyCode:67, which:67, ctrlKey:true, bubbles:true};
@@ -78,7 +79,10 @@ DRIVER = r"""
   el("terminal-open").click();
   await marked("ready");
   const first = (await req("terminal_state")).session;
-  probe("exercise");
+  el("terminal-close").click();
+  if (!el("terminal-confirm").open) throw Error("missing live close confirmation");
+  el("terminal-keep").click();
+  probe("exercise",{cwd:CWD});
   await marked("sized");
   el("terminal-panel").style.flexBasis="400px";
   probe("narrow",{initial:marks.get("sized")});
@@ -93,6 +97,7 @@ DRIVER = r"""
   if (space === second || (await req("terminal_state")).sessions.length) throw Error("space isolation");
   await denied(req("terminal_write",{session:first,text:"wrong space"}));
   const other = await req("terminal_open",{space:second,profile:p.id});
+  await denied(req("delete_space",{space:second}));
   await req("new_private_tab");
   if ((await req("terminal_state")).available) throw Error("private exposure");
   await denied(req("terminal_resize",{session:other.session,cols:30,rows:30}));
@@ -121,7 +126,7 @@ def run(app):
         cwd = home / "two words"
         cwd.mkdir()
         program = home / "fixture.sh"
-        program.write_text('#!/bin/sh\nprintf "ARGS=<%s>\\n" "$1"\nexec /bin/sh -i\n')
+        program.write_text('#!/bin/sh\nprintf "ARGS=<%s>\\nCWD=<%s>\\n" "$1" "$PWD"\nexec /bin/sh -i\n')
         program.chmod(0o700)
         proposal = dict(name="Fixture", command=str(program), args=["two words; literal"], cwd="~/two words")
         config = data / "agent/cef-config/terminais.json"

@@ -72,6 +72,12 @@ wrap_app! {
         fn on_before_command_line_processing(&self, kind: Option<&CefString>, command: Option<&mut CommandLine>) {
             if kind.is_some_and(|kind| !kind.to_string().is_empty()) { return; }
             if let Some(command) = command {
+                // CEF clears argv before forwarding a second launch. Restore only validated web addresses.
+                for arg in std::env::args_os().skip(1).take(32) {
+                    if let Some(url) = arg.to_str().and_then(crate::policy::web_url) {
+                        command.append_argument(Some(&url.as_str().into()));
+                    }
+                }
                 for switch in ["disable-background-networking", "disable-sync", "site-per-process"] {
                     command.append_switch(Some(&switch.into()));
                 }
@@ -286,7 +292,6 @@ fn run(args: &MainArgs, sandbox_info: *mut u8) -> i32 {
     let settings = Settings {
         command_line_args_disabled: 1,
         root_cache_path: path.into(),
-        user_agent: host::PREFERENCES.with_borrow(|prefs| prefs.user_agent.as_str().into()),
         background_color: product_settings::background(),
         #[cfg(target_os = "linux")]
         log_file: format!("{path}/cef.log").as_str().into(),

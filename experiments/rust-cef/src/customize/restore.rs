@@ -124,9 +124,10 @@ pub(super) fn reset(root: &Path, backup: &Path) -> io::Result<()> {
         fs::write(next.join(name), text)?;
     }
     let mut default = serde_json::to_value(crate::preferences::Preferences::default())?;
-    let base = serde_json::to_value(crate::preferences::read(root)?)?;
-    if base["check_updates"].is_boolean() {
-        default["check_updates"] = base["check_updates"].clone();
+    let previous = files::read(root, &["preferences.json"], 64 * 1024).ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    if let Some(enabled) = previous.and_then(|p| p["check_updates"].as_bool()) {
+        default["check_updates"] = enabled.into();
     }
     fs::write(
         stage.path().join("preferences.json"),

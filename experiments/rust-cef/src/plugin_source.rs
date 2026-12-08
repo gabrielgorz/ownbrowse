@@ -5,6 +5,7 @@ use std::{
     io::{Read, Seek},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 use url::Url;
@@ -197,6 +198,9 @@ fn fetch_with(
 }
 
 pub(crate) fn fetch(url: &str) -> Result<ApprovedPlugin> {
+    // A canceled review can leave its anonymous transport winding down.
+    static FETCH: Mutex<()> = Mutex::new(());
+    let _fetch = FETCH.try_lock().map_err(|_| DOWNLOAD)?;
     let staging = tempfile::tempdir().map_err(|_| DOWNLOAD)?;
     let runner = Runner {
         git: git_path()?,
@@ -232,8 +236,13 @@ pub(crate) fn mock_fetch(url: &str, version: &str, css: &[u8]) -> Result<Approve
             Ok(Vec::new())
         }
         ["--git-dir=repo", "ls-tree", "-rlz", "HEAD"] => Ok(format!(
-            "100644 blob {m} {}\tplugin.json\0100644 blob {c} {}\ttheme.css\0",
+            concat!(
+                "100644 blob {} {}\tplugin.json\0",
+                "100644 blob {} {}\ttheme.css\0"
+            ),
+            m,
             manifest.len(),
+            c,
             css.len()
         )
         .into_bytes()),

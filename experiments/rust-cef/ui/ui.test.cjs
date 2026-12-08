@@ -1675,7 +1675,7 @@ test("Git plugin review shows the source, approves only on click and cancels whe
   assert.equal(installed, false);
   await get("#plugin-approve").events.click();
   assert.ok(installed);
-  assert.ok(calls.some(call => call.op === "approve" && call.hash === "a".repeat(64)));
+  assert.ok(calls.some(call => call.op === "approve" && call.hash === "a".repeat(64) && call.git_origin === source));
 
   const [, , update, revoke] = get("#plugin-installed").children[0].children;
   update.events.click();

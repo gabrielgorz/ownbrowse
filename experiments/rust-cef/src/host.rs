@@ -1029,7 +1029,12 @@ fn command(action: Action) -> Result<String, &'static str> {
         match action {
             #[cfg(target_os="macos")]
             Action::MacWindowButtons{..}|Action::MacFullscreen{..} => unreachable!(),
-            Action::State {} => return lab.shell_state(),
+            Action::State {} => {
+                DATA_DIR.with_borrow(|root| {
+                    if let Some(root) = root { refresh_open_boosts(lab,root); }
+                });
+                return lab.shell_state();
+            }
             Action::UiUpdateReady {} => {
                 if let Some(root) = DATA_DIR.with_borrow(Clone::clone) {
                     crate::ui_update::ready(&root).map_err(|_| "Cannot confirm UI update")?;
@@ -1068,7 +1073,6 @@ fn command(action: Action) -> Result<String, &'static str> {
                 let pause_plugins=matches!(request, crate::customize::Request::Factory{enabled:true});
                 let result=crate::customize::handle(&root, request).map_err(|_| "Could not apply interface customization")?;
                 if pause_plugins { plugin_host::clear(); }
-                refresh_open_boosts(lab,&root);
                 let mut state:serde_json::Value=serde_json::from_str(&result).map_err(|_| "Invalid customization state")?;
                 match crate::customize::effective_preferences(&root) {
                     Ok(prefs) => {
@@ -1977,7 +1981,7 @@ wrap_keyboard_handler! {
 }
 
 wrap_client! {
-    struct LabClient { router: Option<Arc<BrowserSideRouter>>, private: bool, permissions: Option<PermissionRoute>, downloads: Option<crate::downloads::Downloads> }
+    struct LabClient { router: Option<Arc<BrowserSideRouter>>, private: bool, permissions: Option<PermissionRoute>, downloads: Option<crate::downloads::Downloads>, identity: Option<(String, String)> }
     impl Client {
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
             self.router.is_none().then(crate::page_tools::PageMenu::new)
@@ -1986,7 +1990,7 @@ wrap_client! {
             Some(PagePaletteKeys::new())
         }
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
-            Some(Lifetime::new(self.router.clone(), self.permissions.as_ref().map(|route| route.0.clone())))
+            Some(Lifetime::new(self.router.clone(), self.permissions.as_ref().map(|route| route.0.clone()), self.identity.clone()))
         }
         fn request_handler(&self) -> Option<RequestHandler> {
             Some(Navigation::new(self.router.clone(), self.permissions.as_ref().map(|route| route.0.clone())))
@@ -2261,13 +2265,18 @@ wrap_task! {
 }
 
 wrap_life_span_handler! {
-    struct Lifetime { router: Option<Arc<BrowserSideRouter>>, permissions: Option<Rc<crate::permissions::State>> }
+    struct Lifetime { router: Option<Arc<BrowserSideRouter>>, permissions: Option<Rc<crate::permissions::State>>, identity: Option<(String, String)> }
     impl LifeSpanHandler {
         fn on_before_popup(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _id: i32, url: Option<&CefString>, _name: Option<&CefString>, disposition: WindowOpenDisposition, _gesture: i32, _features: Option<&PopupFeatures>, _info: Option<&mut WindowInfo>, _client: Option<&mut Option<Client>>, _settings: Option<&mut BrowserSettings>, _extra: Option<&mut Option<DictionaryValue>>, _no_js: Option<&mut i32>) -> i32 {
             if self.router.is_none() { queue_site_popup(browser.as_deref(), url, disposition); }
             1
         }
-        fn on_after_created(&self, _browser: Option<&mut Browser>) { BROWSERS.set(BROWSERS.get() + 1); }
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            BROWSERS.set(BROWSERS.get() + 1);
+            if let (Some(browser), Some((ua, url))) = (browser, &self.identity) {
+                product_settings::set_identity(browser, ua, url);
+            }
+        }
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser.as_ref() { crate::favicons::forget(browser.identifier()); }
             if let (Some(broker), Some(browser)) = (&self.permissions, browser.as_ref()) {
@@ -2314,11 +2323,8 @@ wrap_window_delegate! {
             if let Some(height)=height { *height=50.0; return 1; }
             0
         }
-        #[cfg(target_os="macos")]
         fn can_resize(&self, _window: Option<&mut Window>) -> i32 { 1 }
-        #[cfg(target_os="macos")]
         fn can_maximize(&self, _window: Option<&mut Window>) -> i32 { 1 }
-        #[cfg(target_os="macos")]
         fn can_minimize(&self, _window: Option<&mut Window>) -> i32 { 1 }
         #[cfg(target_os="macos")]
         fn on_window_fullscreen_transition(&self, window:Option<&mut Window>,completed:i32) {
@@ -2376,11 +2382,13 @@ wrap_window_delegate! {
             if BROWSERS.get() == 0 { quit_message_loop(); }
         }
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
-            LAB.with_borrow(|lab| {
-                if lab.as_ref().is_some_and(|lab| lab.persist_spaces().is_err()) {
-                    eprintln!("Could not persist Ownbrowse spaces");
-                }
+            let inspectors = LAB.with_borrow(|slot| {
+                let Some(lab) = slot else { return Vec::new() };
+                if lab.persist_spaces().is_err() { eprintln!("Could not persist Ownbrowse spaces"); }
+                lab.live_spaces().flat_map(|s| s.slots.iter()).filter_map(|slot|
+                    slot.live.as_ref()?.0.browser()?.host()).filter(|host| host.has_dev_tools() != 0).collect()
             });
+            for host in inspectors { host.close_dev_tools(); }
             1
         }
     }
@@ -2404,7 +2412,9 @@ fn site_view(context: &mut RequestContext, private: bool, permissions: &Permissi
     } else { None };
     #[cfg(not(feature = "native-vault"))]
     let mut extra = None;
-    browser_view_create(Some(&mut LabClient::new(None, private, Some(permissions.clone()), Some(downloads))), Some(&if url.is_empty() { "about:blank" } else { url }.into()),
+    let identity = PREFERENCES.with_borrow(|prefs| (!prefs.user_agent.is_empty()).then(|| (prefs.user_agent.clone(), url.to_owned())));
+    let initial = if url.is_empty() || identity.is_some() { "about:blank" } else { url };
+    browser_view_create(Some(&mut LabClient::new(None, private, Some(permissions.clone()), Some(downloads), identity)), Some(&initial.into()),
         Some(&BrowserSettings { background_color: product_settings::background(), ..Default::default() }), extra.as_mut(), Some(context), Some(&mut AlloyView::new()))
 }
 
@@ -2441,7 +2451,7 @@ fn open_window() -> Option<()> {
         #[cfg(not(target_os = "macos"))]
         CUSTOM_TITLE_BAR.set(p.title_bar == product_settings::TitleBar::Custom);
     });
-    let mut client = LabClient::new(Some(router), false, None, None);
+    let mut client = LabClient::new(Some(router), false, None, None, None);
     let shell = browser_view_create(Some(&mut client), Some(&SHELL_URL.into()), Some(&BrowserSettings::default()),
         None, Some(&mut shell_context), Some(&mut AlloyView::new()))?;
     let favorites = FAVORITES.with_borrow_mut(Option::take);

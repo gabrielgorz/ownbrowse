@@ -504,6 +504,48 @@ mod tests {
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     #[test]
+    fn windows_decodes_the_approved_argv_exactly() {
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn CommandLineToArgvW(line: *const u16, argc: *mut i32) -> *mut *mut u16;
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn LocalFree(memory: *mut c_void) -> *mut c_void;
+        }
+        let program = r"C:\Synthetic Path\test.exe";
+        let args = [
+            "",
+            "two words",
+            r#"foo"bar"#,
+            r#"a\"b"#,
+            "a b\\",
+            ";literal",
+        ];
+        let line = command_line(&wide(program.as_ref()).unwrap(), &args.map(String::from)).unwrap();
+        let mut count = 0;
+        let argv = unsafe { CommandLineToArgvW(line.as_ptr(), &mut count) };
+        assert!(!argv.is_null());
+        let strings: Vec<_> = unsafe { std::slice::from_raw_parts(argv, count as usize) }
+            .iter()
+            .map(|&p| {
+                let mut len = 0;
+                while unsafe { *p.add(len) } != 0 {
+                    len += 1;
+                }
+                String::from_utf16(unsafe { std::slice::from_raw_parts(p, len) }).unwrap()
+            })
+            .collect();
+        unsafe {
+            LocalFree(argv.cast());
+        }
+        assert_eq!(
+            strings,
+            [program].into_iter().chain(args).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
     fn synthetic_conpty() -> io::Result<()> {
         let root = std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
         let cmd = Path::new(&root).join("System32").join("cmd.exe");

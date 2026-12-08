@@ -52,9 +52,19 @@ pub(crate) fn logo(root: Option<&Path>) -> String {
         for (name, mime) in [("logo.svg", "image/svg+xml"), ("logo.png", "image/png")] {
             if let Ok(bytes) = crate::customize::files::read_bytes(root, &["agent", "cef-config", name], 512 * 1024) {
                 let valid = if name == "logo.svg" {
-                    std::str::from_utf8(&bytes).is_ok_and(|s| s.trim_start().starts_with("<svg"))
+                    std::str::from_utf8(&bytes).is_ok_and(|s| {
+                        let text = s.trim_start_matches('\u{feff}').trim_start();
+                        let text = if text.starts_with("<?xml") {
+                            text.split_once("?>").map_or("", |(_, rest)| rest.trim_start())
+                        } else {
+                            text
+                        };
+                        let text = text.to_ascii_lowercase();
+                        text.strip_prefix("<svg").is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_whitespace() || c == '>'))
+                            && !["<!doctype", "<!entity", "<script", "<foreignobject"].iter().any(|tag| text.contains(tag))
+                    })
                 } else {
-                    bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+                    bytes.len() > 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n")
                 };
                 if valid {
                     image = (bytes, mime);
@@ -93,6 +103,30 @@ pub(crate) fn apply_theme(context: &RequestContext, theme: &Theme) {
         Theme::Light => ColorVariant::LIGHT,
         Theme::System => ColorVariant::SYSTEM,
     }, 0);
+}
+
+wrap_task! {
+    struct LoadSite { browser: Browser, url: String }
+    impl Task {
+        fn execute(&self) {
+            if let Some(frame) = self.browser.main_frame() { frame.load_url(Some(&self.url.as_str().into())); }
+        }
+    }
+}
+
+pub(crate) fn set_identity(browser: &Browser, ua: &str, url: &str) {
+    let (Some(host), Some(params)) = (browser.host(), dictionary_value_create()) else { return };
+    // No metadata: Chromium suppresses the client hints instead of contradicting the override.
+    if params.set_string(Some(&"userAgent".into()), Some(&ua.into())) == 0 { return; }
+    let mut params = params;
+    if host.execute_dev_tools_method(0, Some(&"Emulation.setUserAgentOverride".into()), Some(&mut params)) == 0 {
+        eprintln!("Could not set the site user agent");
+        return;
+    }
+    if !url.is_empty() {
+        // Let CEF finish creating the blank browser before sending its first site navigation.
+        post_task(ThreadId::UI, Some(&mut LoadSite::new(browser.clone(), url.to_owned())));
+    }
 }
 
 wrap_resource_request_handler! {

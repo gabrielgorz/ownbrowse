@@ -59,6 +59,7 @@
   new MutationObserver(privacy).observe(get("private-indicator"), {attributes:true, attributeFilter:["hidden"]});
   let prefsKey, factory;
   function apply(next) {
+    if (document.documentElement.dataset.recovering === "true") return;
     if (next.preferences && prefsKey !== JSON.stringify(next.preferences)) {
       prefsKey = JSON.stringify(next.preferences);
       applyPreferences(next.preferences);
@@ -112,11 +113,23 @@
   get("custom-reveal").onclick = () => action("reveal");
   get("custom-clone").onclick = () => action("clone");
   get("custom-reset").onclick = () => { get("custom-confirm").hidden = false; get("custom-cancel").focus(); };
-  get("custom-cancel").onclick = () => { get("custom-confirm").hidden = true; };
-  get("custom-restore").onclick = () => { get("custom-confirm").hidden = true; return action("reset"); };
+  function finishConfirmation(op) {
+    get("custom-confirm").hidden = true;
+    if (document.documentElement.dataset.recovering === "true") {
+      delete document.documentElement.dataset.recovering;
+      void refreshPluginThemes();
+      return action(op || "state");
+    }
+    if (op) return action(op);
+  }
+  get("custom-cancel").onclick = () => finishConfirmation();
+  get("custom-restore").onclick = () => finishConfirmation("reset");
   get("custom-factory").onchange = () => action("factory", {enabled:get("custom-factory").checked});
   get("custom-undo").onclick = () => action("undo");
   function recovery() {
+    if (privacy()) return;
+    document.documentElement.dataset.recovering = "true";
+    replacePluginThemes([]);
     displayClone(null);
     sheet.replaceSync("");
     appliedCss = "";

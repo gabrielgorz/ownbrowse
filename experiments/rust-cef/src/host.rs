@@ -504,7 +504,10 @@ impl LiveSpace {
     fn wake(&mut self, window: &Window, tab: usize) -> Result<(), &'static str> {
         if self.slots[tab].live.is_none() {
             let url = self.state.urls[tab].clone();
-            self.slots[tab].live = Some(self.make_tab(window, &url)?);
+            // The shell owns the empty tab. Attach a native page only when there is a site to show.
+            if !url.is_empty() {
+                self.slots[tab].live = Some(self.make_tab(window, &url)?);
+            }
         } else if !self.info.private && let Some(browser) = self.content_browser(tab) {
             crate::page_tools::zoom::restore_current(&browser);
         }
@@ -533,12 +536,12 @@ impl LiveSpace {
     }
 
     fn new_tab(&mut self, window: &Window, page: Pin) -> Result<(), &'static str> {
-        let live = self.make_tab(window, &page.url)?;
+        let live = if page.url.is_empty() { None } else { Some(self.make_tab(window, &page.url)?) };
         self.touch_visible();
         self.state.tab = self.slots.len();
         self.state.pair = None;
         self.push_tab(page, false);
-        self.slots[self.state.tab].live = Some(live);
+        self.slots[self.state.tab].live = live;
         Ok(())
     }
 
@@ -1585,8 +1588,14 @@ fn command(action: Action) -> Result<String, &'static str> {
                 } else {
                     web_url(input)
                 }.ok_or("An HTTP(S) URL without credentials is required")?;
-                let frame = lab.content_browser(lab.active.state.tab).and_then(|b| b.main_frame()).ok_or("Page view unavailable")?;
-                navigation = Some(PageCommand::Load(frame, CefString::from(url.as_str())));
+                let tab = lab.active.state.tab;
+                if lab.active.slots[tab].live.is_some() {
+                    let frame = lab.content_browser(tab).and_then(|b| b.main_frame()).ok_or("Page view unavailable")?;
+                    navigation = Some(PageCommand::Load(frame, CefString::from(url.as_str())));
+                } else {
+                    let window = lab.window().ok_or("Window unavailable")?;
+                    lab.active.slots[tab].live = Some(lab.active.make_tab(&window, &url)?);
+                }
                 lab.active.state.urls[lab.active.state.tab] = url;
                 lab.active.slots[lab.active.state.tab].failure = None;
             }

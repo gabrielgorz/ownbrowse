@@ -1,9 +1,6 @@
 #![cfg(feature = "native-vault")]
 
-#[path = "../src/boosts.rs"]
-mod boosts;
-
-use boosts::{Proposal, Store};
+use ownbrowse_cef::boosts::{Proposal, Store};
 
 #[test]
 fn seals_the_reviewed_snapshot_for_one_exact_origin() {

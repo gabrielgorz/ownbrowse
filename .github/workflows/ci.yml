@@ -36,8 +36,8 @@ jobs:
         run: npm run selftest
       - name: "Terminal: does the native module (node-pty) work on this system? (Linux compiles it in npm ci)"
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a npx electron . --no-sandbox --probe-pty' || 'npm run probe-pty' }}
-      - name: Package app for v2 overlay smoke
-        run: npm run package -- --publish never
+      - name: Package the legacy Electron app for its v2 overlay smoke
+        run: npx --no-install electron-builder --dir --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - name: Packaged v2 overlay (offline PTY and Copilot FFI)

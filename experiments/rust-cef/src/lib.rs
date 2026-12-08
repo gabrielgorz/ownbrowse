@@ -6,7 +6,7 @@ use std::ptr;
 mod assets;
 mod customize;
 mod bookmark_import;
-mod boosts;
+pub mod boosts;
 mod archive;
 #[cfg_attr(windows, path = "agent_bridge_windows.rs")]
 mod agent_bridge;

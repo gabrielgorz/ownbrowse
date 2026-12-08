@@ -177,10 +177,11 @@ def run(app):
         assert headers["user-agent"] == js["ua"] and not re.search(r"CEF|Ownbrowse|Electron", js["ua"], re.I)
         major = re.search(r"Chrome/(\d+)\.", js["ua"])[1]
         brands = dict(re.findall(r'"([^"]+)";v="([^"]+)"', headers["sec-ch-ua"]))
-        assert brands == {b["brand"]: b["version"] for b in json.loads(js["brands"])} and brands["Chromium"] == major
+        native_brands = {b["brand"]: b["version"] for b in json.loads(js["brands"])}
+        assert native_brands["Chromium"] == major and brands == {**native_brands, "Google Chrome": major}
         assert headers["sec-ch-ua-mobile"] == "?0" and js["mobile"] == "false"
         assert json.loads(headers["sec-ch-ua-platform"]) == js["platform"] == "macOS"
-        print("PASS: inline PDF in tab with zero downloads, matching native Chromium UA and client hints in HTTP/JS")
+        print("PASS: inline PDF with zero downloads, matching Chromium version in HTTP/JS and the legacy Chrome navigation hint")
         print("PASS: zoom steps and reset, two origins on the same host, private isolation, restart, native spellcheck toggle")
 
 

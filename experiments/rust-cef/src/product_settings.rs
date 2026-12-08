@@ -204,6 +204,15 @@ wrap_resource_request_handler! {
                     && (url.scheme() == "https" || url.scheme() == "http"
                         && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
                 {
+                    if !self.custom_ua {
+                        let name = CefString::from("Sec-CH-UA");
+                        let brands = CefString::from(&request.header_by_name(Some(&name))).to_string();
+                        if !brands.is_empty() && !brands.contains("\"Google Chrome\"") {
+                            let version = cef::sys::CHROME_VERSION_MAJOR;
+                            let hints = format!("{brands}, \"Google Chrome\";v=\"{version}\"");
+                            request.set_header_by_name(Some(&name), Some(&hints.as_str().into()), 1);
+                        }
+                    }
                     let value = if DARK.load(Relaxed) { "dark" } else { "light" };
                     request.set_header_by_name(Some(&"Sec-CH-Prefers-Color-Scheme".into()), Some(&value.into()), 1);
                 }

@@ -2,7 +2,7 @@ use cef::*;
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -35,6 +35,7 @@ pub(crate) struct Download {
 }
 
 struct Entry {
+    completed_file: Option<PathBuf>,
     download: Download,
     pending: Option<BeforeDownloadCallback>,
     control: Option<DownloadItemCallback>,
@@ -57,6 +58,13 @@ impl Downloads {
             .rev()
             .map(|entry| entry.download.clone())
             .collect()
+    }
+
+    pub(crate) fn folder(&self, id: u32) -> Option<PathBuf> {
+        let entries = self.0.lock().ok()?;
+        let entry = entries.get(&id)?;
+        if entry.download.status != DownloadStatus::Complete { return None; }
+        entry.completed_file.as_ref()?.parent().map(Path::to_owned)
     }
 
     pub(crate) fn cancel(&self, id: u32) -> bool {
@@ -158,6 +166,7 @@ wrap_download_handler! {
                 }
                 entries.insert(id, Entry {
                     download: Download { id, name: name.clone(), status: DownloadStatus::AwaitingConfirmation, received_bytes: 0, total_bytes: None },
+                    completed_file: None,
                     pending: Some(callback.clone()),
                     control: None,
                 });
@@ -165,7 +174,7 @@ wrap_download_handler! {
 
             // Continue(show_dialog=1) in CEF can use the suggested path if the browser disappears.
             let mut dialog = SaveDownload::new(self.downloads.clone(), id);
-            host.run_file_dialog(FileDialogMode::SAVE, None, Some(&CefString::from(name.as_str())), None, Some(&mut dialog));
+            host.run_file_dialog(FileDialogMode::SAVE, None, Some(&CefString::from(name.as_str())), Some(&mut CefStringList::new()), Some(&mut dialog));
             1
         }
 
@@ -183,6 +192,8 @@ wrap_download_handler! {
                 } else if item.is_interrupted() != 0 {
                     entry.download.status = DownloadStatus::Interrupted;
                 } else if item.is_complete() != 0 {
+                    let path = PathBuf::from(CefString::from(&item.full_path()).to_string());
+                    entry.completed_file = path.is_absolute().then_some(path);
                     entry.download.status = DownloadStatus::Complete;
                 }
                 entry.download.received_bytes = item.received_bytes().max(0);

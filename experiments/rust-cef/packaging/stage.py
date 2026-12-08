@@ -1,5 +1,6 @@
 """Stage only the experimental host, its static UI, and CEF runtime files."""
 from pathlib import Path
+import os
 import plistlib
 import shutil
 import subprocess
@@ -24,7 +25,12 @@ if platform == "macosarm64":
         info = dict(CFBundleExecutable=executable, CFBundleIdentifier=identifier,
                     CFBundleName=executable, CFBundlePackageType="APPL",
                     CFBundleVersion="1", LSMinimumSystemVersion="13.0")
-        if identifier != bundle_id:
+        if identifier == bundle_id:
+            info.update(CFBundleURLTypes=[dict(CFBundleURLName="Web URL", CFBundleTypeRole="Viewer",
+                                               CFBundleURLSchemes=["http", "https"])],
+                        NSCameraUsageDescription="Sites you allow can use the camera.",
+                        NSMicrophoneUsageDescription="Sites you allow can use the microphone.")
+        else:
             info["LSUIElement"] = True
         with (contents / "Info.plist").open("wb") as out:
             plistlib.dump(info, out)
@@ -78,10 +84,32 @@ shutil.copy2(notices / "CREDITS.html", resources / "CEF-CREDITS.html")
 shutil.copy2(sdk / "archive.json", resources / "CEF-archive.json")
 for asset in ("index.html", "style.css", "shell.js"):
     shutil.copy2(ui / asset, resources / "ui" / asset)
+examples = here.parents[2] / "examples" / "plugins"
+for plugin in ("clock-panel", "theme-graphite", "web-shortcuts"):
+    shutil.copytree(examples / plugin, resources / "examples" / "plugins" / plugin)
 tools = resources / "toolchain"
 bridge = tools / "experiments" / "rust-cef" / "agents"
 bridge.mkdir(parents=True)
+if os.environ.get("OWNBROWSE_PACKAGE_NODE") == "1":
+    node = Path(subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip())
+    expected = {"macosarm64": "darwin-arm64", "linux64": "linux-x64", "windows64": "win32-x64"}[platform]
+    actual = subprocess.check_output([node, "-p", "process.platform + '-' + process.arch"], text=True).strip()
+    if actual != expected:
+        sys.exit(f"Cannot package {actual} Node for {expected}")
+    notice = next((p for p in (node.parent / "LICENSE", node.parent.parent / "LICENSE")
+                   if p.is_file() and "Node.js" in p.read_text(encoding="utf-8")), None)
+    if not notice:
+        sys.exit("Node distribution LICENSE missing")
+    helper = tools / ("node.exe" if platform == "windows64" else "node")
+    shutil.copy2(node, helper)
+    shutil.copy2(notice, tools / "Node-LICENSE.txt")
+    if platform == "macosarm64":
+        subprocess.run(["codesign", "--force", "--sign", "-", str(helper)], check=True)
 shutil.copy2(here.parent / "agents" / "bridge.cjs", bridge)
+updates = tools / "experiments" / "rust-cef" / "updates"
+updates.mkdir(parents=True)
+for source in ("cli.cjs", "source.cjs", "rules.cjs", "packages.cjs", "install-file.cjs"):
+    shutil.copy2(here.parent / "updates" / source, updates)
 agent_core = tools / "src" / "main"
 agent_core.mkdir(parents=True)
 for source in ("agenthost.js", "agent.js", "terminals.js", "seals.js", "i18n.js"):

@@ -17,10 +17,12 @@
         <button id="new-tab" type="button" aria-disabled="true" aria-label="New tab" title="New tab">+</button>
         <button id="new-private-tab" type="button" aria-disabled="true" data-tr>New private tab</button>
         <button id="downloads" type="button" aria-expanded="false" aria-controls="downloads-panel" disabled data-tr>Downloads</button>
+        <button id="plugin-close" type="button" hidden data-tr>Close plugin panel</button>
+        <button id="pin-tab" type="button" aria-disabled="true" aria-pressed="false" aria-label="Pin active tab" title="Pin active tab">📌</button>
         <button id="close-tab" type="button" aria-disabled="true" aria-label="Close active tab" title="Close active tab">×</button>
         <button id="reopen-tab" type="button" aria-label="Reopen closed tab" title="Reopen closed tab" disabled>↶</button>
         <button id="split" type="button" aria-pressed="false" aria-disabled="true" data-tr>Split</button>
-        <button id="favorites" type="button" aria-expanded="false" aria-controls="favorites-panel" disabled data-tr>Favorites</button>
+        <button id="favorites" type="button" aria-expanded="false" aria-controls="favorites-panel" aria-label="Favorites" title="Favorites" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg></button>
         <button id="sessions" type="button" aria-expanded="false" aria-controls="sessions-panel" disabled data-tr>Saved spaces</button>
         <button id="settings" type="button" aria-expanded="false" aria-controls="settings-panel" disabled data-tr>Settings</button>
         <button id="agent" type="button" aria-expanded="false" aria-controls="agent-panel" hidden disabled data-tr>Agent</button>
@@ -32,16 +34,21 @@
       <button id="back" class="nav-icon" type="button" title="Back" aria-label="Back" disabled>←</button>
       <button id="forward" class="nav-icon" type="button" title="Forward" aria-label="Forward" disabled>→</button>
       <button id="reload" class="nav-icon" type="button" title="Reload" aria-label="Reload" disabled>↻</button>
+      <button id="palette-button" type="button" aria-haspopup="dialog" aria-controls="palette" aria-expanded="false" disabled data-tr>Command bar</button>
       <label for="address" class="visually-hidden" data-tr>Page address</label>
       <input id="address" type="text" autocomplete="off" spellcheck="false"
         placeholder="Enter a URL or search" aria-describedby="status" readonly>
       <button id="go" type="submit" aria-disabled="true" data-tr>Go</button>
+      <span id="plugin-message" role="status" hidden></span>
       <span id="private-indicator" hidden data-tr>Private tab</span>
       <span id="status" role="status">Connecting to CEF…</span>
     </form>
   </header>
   <div class="workspace">
-    <aside id="tabs-sidebar" class="workspace-panel" aria-label="Tabs" hidden></aside>
+    <aside id="tabs-sidebar" class="workspace-panel" aria-label="Tabs" hidden>
+      <span id="pinned-label" data-tr>Pinned tabs</span>
+      <div id="pinned-tabs" class="controls" role="group" aria-label="Pinned tabs"></div>
+    </aside>
     <aside id="settings-panel" class="workspace-panel" aria-labelledby="settings-heading" hidden>
       <h2 id="settings-heading" data-tr>Settings</h2>
       <form id="settings-form">
@@ -63,12 +70,61 @@
             <option value="en">English</option>
             <option value="pt-BR">Português (Brasil)</option>
           </select>
+          <label for="pref-agent_provider" data-tr>AI command-line provider</label>
+          <select id="pref-agent_provider">
+            <option value="auto" data-tr>Automatic</option><option value="codex">Codex CLI</option>
+            <option value="claude">Claude Code</option><option value="copilot">GitHub Copilot CLI</option>
+            <option value="gemini">Gemini CLI</option><option value="off" data-tr>Off</option>
+          </select>
           <label for="pref-search" data-tr>Search URL (use %s for the query)</label>
           <input id="pref-search" type="text" spellcheck="false" required>
           <button type="submit" data-tr>Save settings</button>
         </fieldset>
       </form>
+      <button id="settings-terminal" type="button" disabled data-tr>Terminal profiles</button>
       <p id="settings-status" role="status"></p>
+      <details id="site-permissions">
+        <summary data-tr>Site permissions</summary>
+        <p id="site-permissions-status" role="status"></p>
+        <button type="button" id="site-permissions-forget" disabled data-tr>Forget decisions for this site</button>
+      </details>
+      <details id="plugins">
+        <summary data-tr>Local plugins</summary>
+        <button id="plugin-pick" type="button" data-tr>Choose plugin folder</button>
+        <section id="plugin-review" hidden>
+          <p id="plugin-summary"></p>
+          <ul id="plugin-permissions"></ul>
+          <code id="plugin-hash"></code>
+          <button id="plugin-approve" type="button" data-tr>Approve these files</button>
+          <button id="plugin-cancel" type="button" data-tr>Cancel</button>
+        </section>
+        <div id="plugin-installed"></div>
+        <p id="plugin-status" role="status"></p>
+      </details>
+      <details id="vault">
+        <summary data-tr>Passwords</summary>
+        <button id="vault-save" type="button" disabled data-tr>Save login from this page</button>
+        <button id="vault-fill" type="button" disabled data-tr>Fill login on this page</button>
+        <p id="vault-status" role="status"></p>
+      </details>
+      <details>
+        <summary data-tr>Browser updates</summary>
+        <button id="update-check" type="button" data-tr>Check for updates</button>
+        <button id="update-download" type="button" hidden data-tr>Download verified installer</button>
+        <button id="update-reveal" type="button" hidden data-tr>Open installer folder</button>
+        <p id="update-status" role="status"></p>
+      </details>
+      <details>
+        <summary data-tr>Site styles (Boosts)</summary>
+        <label for="boost-name" data-tr>Style name</label>
+        <input id="boost-name" maxlength="40">
+        <label for="boost-css" data-tr>Local CSS</label>
+        <textarea id="boost-css" maxlength="20000"></textarea>
+        <p id="boost-target"></p>
+        <button id="boost-approve" type="button" data-tr>Approve and reload</button>
+        <button id="boost-revoke" type="button" data-tr>Revoke and reload</button>
+        <p id="boost-status" role="status"></p>
+      </details>
     </aside>
     <aside id="agent-panel" class="workspace-panel" aria-labelledby="agent-heading" hidden>
       <h2 id="agent-heading" data-tr>Agent</h2>
@@ -94,6 +150,10 @@
     <aside id="terminal-panel" class="workspace-panel" aria-labelledby="terminal-heading" hidden>
       <h2 id="terminal-heading" data-tr>Local terminal</h2>
       <p data-tr>Basic terminal without ANSI emulation.</p>
+      <label><span data-tr>Shell profile</span> <select id="terminal-profile"></select></label>
+      <p id="terminal-review" aria-live="polite"></p>
+      <button id="terminal-approve" type="button" disabled data-tr>Approve profile</button>
+      <button id="terminal-revoke" type="button" disabled data-tr>Revoke approval</button>
       <button id="terminal-open" type="button" data-tr>Start terminal</button>
       <button id="terminal-close" type="button" data-tr>Close</button>
       <pre id="terminal-output"></pre>
@@ -146,19 +206,39 @@
       </details>
     </aside>
     <aside id="favorites-panel" class="workspace-panel" aria-labelledby="favorites-heading" tabindex="-1" hidden>
-      <h2 id="favorites-heading" data-tr>Favorites</h2>
+      <h2 id="favorites-heading" class="visually-hidden" data-tr>Favorites</h2>
       <p id="favorites-status" role="status"></p>
-      <div id="favorite-actions" hidden>
-        <button id="save-current-page" type="button" data-tr>Save current page</button>
-        <form id="favorite-new-folder">
-          <input id="favorite-folder-name" maxlength="100" aria-label="Folder name" placeholder="Folder name" required>
-          <button type="submit" data-tr>New folder</button>
-        </form>
-      </div>
       <div id="favorites-content"></div>
+      <div id="favorite-root-drop" hidden data-tr>Root folder</div>
+      <details id="favorite-manage">
+        <summary data-tr>Manage favorites</summary>
+        <div id="favorite-actions" hidden>
+          <button id="save-current-page" type="button" data-tr>Save current page</button>
+          <form id="favorite-new-folder">
+            <input id="favorite-folder-name" maxlength="100" aria-label="Folder name" placeholder="Folder name" required>
+            <button type="submit" data-tr>New folder</button>
+          </form>
+        </div>
+        <button id="import-favorites" type="button" data-tr>Import a bookmarks export</button>
+        <div id="import-preview" hidden>
+          <p id="import-summary" role="status"></p>
+          <button id="import-confirm" type="button" data-tr>Confirm import</button>
+          <button id="import-cancel" type="button" data-tr>Cancel</button>
+        </div>
+      </details>
     </aside>
     <aside id="sessions-panel" class="workspace-panel" aria-labelledby="sessions-heading" tabindex="-1" hidden>
       <h2 id="sessions-heading" data-tr>Saved spaces</h2>
+      <section id="live-spaces" aria-labelledby="live-spaces-heading" hidden>
+        <h3 id="live-spaces-heading" data-tr>Open spaces</h3>
+        <div id="space-list"></div>
+        <form id="create-space">
+          <label for="space-name" data-tr>Space name</label>
+          <input id="space-name" maxlength="80" required>
+          <label><input id="space-private" type="checkbox"> <span data-tr>Private space</span></label>
+          <button type="submit" data-tr>Create space</button>
+        </form>
+      </section>
       <button id="save-session" type="button" data-tr>Save open tabs</button>
       <p id="sessions-status" role="status"></p>
       <div id="sessions-content"></div>
@@ -178,5 +258,12 @@
       </section>
     </main>
   </div>
+  <dialog id="palette" aria-label="Command bar">
+    <input id="palette-input" type="text" role="combobox" aria-label="Search, type an address or a command"
+      aria-autocomplete="list" aria-controls="palette-list" aria-expanded="true" autocomplete="off" spellcheck="false"
+      placeholder="Search, type an address or a command" maxlength="2048">
+    <ul id="palette-list" role="listbox" aria-label="Results"></ul>
+    <p id="palette-empty" role="status" hidden data-tr>No matching results.</p>
+  </dialog>
 </body>
 </html>

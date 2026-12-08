@@ -172,12 +172,13 @@ pub enum Edit {
         parent: String,
         index: usize,
     },
+    RenameFolder { id: String, name: String },
     Remove {
         node: Node,
     },
     UpdateItem {
         url: String,
-        title: String,
+        title: Option<String>,
         icon: Option<String>,
     },
     Move {
@@ -256,6 +257,12 @@ pub fn apply(snapshot: &Value, change: Edit) -> io::Result<Value> {
             let entry = json!({"id": id, "name": name, "parent": parent});
             insert(&mut next, "folders", entry, &parent, index)?;
         }
+        Edit::RenameFolder { id, name } => {
+            let name = name.trim();
+            if name.is_empty() || name.encode_utf16().count() > 100 { return Err(invalid()); }
+            let (_, _, index) = locate(&next, &Node::Folder { id })?;
+            next["folders"][index]["name"] = json!(name);
+        }
         Edit::Remove { node } => {
             let (list, _, index) = locate(&next, &node)?;
             next[list].as_array_mut().unwrap().remove(index);
@@ -285,8 +292,10 @@ pub fn apply(snapshot: &Value, change: Edit) -> io::Result<Value> {
         Edit::UpdateItem { url, title, icon } => {
             let (_, _, index) = locate(&next, &Node::Item { url })?;
             let entry = next["items"][index].as_object_mut().unwrap();
-            entry.insert("title".into(), json!(title));
-            entry.insert("customTitle".into(), json!(true));
+            if let Some(title) = title {
+                entry.insert("title".into(), json!(title));
+                entry.insert("customTitle".into(), json!(true));
+            }
             match icon {
                 Some(icon) => {
                     entry.insert("icon".into(), json!(icon));
@@ -371,6 +380,16 @@ pub fn save_copy(source: &Path, controlled_dir: &Path, edited: &Value) -> io::Re
     Ok(())
 }
 
+pub(crate) fn save_local(root: &Path, snapshot: &Value) -> io::Result<()> {
+    validate_value(snapshot)?;
+    let path = root.join("favorites-imported.json");
+    let mut file = tempfile::NamedTempFile::new_in(root)?;
+    serde_json::to_writer(&mut file, &snapshot).map_err(io::Error::other)?;
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::load;
@@ -391,6 +410,11 @@ mod tests {
             "folders": [{"id":"f1","name":"Folder","parent":"","imported":true}],
             "items": [{"url":"https://example.test/old","title":"Old","t":3}]
         });
+        let renamed_folder = edit(&original, json!({"op":"renameFolder","id":"f1","name":"Work"})).unwrap();
+        assert_eq!(renamed_folder["folders"][0], json!({"id":"f1","name":"Work","parent":"","imported":true}));
+        assert!(edit(&original, json!({"op":"renameFolder","id":"f1","name":" "})).is_err());
+        let icon_only = edit(&original, json!({"op":"updateItem","url":"https://example.test/old","title":null,"icon":"star"})).unwrap();
+        assert_eq!(icon_only["items"][0],json!({"url":"https://example.test/old","title":"Old","t":3,"icon":"star"}));
         let added = edit(&original, json!({"op":"addItem","url":"https://example.test/new","title":"New","t":5,"parent":"","index":1})).unwrap();
         assert_eq!(added["folders"][0]["order"], 0);
         assert_eq!(added["items"][1]["order"], 1);

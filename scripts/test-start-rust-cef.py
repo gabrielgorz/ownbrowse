@@ -36,6 +36,7 @@ class LauncherTest(unittest.TestCase):
                 pin, build, stage, app = run.call_args_list
                 self.assertEqual(pin.args[0][2:], [sdk, local])
                 self.assertEqual(build.args[0][:5], ["cargo", "build", "--locked", "--release", "--target"])
+                self.assertIn("native-vault", build.args[0])
                 if system == "Linux":
                     self.assertEqual(build.kwargs["env"]["RUSTFLAGS"], "-C link-arg=-Wl,-rpath,$ORIGIN")
                     linker = Path(build.kwargs["env"]["CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"])

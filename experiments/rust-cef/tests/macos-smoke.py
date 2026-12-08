@@ -31,6 +31,15 @@ class Fixture(http.server.BaseHTTPRequestHandler):
           addEventListener('resize',measure);
           setInterval(measure, 100);
         }
+        if (location.pathname === '/boost-proof') {
+          setTimeout(() => {
+            const applied = getComputedStyle(document.documentElement).getPropertyValue('--ob-proof').trim() === 'verified';
+            fetch(applied ? '/boost-active' : '/boost-inactive');
+          }, 250);
+        }
+        if (location.pathname === '/space-cookie') {
+          fetch(document.cookie.includes('normal_test=1') ? '/space-leak' : '/space-isolated');
+        }
         if (location.pathname === '/private-test') {
           fetch(document.cookie.includes('normal_test=1') ? '/private-leak' : '/private-isolated');
         }
@@ -83,7 +92,13 @@ const base = __FIXTURE_BASE__;
  const changed=await request('set_preferences',{...prefs,theme:'light',search:base+'/search?q=%s'});
  if(changed.theme!=='light') throw Error('preferences not accepted');
  if(!(await request('terminal_state',{})).available) throw Error('fixture terminal unavailable');
- await request('terminal_open',{});
+ const [shellProfile] = await request('terminal_profiles',{});
+ if(!shellProfile?.installed || shellProfile.approved) throw Error('fixture profile not reviewable');
+ let denied = false;
+ try { await request('terminal_open',{profile:shellProfile.id}); } catch { denied = true; }
+ if(!denied) throw Error('terminal opened without approval');
+ await request('terminal_approve',{profile:shellProfile.id});
+ await request('terminal_open',{profile:shellProfile.id});
  await request('terminal_write',{text:"printf '%s%s\\n' CEF-TERM- OK\n"});
  let sawTerminal=false;
  for(let n=0;n<40&&!sawTerminal;n++){
@@ -92,6 +107,8 @@ const base = __FIXTURE_BASE__;
  }
  if(!sawTerminal) throw Error('terminal command did not execute');
  await request('terminal_close',{});
+ const revoked = await request('terminal_revoke',{profile:shellProfile.id});
+ if(revoked.some(p=>p.approved)) throw Error('terminal approval survived revocation');
  const favorites = await request('favorites', {});
  const saved = favorites?.items?.[0];
  if(favorites?.format!=='ownbrowse-cef-favorites-v1' || favorites?.folders?.[0]?.name!=='Reading'
@@ -101,20 +118,32 @@ const base = __FIXTURE_BASE__;
     || sessions.spaces[0].pinnedTabs[0].url!==base+'/first'
     || sessions.spaces[0].tabs[0].url!==base+'/second') throw Error('bad imported session');
  const restored=await request('restore_session',{space:7});
- if(restored.urls.length!==4 || restored.tab!==3 || restored.navigation[2].url!=='') throw Error('session did not restore lazily');
+ if(restored.urls.length!==4 || restored.tab!==3 || restored.navigation[2].url!==''
+    || restored.pinned_tabs.join()!=='false,false,true,false') throw Error('session did not restore lazily');
  await observe(state=>state.navigation[3].url===base+'/second' && state.navigation[2].url==='');
  await request('select',{tab:2});
  await observe(state=>state.navigation[2].url===base+'/first');
- await request('close_tab',{tab:3});
+ if((await request('close_tab',{tab:2})).pinned_tabs.some(Boolean)) throw Error('pin leaked into another slot');
+ let archivedPin=false;
+ try { await request('reopen_tab',{}); archivedPin=true; } catch {}
+ if(archivedPin) throw Error('closed pin was archived');
  await request('close_tab',{tab:2});
  await request('select',{tab:0});
  if(!start.favorites_writable) throw Error('copy not writable');
  const edited = await request('favorite_edit',{op:'updateItem',url:saved.url,title:'Edited title',icon:'note'});
  if(edited.items[0].title!=='Edited title' || edited.items[0].icon!=='note') throw Error('favorite edit not confirmed');
- for(const action of [['navigate',{url:'file:///tmp/fixture'}], ['navigate',{url:'https://user@example.test'}], ['select',{tab:2}], ['unknown',{}]]) {
+ for(const action of [['navigate',{url:'file:///tmp/fixture'}], ['navigate',{url:'https://user@example.test'}], ['select',{tab:2}], ['set_tab_pinned',{tab:2,pinned:true}], ['set_tab_pinned',{tab:0,pinned:true}], ['unknown',{}]]) {
   let bad=false; try {await request(...action)} catch {bad=true}
   if(!bad) throw Error('bad request accepted');
  }
+ await request('navigate',{url:saved.url});
+ await observe(state=>state.navigation[0].url===saved.url);
+ await request('navigate',{url:base+'/boost-proof'});
+ await observe(state=>state.navigation[0].url===base+'/boost-proof');
+ await request('approve_boost',{name:'Fixture',url:base+'/boost-proof',css:'html { --ob-proof: verified; }'});
+ await new Promise(resolve=>setTimeout(resolve,800));
+ await request('revoke_boost',{name:'Fixture',url:base+'/boost-proof'});
+ await new Promise(resolve=>setTimeout(resolve,800));
  await request('navigate',{url:saved.url});
  await observe(state=>state.navigation[0].url===saved.url);
  await request('set_note',{url:saved.url,text:'<b>Note is plain text</b>'});
@@ -143,22 +172,38 @@ const base = __FIXTURE_BASE__;
  if(third.tab!==2 || third.urls.length!==3 || third.navigation.length!==3) throw Error('third tab was not created');
  await request('navigate',{url:base+'/third'});
  await observe(state=>state.navigation[2].url===base+'/third');
+ if(!(await request('set_tab_pinned',{tab:2,pinned:true})).pinned_tabs[2]) throw Error('pin not set');
+ if((await request('set_tab_pinned',{tab:2,pinned:false})).pinned_tabs[2]) throw Error('pin not cleared');
  const closed=await request('close_tab',{tab:2});
  if(closed.urls.length!==2 || closed.tab>=2) throw Error('third tab did not close');
  const reopened=await request('reopen_tab',{});
  if(reopened.urls.length!==3) throw Error('tab did not reopen');
  await observe(state=>state.navigation[2].url===base+'/third');
  await request('close_tab',{tab:2});
+ const normalSpace=(await request('state',{})).active_space;
+ const separate=await request('create_space',{name:'Fixture space',private:false});
+ if(separate.active_space===normalSpace || separate.urls.length!==1) throw Error('normal space did not start fresh');
+ await request('navigate',{url:base+'/space-cookie'});
+ await observe(state=>state.navigation[0].url===base+'/space-cookie');
+ await new Promise(resolve=>setTimeout(resolve,250));
+ await request('switch_space',{space:normalSpace});
+ await request('delete_space',{space:separate.active_space});
  const privateTab=await request('new_private_tab',{});
- if(privateTab.tab!==2 || !privateTab.private_tabs[2]) throw Error('private tab is not marked');
+ if(privateTab.active_space===normalSpace || !privateTab.private_tabs[privateTab.tab]) throw Error('private tab is not marked');
  if((await request('terminal_state',{})).available) throw Error('terminal exposed in private tab');
  await request('navigate',{url:base+'/private-test'});
- await observe(state=>state.navigation[2].url===base+'/private-test');
+ await observe(state=>state.navigation[state.tab].url===base+'/private-test');
  await new Promise(resolve=>setTimeout(resolve,200));
  if((await request('history',{query:'private-test'})).length) throw Error('private navigation in history');
- const savedSession=await request('save_session',{});
- if(savedSession.spaces[0].tabs.some(tab=>tab.url.includes('private-test'))) throw Error('private entry in saved session');
- await request('close_tab',{tab:2});
+ let pinnedPrivate=false;
+ try { await request('set_tab_pinned',{tab:privateTab.tab,pinned:true}); pinnedPrivate=true; } catch {}
+ if(pinnedPrivate) throw Error('private page was pinned');
+ await request('switch_space',{space:normalSpace});
+ await request('delete_space',{space:privateTab.active_space});
+ await request('set_tab_pinned',{tab:0,pinned:true});
+ const savedSession=(await request('save_session',{})).spaces[0];
+ if(savedSession.pinnedTabs.length!==1 || savedSession.pinnedTabs[0].url!==saved.url
+    || savedSession.tabs.some(tab=>tab.url===saved.url || tab.url.includes('private-test'))) throw Error('wrong saved pins');
  await request('search',{query:'two words & more'});
  await observe(state=>state.navigation[state.tab].url===base+'/search?q=two+words+%26+more');
  await request('select',{tab:0});
@@ -202,7 +247,7 @@ const base = __FIXTURE_BASE__;
  await request('navigate',{url:base+'/done'});
 })();
 '''.replace('__FIXTURE_BASE__', json.dumps(url)))
-    log = (p/'host.log').open('w+')
+    log = (p/'host.log').open('w+',errors='replace')
     started=time.perf_counter()
     fixture_env = {key:value for key,value in os.environ.items() if key not in {'ENV','BASH_ENV','ZDOTDIR'}}
     proc = subprocess.Popen([binary], env={**fixture_env,'HOME':str(fixture_home),'OWNBROWSE_CEF_UI_DIR':tmp,
@@ -222,6 +267,8 @@ const base = __FIXTURE_BASE__;
         if '/first' in arrival: print('ms until first HTTP fixture request', round((arrival['/first']-started)*1000,1))
         assert all('--seatbelt-client=' in r for r in renderer), renderer
         assert renderer and all('--no-sandbox' not in r for r in renderer)
+        assert '/space-isolated' in hits and '/space-leak' not in hits
+        assert '/boost-active' in hits and '/boost-inactive' in hits[hits.index('/boost-active') + 1:]
         assert '/done' in hits and '/second' in hits and '/site-undefined-undefined' in hits and '/blocked' not in hits and '/wrong-shell' not in hits
         assert hits.count('/landing') >= 2, 'reload did not reach fixture'
         assert '/third' in hits, 'third tab did not reach fixture'
@@ -261,5 +308,7 @@ const base = __FIXTURE_BASE__;
         assert json.loads((p/'snapshot'/'favorites.json').read_text())['items'][0]['title'] == 'Saved page'
         assert 'Edited title' in (copy/'favorites-edited.json').read_text()
         assert json.loads((data/'preferences.json').read_text())['theme'] == 'light'
-        assert 'private-test' not in (data/'spaces'/'session-v1.json').read_text()
+        persisted = (data/'spaces'/'session-v1.json').read_text()
+        assert 'private-test' not in persisted
+        assert [pin['url'] for pin in json.loads(persisted)['spaces'][0]['pinnedTabs']] == [url+'/first']
         assert not list(p.glob('ownbrowse-cef-*')), 'temporary CEF profile remains'

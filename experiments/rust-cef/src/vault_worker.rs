@@ -5,7 +5,8 @@ use crate::{
     vault::{Error as VaultError, Login, SealOpen, Vault},
     vault_native::NativeVault,
 };
-use ring::digest::{SHA256, digest};
+use crate::{vault::Entry, vault_csv};
+use serde::Serialize;
 use std::{
     io,
     path::PathBuf,
@@ -13,16 +14,31 @@ use std::{
     thread,
 };
 
+#[derive(Clone, Serialize)]
+pub(crate) struct Summary {
+    pub id: String,
+    pub origin: String,
+    pub username: String,
+}
+
 pub(crate) enum Operation {
+    List,
+    Inspect(String, Login),
     Save(String, Login),
-    Fetch(String),
-    Delete(String),
+    Fetch(String, String),
+    Delete(String, String),
+    Edit(String, String, String, String, Option<String>),
+    Preview(PathBuf),
+    Import(Vec<(String, Login)>),
+    Export(PathBuf),
 }
 
 pub(crate) enum Outcome {
-    Saved,
+    Listed(Vec<Summary>),
+    Offer(Option<(Login, bool)>),
+    Done,
     Fetched(Option<Login>),
-    Deleted(bool),
+    Preview(vault_csv::Preview),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -108,19 +124,44 @@ impl VaultWorker {
 }
 
 fn execute(vault: &Vault<'_>, operation: Operation) -> Result<Outcome, VaultError> {
-    let origin = match &operation {
-        Operation::Save(origin, _) | Operation::Fetch(origin) | Operation::Delete(origin) => origin,
-    };
-    let id: String = digest(&SHA256, origin.as_bytes())
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
     match operation {
-        Operation::Save(origin, login) => vault.put(&id, &origin, &login).map(|()| Outcome::Saved),
-        Operation::Fetch(origin) => vault.get(&id, &origin).map(Outcome::Fetched),
-        Operation::Delete(origin) => vault.delete(&id, &origin).map(Outcome::Deleted),
+        Operation::List => Ok(Outcome::Listed(vault.entries()?.into_iter().map(|e| Summary {
+            id: e.id, origin: e.origin, username: e.login.username.clone(),
+        }).collect())),
+        Operation::Inspect(origin, login) => {
+            let saved = account(vault, &origin, &login.username)?;
+            if saved.as_ref().is_some_and(|e| e.login.password == login.password) { return Ok(Outcome::Offer(None)); }
+            Ok(Outcome::Offer(Some((login, saved.is_some()))))
+        }
+        Operation::Save(origin, mut login) => {
+            if let Some(old) = account(vault, &origin, &login.username)? {
+                login.note = old.login.note.clone();
+                vault.put(&old.id, &origin, &login)?;
+            } else { vault.import(vec![(origin, login)])?; }
+            Ok(Outcome::Done)
+        }
+        Operation::Fetch(id, origin) => vault.get(&id, &origin).map(Outcome::Fetched),
+        Operation::Delete(id, origin) => {
+            if !vault.delete(&id, &origin)? { return Err(VaultError::InvalidInput); }
+            Ok(Outcome::Done)
+        }
+        Operation::Edit(id, origin, username, password, note) => {
+            if account(vault, &origin, &username)?.is_some_and(|e| e.id != id) { return Err(VaultError::InvalidInput); }
+            let mut login = vault.get(&id, &origin)?.ok_or(VaultError::InvalidInput)?;
+            login.username = username;
+            if !password.is_empty() { login.password = password; }
+            if let Some(note) = note { login.note = note; }
+            vault.put(&id, &origin, &login)?;
+            Ok(Outcome::Done)
+        }
+        Operation::Preview(path) => vault_csv::read(&path, &vault.entries()?).map(Outcome::Preview),
+        Operation::Import(rows) => vault.import(rows).map(|_| Outcome::Done),
+        Operation::Export(path) => vault_csv::export(&path, &vault.entries()?).map(|_| Outcome::Done),
     }
+}
+
+fn account(vault: &Vault<'_>, origin: &str, username: &str) -> Result<Option<Entry>, VaultError> {
+    Ok(vault.entries()?.into_iter().find(|e| e.origin == origin && e.login.username == username))
 }
 
 #[cfg(test)]
@@ -164,46 +205,31 @@ mod tests {
         let mut worker = VaultWorker::spawn(move || Ok((path, Fake))).unwrap();
         let origin = "https://fixture.test";
         let other = "https://fixture.test:444";
-        for suffix in ["first", "second"] {
-            worker
-                .submit(Operation::Save(
-                    origin.into(),
-                    Login {
-                        username: "fixture".into(),
-                        password: suffix.into(),
-                        note: String::new(),
-                    },
-                ))
-                .unwrap();
-            assert_eq!(
-                worker.submit(Operation::Fetch(origin.into())),
-                Err(SubmitError::Busy)
-            );
-            assert!(matches!(take(&mut worker), Ok(Outcome::Saved)));
+        let save = |user: &str, pass: &str| Operation::Save(origin.into(), Login {
+            username: user.into(), password: pass.into(), note: String::new()
+        });
+        for (user, pass) in [("fixture", "first"), ("second", "different"), ("fixture", "updated")] {
+            worker.submit(save(user, pass)).unwrap();
+            assert_eq!(worker.submit(Operation::List), Err(SubmitError::Busy));
+            assert!(matches!(take(&mut worker), Ok(Outcome::Done)));
         }
-        let id = "0fbd645afc1a926af4ae6945cbf6afdea471f928a53bf583ed59e4e3d9c9069c";
-        assert!(matches!(
-            Vault::new(dir.path(), &Fake).get(id, origin),
-            Ok(Some(login)) if login.password == "second"
-        ));
-        worker.submit(Operation::Fetch(other.into())).unwrap();
+        worker.submit(Operation::List).unwrap();
+        let Outcome::Listed(list) = take(&mut worker).unwrap() else { panic!() };
+        assert_eq!(list.len(), 2);
+        let id = &list.iter().find(|row| row.username == "fixture").unwrap().id;
+        worker.submit(Operation::Fetch(id.clone(), other.into())).unwrap();
         assert!(matches!(take(&mut worker), Ok(Outcome::Fetched(None))));
-        worker.submit(Operation::Fetch(origin.into())).unwrap();
-        assert!(
-            matches!(take(&mut worker), Ok(Outcome::Fetched(Some(login))) if login.password == "second")
-        );
-        assert!(worker.take().is_none());
-        for expected in [true, false] {
-            worker.submit(Operation::Delete(origin.into())).unwrap();
-            assert!(matches!(take(&mut worker), Ok(Outcome::Deleted(value)) if value == expected));
-        }
+        worker.submit(Operation::Fetch(id.clone(), origin.into())).unwrap();
+        assert!(matches!(take(&mut worker), Ok(Outcome::Fetched(Some(login))) if login.password == "updated"));
+        worker.submit(Operation::Delete(id.clone(), origin.into())).unwrap();
+        assert!(matches!(take(&mut worker), Ok(Outcome::Done)));
     }
 
     #[test]
     fn unavailable_backend_fails_closed() {
         let mut worker = VaultWorker::spawn::<Fake>(|| Err(VaultError::Unavailable)).unwrap();
         worker
-            .submit(Operation::Fetch("https://fixture.test".into()))
+            .submit(Operation::List)
             .unwrap();
         assert!(matches!(take(&mut worker), Err(VaultError::Unavailable)));
     }

@@ -41,10 +41,28 @@ function matchesFormat(type, bytes) {
     case "zip": return bytes.length >= 22 &&
       [0x04034b50, 0x06054b50].includes(bytes.readUInt32LE(0));
     case "exe": {
-      if (bytes.length < 70 || bytes.readUInt16LE(0) !== 0x5a4d) return false;
+      if (bytes.length < 64 || bytes.readUInt16LE(0) !== 0x5a4d) return false;
       const pe = bytes.readUInt32LE(60);
-      return pe >= 64 && pe <= bytes.length - 6 && bytes.readUInt32LE(pe) === 0x4550 &&
-        bytes.readUInt16LE(pe + 4) === 0x8664;
+      if (pe < 64 || pe > bytes.length - 26 || bytes.readUInt32LE(pe) !== 0x4550) return false;
+      const machine = bytes.readUInt16LE(pe + 4);
+      const magic = bytes.readUInt16LE(pe + 24);
+      if (!((machine === 0x014c && magic === 0x10b) || (machine === 0x8664 && magic === 0x20b))) return false;
+      const count = bytes.readUInt16LE(pe + 6);
+      const optional = bytes.readUInt16LE(pe + 20);
+      const table = pe + 24 + optional;
+      if (!count || optional < 64 || table + 40 * count > bytes.length) return false;
+      let overlay = table + 40 * count;
+      for (let section = table; section < table + 40 * count; section += 40) {
+        const size = bytes.readUInt32LE(section + 16);
+        const start = bytes.readUInt32LE(section + 20);
+        if (size) overlay = Math.max(overlay, start + size);
+      }
+      // NSIS stores its firstheader after the PE stub, not inside a section.
+      return overlay <= bytes.length - 28 && bytes.readUInt32LE(overlay + 4) === 0xdeadbeef &&
+        bytes.toString("latin1", overlay + 8, overlay + 20) === "NullsoftInst" &&
+        bytes.readUInt32LE(overlay + 20) > 0 &&
+        bytes.readUInt32LE(overlay + 24) > 28 &&
+        bytes.readUInt32LE(overlay + 24) <= bytes.length - overlay;
     }
     case "dmg": return bytes.length >= 512 && bytes.toString("latin1", bytes.length - 512, bytes.length - 508) === "koly";
     case "deb": return bytes.subarray(0, 22).equals(Buffer.from("!<arch>\ndebian-binary "));
@@ -62,4 +80,4 @@ function verifyCandidate(input) {
     matchesFormat(update.type, bytes) && createHash("sha256").update(bytes).digest("hex") === update.sha256;
 }
 
-module.exports = { selectUpdate, verifyCandidate };
+module.exports = { isVersion, isNewer, matchesFormat, selectUpdate, verifyCandidate };

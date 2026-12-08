@@ -20,7 +20,7 @@ const vm = require("node:vm");
 const tick = () => new Promise(setImmediate);
 
 function hostState(tab, split, urls) {
-  return { tab, split, urls, private_tabs: urls.map(() => false), navigation: urls.map(url => ({ url: url ?? "", back: false, forward: false })) };
+  return { tab, split, urls, private_tabs: urls.map(() => false), pinned_tabs: urls.map(() => false), navigation: urls.map(url => ({ url: url ?? "", back: false, forward: false })) };
 }
 
 function launch(request, ResizeObserver, extraRequest = async () => [], preferencesRequest = async () => null, language = "en", terminalRequest = async () => null, agentRequest = async () => false) {
@@ -28,7 +28,10 @@ function launch(request, ResizeObserver, extraRequest = async () => [], preferen
   function get(selector) {
     if (!elements.has(selector)) {
       elements.set(selector, {
-        attrs: {}, events: {}, dataset: {}, append(child) { child.parent = this; }, prepend(child) { child.parent = this; }, hidden: ["#favorites-panel", "#sessions-panel", "#page-tools-panel", "#permissions-panel", "#downloads-panel", "#settings-panel", "#tabs-sidebar", "#terminal-panel", "#agent-panel"].includes(selector),
+        attrs: {}, events: {}, dataset: {}, children: [],
+        append(...nodes) { this.children.push(...nodes); for (const child of nodes) child.parent = this; },
+        prepend(child) { child.parent = this; }, before(child) { child.beforeNode = this; },
+        hidden: ["#favorites-panel", "#sessions-panel", "#page-tools-panel", "#permissions-panel", "#downloads-panel", "#settings-panel", "#tabs-sidebar", "#terminal-panel", "#agent-panel"].includes(selector),
         get firstChild() { return this.children?.[0]; },
         replaceChildren(...children) { this.children = children; },
         setAttribute(key, value) { this.attrs[key] = String(value); },
@@ -43,6 +46,8 @@ function launch(request, ResizeObserver, extraRequest = async () => [], preferen
     return {
       tag, children: [], events: {}, attrs: {}, dataset: {},
       setAttribute(key, value) { this.attrs[key] = String(value); },
+      removeAttribute(key) { delete this.attrs[key]; },
+      focus() { this.focused = true; },
       scrollIntoView() {},
       get firstChild() { return this.children[0]; },
       addEventListener(event, handle) { this.events[event] = handle; },
@@ -137,7 +142,7 @@ test("only writable favorites offer adding an observed page and creating folders
     calls.push([action, { ...payload }]);
     if (["favorites", "favorite_edit"].includes(action)) return snapshot;
     return { ...hostState(0, false, ["https://example.test/request", ""]),
-      favorites_writable: true, navigation: [{ url: "https://example.test/actual", back: true, forward: false },
+      favorites_writable: true, navigation: [{ url: "https://example.test/actual", title: "Fixture article", back: true, forward: false },
         { url: "", back: false, forward: false }] };
   });
   await tick();
@@ -145,6 +150,7 @@ test("only writable favorites offer adding an observed page and creating folders
   assert.equal(get("#favorite-actions").hidden, false);
   await get("#save-current-page").events.click();
   assert.equal(calls.at(-1)[1].url, "https://example.test/actual");
+  assert.equal(calls.at(-1)[1].title, "Fixture article");
   assert.equal(calls.at(-1)[1].op, "addItem");
   get("#favorite-folder-name").value = " Reading ";
   await get("#favorite-new-folder").events.submit({ preventDefault() {} });
@@ -273,12 +279,12 @@ test("favorites renders mixed order and nested titles, navigates, and closes wit
   assert.deepEqual(calls.at(-1), ["favorites", {}]);
   const [list] = get("#favorites-content").children;
   const entries = list.children.map(li => li.children[0]);
-  assert.deepEqual(entries.map(node => node.textContent ?? node.children[0].textContent),
+  assert.deepEqual(entries.map(node => (node.tag === "details" ? node.firstChild : node).children[1].textContent),
     [title, "Folder", "Last"]);
   assert.equal(entries[0].tag, "button");
   const nested = entries[1].children[1].children[0].children[0];
   assert.equal(nested.tag, "details");
-  assert.equal(nested.children[0].textContent, "Nested");
+  assert.equal(nested.children[0].children[1].textContent, "Nested");
   await nested.children[1].children[0].children[0].events.click();
   assert.deepEqual(calls.at(-1), ["navigate", { url: "https://child.test/" }]);
   panel.events.keydown({ key: "Escape", preventDefault() {} });
@@ -293,7 +299,7 @@ test("favorites reports a missing snapshot without changing the address draft", 
   await tick();
   get("#address").value = "draft";
   await get("#favorites").events.click();
-  assert.match(get("#favorites-status").textContent ?? "", /no imported favorites/i);
+  assert.match(get("#favorites-status").textContent ?? "", /no favorites yet/i);
   assert.equal(get("#address").value, "draft");
 });
 
@@ -417,6 +423,32 @@ test("opens a third tab, selects and closes it, and preserves a draft until the 
   assert.equal(address.value, urls[1]);
 });
 
+test("pins only a public web tab and reflects the confirmed host state", async () => {
+  let current = { ...hostState(0, false, ["https://first.test/", "https://private.test/", ""]), private_tabs: [false, true, false] };
+  const calls = [];
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    if (action === "set_tab_pinned") current.pinned_tabs[payload.tab] = payload.pinned;
+    if (action === "select") current.tab = payload.tab;
+    return structuredClone(current);
+  });
+  await tick();
+  const pin = get("#pin-tab");
+  assert.equal(pin.attrs["aria-disabled"], "false");
+  await pin.events.click();
+  assert.deepEqual(calls.at(-1), ["set_tab_pinned", { tab: 0, pinned: true }]);
+  assert.equal(pin.attrs["aria-pressed"], "true");
+  assert.equal(get("#tabs").children[0].textContent, "Pinned tab 1");
+  await pin.events.click();
+  assert.equal(pin.attrs["aria-pressed"], "false");
+  for (const tab of [1, 2]) {
+    await get("#tabs").children[tab].events.click();
+    assert.equal(pin.attrs["aria-disabled"], "true");
+    await pin.events.click();
+    assert.equal(calls.at(-1)[0], "select");
+  }
+});
+
 test("tab shortcuts respect capacity, the last tab, and extra modifiers", async () => {
   const calls = [];
   let current = hostState(0, false, [null]);
@@ -470,6 +502,8 @@ test("private tab is marked and cannot edit favorites without losing the folder 
   await get("#favorites").events.click();
   get("#favorite-folder-name").value = "Draft";
   const editor = get("#favorites-content").children[0].children[0].children[1];
+  editor.open = true;
+  editor.events.toggle();
   editor.children[1].children[0].value = "Edited title";
   await get("#new-private-tab").events.click();
   assert.deepEqual(calls.at(-1), ["new_private_tab", {}]);
@@ -618,7 +652,7 @@ test("Settings applies confirmed preferences, keeps the address draft and moves 
   get("#pref-search").value = "https://other.test/?q=%s";
   await submit();
   assert.deepEqual(calls.at(-1), ["set_preferences", {
-    theme: "dark", tab_layout: "top", language: "en", search: "https://other.test/?q=%s",
+    theme: "dark", tab_layout: "top", language: "en", search: "https://other.test/?q=%s", agent_provider: "auto",
   }]);
   assert.equal(get("html").dataset.theme, "light");
   assert.equal(get("#pref-theme").value, "light");
@@ -664,14 +698,18 @@ test("saving open tabs updates Saved spaces without opening tabs and reports hos
 
 test("terminal requires host availability, submits explicit input and stops polling behind the panel", async () => {
   const calls = [];
-  let running = false;
+  let running = false, approved = false;
+  const profile = () => [{ id: "sh-id", command: "/fixture/sh", cwd: "/fixture/home", installed: true, approved }];
   let tab = 0;
   const get = launch(async (action, payload) => {
     if (action === "select") tab = payload.tab;
     return { ...hostState(tab, false, [null, null]), private_tabs: [false, true] };
   }, undefined, undefined, undefined, "en", async (action, payload) => {
     calls.push([action, { ...payload }]);
-    if (action === "terminal_open") running = true;
+    if (action === "terminal_profiles") return profile();
+    if (action === "terminal_approve") { approved = true; return profile(); }
+    if (action === "terminal_revoke") { approved = running = false; return profile(); }
+    if (action === "terminal_open") running = approved && payload.profile === "sh-id";
     if (action === "terminal_close") running = false;
     return { available: tab === 0, text: running ? "<b>literal output</b>" : "", running };
   });
@@ -683,8 +721,15 @@ test("terminal requires host availability, submits explicit input and stops poll
   assert.equal(calls.length, 1);
   await toggle.events.click();
   assert.equal(get("#terminal-input").disabled, true);
+  assert.match(get("#terminal-review").textContent, /\/fixture\/sh.*without arguments.*\/fixture\/home/);
+  assert.equal(get("#terminal-open").disabled, true);
   await get("#terminal-open").events.click();
-  assert.deepEqual(calls.at(-1), ["terminal_open", {}]);
+  assert.equal(calls.some(([action]) => action === "terminal_open"), false);
+  await get("#terminal-approve").events.click();
+  assert.equal(calls.some(([action]) => action === "terminal_open"), false);
+  assert.equal(get("#terminal-open").disabled, false);
+  await get("#terminal-open").events.click();
+  assert.deepEqual(calls.at(-1), ["terminal_open", { profile: "sh-id" }]);
   assert.equal(get("#terminal-output").textContent, "<b>literal output</b>");
   get("#terminal-input").value = "fixture";
   await get("#terminal-form").events.submit({ preventDefault() {} });
@@ -700,6 +745,11 @@ test("terminal requires host availability, submits explicit input and stops poll
   assert.equal(calls.length, hiddenCount);
   await get("#tabs").children[0].events.click();
   await toggle.events.click();
+  await get("#terminal-revoke").events.click();
+  assert.equal(get("#terminal-open").disabled, true);
+  assert.equal(get("#terminal-input").disabled, true);
+  assert.equal(get("#terminal-approve").disabled, false);
+  assert.ok(calls.some(([action, payload]) => action === "terminal_revoke" && payload.profile === "sh-id"));
   await get("#terminal-close").events.click();
   assert.deepEqual(calls.at(-1), ["terminal_close", {}]);
   assert.equal(get("#terminal-panel").hidden, true);
@@ -813,4 +863,260 @@ test("a delayed agent availability reply cannot expose the panel in private", as
   assert.equal(get("#agent").hidden, true);
   assert.equal(get("#agent").disabled, true);
   assert.equal(get("#agent-panel").hidden, true);
+});
+
+test("bookmarks import shows the selected preview before writing", async () => {
+  const calls = [];
+  let preview = { count: 1, sample: [["Documentation", "example.test"]] };
+  const get = launch(async action => {
+    calls.push(action);
+    if (action === "import_favorites_status") return preview;
+    if (action === "confirm_import_favorites") return { format: "ownbrowse-cef-favorites-v1", folders: [], items: [] };
+    return hostState(0, false, [""]);
+  });
+  await tick();
+  await get("#import-favorites").events.click();
+  assert.match(get("#import-summary").textContent, /Documentation \(example\.test\)/);
+  assert.equal(calls.includes("confirm_import_favorites"), false);
+  await get("#import-confirm").events.click();
+  assert.equal(calls.at(-1), "confirm_import_favorites");
+  assert.equal(get("#import-preview").hidden, true);
+  preview = { count: 0, folderCount: 2, sample: [] };
+  await get("#import-favorites").events.click();
+  assert.match(get("#import-summary").textContent, /2 folders to import/);
+  assert.equal(get("#import-confirm").disabled, false);
+  await get("#import-confirm").events.click();
+  preview.folderCount = 0;
+  await get("#import-favorites").events.click();
+  assert.equal(get("#import-confirm").disabled, true);
+});
+
+test("Boosts show the origin and require an explicit approval on a normal tab", async () => {
+  const calls = [];
+  const url = "https://example.test:8443/docs";
+  let current = hostState(0, false, [url]);
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    return current;
+  });
+  await tick();
+  assert.equal(get("#boost-target").textContent, "https://example.test:8443");
+  get("#boost-name").value = "Reading";
+  get("#boost-css").value = "main { max-width: 70ch }";
+  await get("#boost-approve").events.click();
+  assert.deepEqual(calls.at(-1), ["approve_boost", { name: "Reading", url, css: "main { max-width: 70ch }" }]);
+  current = { ...current, private_tabs: [true] };
+  await get.poll();
+  const count = calls.length;
+  await get("#boost-approve").events.click();
+  assert.equal(calls.length, count);
+});
+
+test("switching live spaces resets the address draft and sending a new space requires a name", async () => {
+  const calls = [];
+  const spaces = [{ id: 1, name: "Work", private: false }, { id: 2, name: "Reading", private: false }];
+  const initial = { ...hostState(0, false, ["https://work.test/"]), spaces, active_space: 1 };
+  const next = { ...hostState(0, false, ["https://reading.test/"]), spaces, active_space: 2 };
+  const get = launch(async (action, payload) => {
+    calls.push([action, { ...payload }]);
+    return action === "switch_space" ? next : initial;
+  });
+  await tick();
+  assert.equal(get("#space-list").children[0].children[0].attrs["aria-pressed"], "true");
+  get("#address").value = "unfinished";
+  get("#address").events.input();
+  await get("#space-list").children[1].children[0].events.click();
+  assert.deepEqual(calls.at(-1), ["switch_space", { space: 2 }]);
+  assert.equal(get("#address").value, "https://reading.test/");
+  get("#space-name").value = "  ";
+  await get("#create-space").events.submit({ preventDefault() {} });
+  assert.equal(calls.at(-1)[0], "switch_space");
+  get("#space-name").value = "New";
+  get("#space-private").checked = true;
+  await get("#create-space").events.submit({ preventDefault() {} });
+  assert.deepEqual(calls.at(-1), ["create_space", { name: "New", private: true }]);
+});
+
+test("password controls submit no secret and become unavailable in private space", async () => {
+  const requests = [];
+  let current = hostState(0, false, ["https://example.test/"]);
+  const get = launch(async (action, payload) => {
+    requests.push([action, { ...payload }]);
+    if (action === "vault_state") return { available: true };
+    if (action === "vault_fill") return { accepted: true };
+    return current;
+  });
+  await tick();
+  get("#vault").open = true;
+  get("#vault").events.toggle();
+  await tick();
+  assert.equal(get("#vault-fill").disabled, false);
+  await get("#vault-fill").events.click();
+  assert.ok(requests.some(([action, payload]) => action === "vault_fill" && Object.keys(payload).length === 0));
+  current = { ...current, active_space: 2, private_tabs: [true] };
+  await get.poll();
+  assert.equal(get("#vault-fill").disabled, true);
+});
+
+test("checking for updates does not download without the separate button", async () => {
+  const calls = [];
+  const get = launch(async action => {
+    calls.push(action);
+    if (action === "update_poll") return calls.includes("update_download")
+      ? { file: "installer.dmg" } : { version: "1.0.0" };
+    return hostState(0, false, [""]);
+  });
+  await tick();
+  await get("#update-check").events.click();
+  assert.equal(calls.includes("update_download"), false);
+  assert.equal(get("#update-download").hidden, false);
+  await get("#update-download").events.click();
+  assert.match(get("#update-status").textContent, /updates\/installer\.dmg/);
+  assert.equal(get("#update-reveal").hidden, false);
+  await get("#update-reveal").events.click();
+  assert.equal(calls.at(-1), "update_reveal");
+
+});
+
+test("Arc places an open Favorites tree between pinned and regular tabs and remembers its toggle", async () => {
+  const prefs = { theme: "dark", language: "en", tab_layout: "arc", search: "https://example.test/?q=%s" };
+  let pinned = true;
+  const get = launch(async action => {
+    if (action === "favorites") return { format: "ownbrowse-cef-favorites-v1", folders: [], items: [] };
+    if (action === "set_tab_pinned") pinned = !pinned;
+    return { ...hostState(0, false, ["https://www.pinned.test/", ""]), pinned_tabs: [pinned, false] };
+  }, undefined, undefined, async (action, payload) => action === "preferences" ? prefs : payload);
+  await tick();
+  const panel = get("#favorites-panel"), toggle = get("#favorites");
+  assert.equal(panel.hidden, false);
+  assert.equal(toggle.attrs["aria-expanded"], "true");
+  assert.deepEqual(get("#tabs-sidebar").children.slice(-3), [toggle, panel, get("#tabs")]);
+  const [pin] = get("#pinned-tabs").children;
+  assert.equal(pin.attrs["aria-label"], "Pinned tab 1 · pinned.test");
+  assert.equal(get("#tabs").children.length, 1);
+  await get("#pin-tab").events.click();
+  assert.deepEqual(get("#pinned-tabs").children, []);
+  assert.equal(get("#tabs").firstChild, pin);
+  await toggle.events.click();
+  get("#settings").events.click();
+  async function layout(value) {
+    get("#pref-tab_layout").value = value;
+    await get("#settings-form").events.submit({ preventDefault() {} });
+  }
+  await layout("top");
+  assert.equal(toggle.beforeNode, get("#sessions"));
+  assert.equal(panel.beforeNode, get("#sessions-panel"));
+  assert.equal(panel.hidden, true);
+  await layout("arc");
+  assert.equal(toggle.attrs["aria-expanded"], "false");
+  await toggle.events.click();
+  assert.equal(panel.hidden, false);
+});
+
+test("favorite editors preserve automatic titles, rename folders, and keep keyboard focus after a move", async () => {
+  const url = "https://www.site.test", page = { url, title: "www.site.test/long/imported/path", t: 0 };
+  const folder = { id: "f1", parent: "", name: "Books", order: 0 };
+  const nested = { id: "f2", parent: "f1", name: "Next" };
+  const snapshot = { format: "ownbrowse-cef-favorites-v1", folders: [folder, nested], items: [page] };
+  const edits = [];
+  const get = launch(async (action, payload) => {
+    if (action === "favorite_edit") {
+      edits.push(JSON.parse(JSON.stringify(payload)));
+      if (payload.op === "move") page.folder = payload.parent;
+      if (payload.op === "updateItem") page.icon = payload.icon;
+      if (payload.op === "renameFolder") folder.name = payload.name;
+    }
+    if (["favorites", "favorite_edit"].includes(action)) return structuredClone(snapshot);
+    return { ...hostState(0, false, [null]), favorites_writable: true };
+  });
+  await tick();
+  await get("#favorites").events.click();
+  const root = () => get("#favorites-content").firstChild.children;
+  const openEditor = li => { const editor = li.children[1]; editor.open = true; editor.events.toggle(); return editor; };
+  const primary = root()[1].firstChild;
+  assert.equal(primary.title, "site.test");
+  assert.equal(primary.children[0].textContent, "S");
+  root()[0].firstChild.open = true;
+  let form = openEditor(root()[1]).children[1];
+  form.children[1].value = "spark";
+  await form.events.submit({ preventDefault() {} });
+  assert.deepEqual(edits.at(-1), { op: "updateItem", url, title: null, icon: "spark" });
+  assert.equal(root()[1].firstChild.children[0].dataset.icon, "spark");
+  assert.equal(root()[0].firstChild.open, true);
+  form = openEditor(root()[0]).children[1];
+  form.children[0].value = "Read later";
+  await form.events.submit({ preventDefault() {} });
+  assert.deepEqual(edits.at(-1), { op: "renameFolder", id: "f1", name: "Read later" });
+  assert.equal(root()[0].firstChild.firstChild.title, "Read later");
+  assert.deepEqual(openEditor(root()[0]).children[2].children.map(option => option.value), [""]);
+  const editor = openEditor(root()[1]), select = editor.children[2];
+  assert.equal(select.children[2].textContent, "Read later / Next");
+  select.value = "f2";
+  select.events.change();
+  await editor.children[3].events.click();
+  assert.deepEqual(edits.at(-1), { op: "move", node: { kind: "item", url }, parent: "f2", index: 0 });
+  const childFolder = root()[0].firstChild.children[1].firstChild.firstChild;
+  assert.equal(childFolder.open, true);
+  assert.equal(childFolder.children[1].firstChild.children[1].firstChild.focused, true);
+});
+
+test("favorite dragging and keyboard reordering send mixed sibling indices after removal", async () => {
+  const folder = { id: "f1", parent: "", name: "Folder", order: 1 };
+  const child = { id: "f2", parent: "f1", name: "Child" };
+  const url = "https://first.test", last = "https://last.test/";
+  const snapshot = { format: "ownbrowse-cef-favorites-v1", folders: [folder, child], items: [
+    { url, title: "https://title.chosen.test/", customTitle: true, order: 0 }, { url: last, order: 2 },
+  ] };
+  const edits = [];
+  let readonly = false;
+  const get = launch(async (action, payload) => {
+    if (action === "favorite_edit") edits.push(JSON.parse(JSON.stringify(payload)));
+    if (["favorites", "favorite_edit"].includes(action)) return snapshot;
+    return { ...hostState(0, false, [null]), favorites_writable: !readonly };
+  });
+  await tick();
+  await get("#favorites").events.click();
+  const rows = () => get("#favorites-content").firstChild.children;
+  assert.equal(rows()[0].firstChild.title, "https://title.chosen.test/");
+  const event = { preventDefault() {}, stopPropagation() {}, clientY: 29,
+    dataTransfer: { types: [], setData(type) { this.types = [type]; } } };
+  const drag = control => control.events.dragstart(event);
+  async function drop(control, y) {
+    control.getBoundingClientRect = () => ({ top: 0, height: 30 });
+    event.clientY = y;
+    control.events.dragover(event);
+    await control.events.drop(event);
+  }
+  const source = { kind: "item", url };
+  await drop(rows()[2].firstChild, 29);
+  assert.deepEqual(edits, []);
+  drag(rows()[0].firstChild);
+  assert.equal(get("#favorite-root-drop").hidden, false);
+  await drop(rows()[2].firstChild, 29);
+  assert.deepEqual(edits.pop(), { op: "move", node: source, parent: "", index: 2 });
+  assert.equal(get("#favorite-root-drop").hidden, true);
+  drag(rows()[0].firstChild);
+  await drop(rows()[1].firstChild.firstChild, 15);
+  assert.deepEqual(edits.pop(), { op: "move", node: source, parent: "f1", index: 1 });
+  const folderControl = rows()[1].firstChild.firstChild;
+  const childControl = rows()[1].firstChild.children[1].firstChild.firstChild.firstChild;
+  drag(folderControl);
+  await drop(childControl, 15);
+  assert.deepEqual(edits, []);
+  drag(childControl);
+  await drop(get("#favorite-root-drop"), 0);
+  assert.deepEqual(edits.pop(), { op: "move", node: { kind: "folder", id: "f2" }, parent: "", index: 3 });
+  for (const [button, index] of [["Move down", 2], ["Move up", 0]]) {
+    const editor = rows()[1].children[1];
+    editor.open = true;
+    editor.events.toggle();
+    await editor.children.find(node => node.textContent === button).events.click();
+    assert.deepEqual(edits.pop(), { op: "move", node: { kind: "folder", id: "f1" }, parent: "", index });
+  }
+  readonly = true;
+  await get.poll();
+  assert.equal(rows()[0].firstChild.draggable, false);
+  drag(rows()[0].firstChild);
+  await drop(rows()[2].firstChild, 0);
+  assert.deepEqual(edits, []);
 });

@@ -13,7 +13,8 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 
 const BRIDGE: &str = include_str!("../terminal/bridge.py");
-const SHELL_ENV: &str = "OWNBROWSE_CEF_TERMINAL_SHELL";
+#[path = "terminal_profiles.rs"]
+pub(crate) mod profiles;
 const MAX_INPUT: usize = 8192;
 const MAX_FRAME: u64 = 65536;
 const MAX_OUTPUT: usize = 65536;
@@ -31,15 +32,11 @@ pub struct Terminal {
     output: Arc<Mutex<TerminalSnapshot>>,
 }
 
-fn allowed_shell(requested: &Path, configured: Option<&Path>) -> io::Result<PathBuf> {
-    let Some(configured) = configured.filter(|path| path.is_absolute() && requested.is_absolute())
-    else {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    };
-    let shell = configured.canonicalize()?;
-    if requested.canonicalize()? != shell {
+fn executable(path: &Path) -> io::Result<PathBuf> {
+    if !path.is_absolute() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
+    let shell = path.canonicalize()?;
     let metadata = shell.metadata()?;
     if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
         return Err(io::ErrorKind::PermissionDenied.into());
@@ -48,24 +45,32 @@ fn allowed_shell(requested: &Path, configured: Option<&Path>) -> io::Result<Path
 }
 
 impl Terminal {
-    /// Launch only the shell selected by the trusted process environment.
-    pub fn open(shell: &Path) -> io::Result<Self> {
-        let configured = std::env::var_os(SHELL_ENV);
-        let shell = allowed_shell(shell, configured.as_deref().map(Path::new))?;
+    pub fn open(profile: &profiles::Profile) -> io::Result<Self> {
         Self::spawn(
-            &shell,
+            &profile.command,
+            &profile.cwd,
             std::env::var_os("HOME").as_deref(),
             std::env::var_os("PATH").as_deref(),
         )
     }
 
-    fn spawn(shell: &Path, home: Option<&OsStr>, path: Option<&OsStr>) -> io::Result<Self> {
-        let mut command = Command::new("python3");
+    fn spawn(
+        shell: &Path,
+        cwd: &Path,
+        home: Option<&OsStr>,
+        path: Option<&OsStr>,
+    ) -> io::Result<Self> {
+        // Resolve the trusted helper before changing into the reviewed shell directory.
+        let python = std::env::split_paths(path.unwrap_or(OsStr::new("/usr/bin:/bin")))
+            .filter(|dir| dir.is_absolute())
+            .find_map(|dir| executable(&dir.join("python3")).ok())
+            .ok_or(io::ErrorKind::NotFound)?;
+        let mut command = Command::new(python);
         command
             .args(["-I", "-S", "-u", "-c", BRIDGE])
             .arg(shell)
             .env_clear()
-            .current_dir("/")
+            .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -202,12 +207,11 @@ mod tests {
     fn synthetic_pty() {
         let home = tempfile::tempdir().unwrap();
         let shell = Path::new("/bin/sh");
-        assert!(allowed_shell(shell, None).is_err());
-        assert!(allowed_shell(shell, Some(Path::new("/bin/false"))).is_err());
-        assert!(allowed_shell(Path::new("sh"), Some(shell)).is_err());
-        let shell = allowed_shell(shell, Some(shell)).unwrap();
+        assert!(executable(Path::new("sh")).is_err());
+        let shell = executable(shell).unwrap();
         let mut terminal = Terminal::spawn(
             &shell,
+            home.path(),
             Some(home.path().as_os_str()),
             Some(std::ffi::OsStr::new(
                 "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
@@ -238,6 +242,7 @@ mod tests {
 
         let mut terminal = Terminal::spawn(
             &shell,
+            home.path(),
             Some(home.path().as_os_str()),
             Some(std::ffi::OsStr::new(
                 "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",

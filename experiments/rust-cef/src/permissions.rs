@@ -5,7 +5,8 @@ use cef::*;
 use serde::{Deserialize, Serialize};
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    io,
+    path::Path,
     rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -15,7 +16,7 @@ const MAX_PENDING: usize = 5;
 const MAX_REMEMBERED: usize = 256;
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Camera,
@@ -143,11 +144,49 @@ struct Pending {
     complete: Box<dyn FnOnce(Outcome)>,
 }
 
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Rule {
+    origin: String,
+    permissions: Vec<Kind>,
+    allow: bool,
+}
+
+type Rules = crate::archive::Store<Rule>;
+const RULE_FILE: &str = "cef-permissions-v1.json";
+
+fn rules(root: &Path) -> io::Result<Rules> {
+    let rules = Rules::open(root, RULE_FILE, 4 * 1024 * 1024)?;
+    let mut seen = std::collections::HashSet::new();
+    if rules.items.len() > MAX_REMEMBERED
+        || rules.items.iter().any(|rule| {
+            origin(&rule.origin, true).as_ref() != Some(&rule.origin)
+                || rule.permissions.is_empty()
+                || rule.permissions.len() > 6
+                || !rule
+                    .permissions
+                    .windows(2)
+                    .all(|pair| (pair[0] as u8) < pair[1] as u8)
+                || !seen.insert((&rule.origin, &rule.permissions))
+        })
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid site permission rules",
+        ));
+    }
+    Ok(rules)
+}
+
+pub(crate) fn site_origin(raw: &str) -> Option<String> {
+    origin(raw, false)
+}
+
 pub struct State {
     private: bool,
     closed: Cell<bool>,
     pending: RefCell<Vec<Pending>>,
-    remembered: RefCell<HashMap<(String, Vec<Kind>), Outcome>>,
+    remembered: RefCell<Rules>,
 }
 
 impl State {
@@ -162,10 +201,39 @@ impl State {
 
     /// Share the returned handler among content browsers using this context only.
     /// Private browsers must use their own in-memory context, not the global context.
-    pub fn for_context(context: RequestContext, private: bool) -> (Rc<Self>, PermissionHandler) {
-        let state = Rc::new(Self::new(private));
+    pub fn for_context(
+        context: RequestContext,
+        private: bool,
+    ) -> Option<(Rc<Self>, PermissionHandler)> {
+        let state = Self::new(private);
+        let path = CefString::from(&context.cache_path()).to_string();
+        if !private && !path.is_empty() {
+            state.remembered.replace(rules(Path::new(&path)).ok()?);
+        }
+        let state = Rc::new(state);
         let handler = CefPermissions::new(state.clone(), context);
-        (state, handler)
+        Some((state, handler))
+    }
+
+    pub(crate) fn count(&self, site: &str) -> usize {
+        self.remembered
+            .borrow()
+            .items
+            .iter()
+            .filter(|rule| rule.origin == site)
+            .count()
+    }
+
+    pub(crate) fn revoke(&self, site: &str) -> io::Result<()> {
+        if self.private {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if self.count(site) == 0 {
+            return Ok(());
+        }
+        self.remembered
+            .borrow_mut()
+            .update(|items| items.retain(|r| r.origin != site))
     }
 
     pub fn poll(&self) -> Vec<Prompt> {
@@ -203,9 +271,26 @@ impl State {
         };
         if answer.remember && !self.private {
             let mut remembered = self.remembered.borrow_mut();
-            let key = (entry.prompt.origin, entry.prompt.permissions);
-            if remembered.len() < MAX_REMEMBERED || remembered.contains_key(&key) {
-                remembered.insert(key, outcome);
+            let same = |r: &Rule| {
+                r.origin == entry.prompt.origin && r.permissions == entry.prompt.permissions
+            };
+            if remembered.items.len() >= MAX_REMEMBERED && !remembered.items.iter().any(same) {
+                (entry.complete)(Outcome::Deny);
+                return false;
+            }
+            if remembered
+                .update(|rules| {
+                    rules.retain(|r| !same(r));
+                    rules.push(Rule {
+                        origin: entry.prompt.origin.clone(),
+                        permissions: entry.prompt.permissions.clone(),
+                        allow: outcome == Outcome::Allow,
+                    });
+                })
+                .is_err()
+            {
+                (entry.complete)(Outcome::Deny);
+                return false;
             }
         }
         (entry.complete)(outcome);
@@ -222,7 +307,7 @@ impl State {
 
     pub fn shutdown(&self) {
         self.closed.set(true);
-        self.remembered.borrow_mut().clear();
+
         self.cancel(|_| true);
     }
 
@@ -249,14 +334,19 @@ impl State {
         }
         // Match exact bundles across both CEF entry points.
         permissions.sort_by_key(|kind| *kind as u8);
-        let saved = (!self.private)
-            .then(|| {
-                self.remembered
-                    .borrow()
-                    .get(&(origin.clone(), permissions.clone()))
-                    .copied()
-            })
-            .flatten();
+        let saved = self
+            .remembered
+            .borrow()
+            .items
+            .iter()
+            .find(|rule| !self.private && rule.origin == origin && rule.permissions == permissions)
+            .map(|rule| {
+                if rule.allow {
+                    Outcome::Allow
+                } else {
+                    Outcome::Deny
+                }
+            });
         if let Some(outcome) = saved {
             complete(if live() { outcome } else { Outcome::Cancel });
             return;
@@ -500,6 +590,24 @@ mod tests {
         assert!(!state.answer(repeat, 1));
         assert_eq!(pending.get(), Some(Outcome::Allow));
         assert_eq!(submit(&state, true).get(), Some(Outcome::Allow));
+    }
+
+    #[test]
+    fn remembered_decisions_survive_restart_and_revocation() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = State::new(false);
+        state.remembered.replace(rules(directory.path()).unwrap());
+        let pending = submit(&state, true);
+        assert!(state.answer(response(&state), 1));
+        assert_eq!(pending.get(), Some(Outcome::Allow));
+        let reopened = State::new(false);
+        reopened
+            .remembered
+            .replace(rules(directory.path()).unwrap());
+        assert_eq!(submit(&reopened, true).get(), Some(Outcome::Allow));
+        reopened.revoke("https://example.test").unwrap();
+        assert!(rules(directory.path()).unwrap().items.is_empty());
+        assert_eq!(submit(&reopened, true).get(), None);
     }
 
     #[test]

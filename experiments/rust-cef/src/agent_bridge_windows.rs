@@ -30,6 +30,7 @@ pub type Response = Result<Value, BridgeError>;
 
 #[derive(Clone, Copy)]
 pub enum Provider {
+    Auto,
     Claude,
     Codex,
     Gemini,
@@ -39,6 +40,7 @@ pub enum Provider {
 impl Provider {
     fn name(self) -> &'static str {
         match self {
+            Self::Auto => "auto",
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Gemini => "gemini",

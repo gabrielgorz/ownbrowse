@@ -11,7 +11,8 @@ use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-const SHELL_ENV: &str = "OWNBROWSE_CEF_TERMINAL_SHELL";
+#[path = "terminal_profiles.rs"]
+pub(crate) mod profiles;
 const MAX_INPUT: usize = 8192;
 const MAX_OUTPUT: usize = 65536;
 const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x0008_0000;
@@ -162,13 +163,12 @@ fn wide(value: &OsStr) -> io::Result<Vec<u16>> {
     Ok(units)
 }
 
-fn allowed_shell(requested: &Path, configured: Option<&Path>) -> io::Result<PathBuf> {
-    let Some(configured) = configured.filter(|path| path.is_absolute() && requested.is_absolute())
-    else {
+fn executable(path: &Path) -> io::Result<PathBuf> {
+    if !path.is_absolute() {
         return Err(io::ErrorKind::PermissionDenied.into());
-    };
-    let shell = configured.canonicalize()?;
-    if requested.canonicalize()? != shell || !shell.is_file() {
+    }
+    let shell = path.canonicalize()?;
+    if !shell.is_file() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let mut binary_type = 0;
@@ -200,18 +200,12 @@ pub struct Terminal {
 }
 
 impl Terminal {
-    /// Launch only the executable selected by the trusted process environment.
-    pub fn open(shell: &Path) -> io::Result<Self> {
-        let configured = std::env::var_os(SHELL_ENV);
-        let shell = allowed_shell(shell, configured.as_deref().map(Path::new))?;
-        let root = std::env::var_os("SystemRoot")
-            .filter(|root| Path::new(root).is_absolute())
-            .ok_or(io::ErrorKind::NotFound)?;
+    pub fn open(profile: &profiles::Profile) -> io::Result<Self> {
         let env: Vec<_> = ["HOME", "PATH", "SystemRoot", "TEMP", "TMP", "USERPROFILE"]
             .into_iter()
             .filter_map(|key| std::env::var_os(key).map(|value| (key, value)))
             .collect();
-        Self::spawn(&shell, "", Path::new(&root), &env)
+        Self::spawn(&profile.command, "", &profile.cwd, &env)
     }
 
     fn spawn(
@@ -442,9 +436,8 @@ mod tests {
     fn synthetic_conpty() -> io::Result<()> {
         let root = std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
         let cmd = Path::new(&root).join("System32").join("cmd.exe");
-        assert!(allowed_shell(&cmd, None).is_err());
-        assert!(allowed_shell(Path::new("cmd.exe"), Some(&cmd)).is_err());
-        let cmd = allowed_shell(&cmd, Some(&cmd))?;
+        assert!(executable(Path::new("cmd.exe")).is_err());
+        let cmd = executable(&cmd)?;
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -459,11 +452,10 @@ mod tests {
             }
         }
         let _cleanup = Cleanup(cwd.clone());
-        assert!(allowed_shell(&cwd, Some(&cwd)).is_err());
-        assert!(allowed_shell(&cmd, Some(&cwd)).is_err());
+        assert!(executable(&cwd).is_err());
         let invalid = cwd.join("not-a-program.exe");
         std::fs::write(&invalid, b"synthetic fixture")?;
-        assert!(allowed_shell(&invalid, Some(&invalid)).is_err());
+        assert!(executable(&invalid).is_err());
 
         let env = [("SystemRoot", root)];
         assert!(Terminal::spawn(&invalid, "", &cwd, &env).is_err());

@@ -1,4 +1,4 @@
-"""Build and run Ownbrowse with a pinned CEF SDK and temporary profile."""
+"""Build and run Ownbrowse with a pinned CEF SDK."""
 import os
 import platform
 from pathlib import Path
@@ -62,7 +62,7 @@ def main():
         sys.exit("Set CEF_NOTICES to the trusted SDK directory with LICENSE.txt and CREDITS.html.")
 
     env.update(CEF_PATH=str(sdk), CARGO_TARGET_DIR=str(build))
-    subprocess.run(["cargo", "build", "--locked", "--release", "--target", target, *outputs],
+    subprocess.run(["cargo", "build", "--locked", "--release", "--target", target, "--features", "native-vault", *outputs],
                    cwd=root, env=env, check=True)
     with tempfile.TemporaryDirectory(prefix="ownbrowse-rust-cef-") as temp:
         work = Path(temp).resolve()

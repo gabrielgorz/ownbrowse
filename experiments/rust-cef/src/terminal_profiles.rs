@@ -1,0 +1,314 @@
+//! The renderer selects an ID. Only the host resolves the installed executable and working directory.
+use ring::{
+    digest, hmac,
+    rand::{SecureRandom, SystemRandom},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    ffi::OsString,
+    fs,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Profile {
+    pub(super) command: PathBuf,
+    pub(super) cwd: PathBuf,
+}
+
+impl Profile {
+    fn id(&self) -> String {
+        // Version 1 runs the executable directly with no arguments.
+        let bytes = serde_json::to_vec(&(1, self)).expect("validated UTF-8 paths");
+        digest::digest(&digest::SHA256, &bytes)
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+}
+
+fn usable(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .to_str()
+            .is_some_and(|s| s.len() <= 4096 && !s.chars().any(char::is_control))
+}
+
+fn candidates(get: impl Fn(&str) -> Option<OsString>) -> Vec<Profile> {
+    let get = |name| get(name).map(PathBuf::from);
+    #[cfg(unix)]
+    let home = get("HOME");
+    #[cfg(windows)]
+    let home = get("USERPROFILE").or_else(|| get("HOME"));
+    let Some(cwd) = home
+        .filter(|p| usable(p))
+        .and_then(|p| p.canonicalize().ok())
+        .filter(|p| usable(p) && p.is_dir())
+    else {
+        return Vec::new();
+    };
+    let mut paths = Vec::new();
+    if let Some(only) = get("OWNBROWSE_CEF_TERMINAL_SHELL") {
+        paths.push(only);
+    } else {
+        #[cfg(unix)]
+        {
+            paths.extend(get("SHELL"));
+            if cfg!(target_os = "macos") {
+                paths.push("/bin/zsh".into());
+            }
+            paths.extend(["/bin/bash", "/bin/zsh", "/bin/sh"].map(PathBuf::from));
+        }
+        #[cfg(windows)]
+        {
+            paths.extend(get("ComSpec"));
+            if let Some(root) = get("SystemRoot").filter(|p| p.is_absolute()) {
+                paths.push(root.join(r"System32\cmd.exe"));
+                paths.push(root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
+            }
+        }
+    }
+    let mut profiles = Vec::new();
+    for path in paths {
+        if let Ok(command) = super::executable(&path)
+            && usable(&command)
+            && !profiles.iter().any(|p: &Profile| p.command == command)
+        {
+            profiles.push(Profile {
+                command,
+                cwd: cwd.clone(),
+            });
+        }
+    }
+    profiles
+}
+
+const LEDGER: &str = "terminals-approved.v1";
+const KEY: &str = "terminals-seal-key";
+const MAX_APPROVED: usize = 20;
+const MAX_BYTES: usize = 256 * 1024;
+
+fn invalid() -> io::Error {
+    io::ErrorKind::InvalidData.into()
+}
+
+fn bounded(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+    let info = fs::symlink_metadata(path)?;
+    if !info.is_file() || info.len() > limit as u64 {
+        return Err(invalid());
+    }
+    let file = fs::File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(invalid());
+    }
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(invalid());
+    }
+    Ok(bytes)
+}
+
+fn key(root: &Path, create: bool) -> io::Result<hmac::Key> {
+    let path = root.join(KEY);
+    let bytes: [u8; 32] = match bounded(&path, 32) {
+        Ok(bytes) => bytes.try_into().map_err(|_| invalid())?,
+        Err(e) if create && e.kind() == io::ErrorKind::NotFound => {
+            let mut bytes = [0; 32];
+            SystemRandom::new()
+                .fill(&mut bytes)
+                .map_err(|_| invalid())?;
+            let mut file = tempfile::NamedTempFile::new_in(root)?;
+            file.write_all(&bytes)?;
+            file.as_file().sync_all()?;
+            file.persist_noclobber(&path).map_err(|e| e.error)?;
+            bytes
+        }
+        Err(e) => return Err(e),
+    };
+    Ok(hmac::Key::new(hmac::HMAC_SHA256, &bytes))
+}
+
+pub(crate) struct Profiles {
+    installed: Vec<Profile>,
+    approved: Vec<Profile>,
+}
+
+impl Profiles {
+    pub(crate) fn load(root: &Path) -> io::Result<Self> {
+        Self::read(root, candidates(|key| std::env::var_os(key)))
+    }
+
+    fn read(root: &Path, installed: Vec<Profile>) -> io::Result<Self> {
+        let approved: Vec<Profile> = match bounded(&root.join(LEDGER), MAX_BYTES) {
+            Ok(bytes) => {
+                let (tag, payload) = bytes.split_at_checked(32).ok_or_else(invalid)?;
+                hmac::verify(&key(root, false)?, payload, tag).map_err(|_| invalid())?;
+                let profiles: Vec<Profile> = serde_json::from_slice(payload)?;
+                if profiles.len() > MAX_APPROVED
+                    || profiles
+                        .iter()
+                        .any(|p| !usable(&p.command) || !usable(&p.cwd))
+                {
+                    return Err(invalid());
+                }
+                profiles
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e),
+        };
+        Ok(Self {
+            installed,
+            approved,
+        })
+    }
+
+    pub(crate) fn list(&self) -> Value {
+        let missing = self.approved.iter().filter(|p| !self.installed.contains(p));
+        self.installed
+            .iter()
+            .chain(missing)
+            .map(|p| {
+                json!({
+                    "id": p.id(), "command": p.command, "cwd": p.cwd,
+                    "installed": self.installed.contains(p), "approved": self.approved.contains(p),
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn authorized(&self, id: &str) -> io::Result<&Profile> {
+        self.installed
+            .iter()
+            .find(|p| p.id() == id && self.approved.contains(p))
+            .ok_or_else(|| io::ErrorKind::PermissionDenied.into())
+    }
+
+    pub(crate) fn update(&mut self, root: &Path, id: &str, approve: bool) -> io::Result<()> {
+        let mut next = self.approved.clone();
+        if approve {
+            let p = self
+                .installed
+                .iter()
+                .find(|p| p.id() == id)
+                .ok_or_else(invalid)?;
+            if next.contains(p) {
+                return Ok(());
+            }
+            if next.len() >= MAX_APPROVED {
+                return Err(invalid());
+            }
+            next.push(p.clone());
+        } else {
+            let i = next.iter().position(|p| p.id() == id).ok_or_else(invalid)?;
+            next.remove(i);
+        }
+        let payload = serde_json::to_vec(&next)?;
+        if payload.len() + 32 > MAX_BYTES {
+            return Err(invalid());
+        }
+        let tag = hmac::sign(&key(root, true)?, &payload);
+        let mut file = tempfile::NamedTempFile::new_in(root)?;
+        file.write_all(tag.as_ref())?;
+        file.write_all(&payload)?;
+        file.as_file().sync_all()?;
+        file.persist(root.join(LEDGER)).map_err(|e| e.error)?;
+        self.approved = next;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn approvals_survive_restart_and_bind_the_command_and_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = Profile {
+            command: std::env::current_exe().unwrap(),
+            cwd: temp.path().into(),
+        };
+        let id = profile.id();
+        let installed = vec![profile.clone()];
+        let mut profiles = Profiles::read(temp.path(), installed.clone()).unwrap();
+        assert_eq!(profiles.list()[0]["approved"], false);
+        assert!(profiles.authorized(&id).is_err());
+        assert!(
+            profiles
+                .update(temp.path(), profile.command.to_str().unwrap(), true)
+                .is_err()
+        );
+        assert!(!temp.path().join(LEDGER).exists());
+        profiles.update(temp.path(), &id, true).unwrap();
+        let profiles = Profiles::read(temp.path(), installed.clone()).unwrap();
+        assert_eq!(profiles.authorized(&id).unwrap(), &profile);
+        let other = Profile {
+            cwd: temp.path().join("changed"),
+            ..profile
+        };
+        let mut profiles = Profiles::read(temp.path(), vec![other.clone()]).unwrap();
+        assert!(profiles.authorized(&id).is_err());
+        assert!(profiles.authorized(&other.id()).is_err());
+        let rows = profiles.list();
+        assert_eq!(
+            (&rows[1]["id"], &rows[1]["installed"]),
+            (&json!(id), &json!(false))
+        );
+        profiles.update(temp.path(), &id, false).unwrap();
+        assert!(
+            Profiles::read(temp.path(), installed)
+                .unwrap()
+                .authorized(&id)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn edited_or_unverifiable_approval_never_authorizes_a_program() {
+        let root = tempfile::tempdir().unwrap();
+        let profile = Profile {
+            command: std::env::current_exe().unwrap(),
+            cwd: root.path().into(),
+        };
+        let installed = vec![profile.clone()];
+        let mut profiles = Profiles::read(root.path(), installed.clone()).unwrap();
+        profiles.update(root.path(), &profile.id(), true).unwrap();
+        let ledger = root.path().join(LEDGER);
+        let bytes = fs::read(&ledger).unwrap();
+        let mut changed = bytes.clone();
+        changed[0] ^= 1;
+        fs::write(&ledger, changed).unwrap();
+        assert!(Profiles::read(root.path(), installed.clone()).is_err());
+        fs::write(&ledger, bytes).unwrap();
+        fs::remove_file(root.path().join(KEY)).unwrap();
+        assert!(Profiles::read(root.path(), installed).is_err());
+        assert!(!root.path().join(KEY).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn defaults_to_installed_shells_and_keeps_fixture_override_exclusive() {
+        let home = tempfile::tempdir().unwrap();
+        let lookup = |only: Option<&str>, shell: Option<&str>| {
+            candidates(|key| match key {
+                "HOME" => Some(home.path().as_os_str().into()),
+                "SHELL" => shell.map(Into::into),
+                "OWNBROWSE_CEF_TERMINAL_SHELL" => only.map(Into::into),
+                _ => None,
+            })
+        };
+        let sh = Path::new("/bin/sh").canonicalize().unwrap();
+        let list = lookup(None, Some("/bin/sh"));
+        assert_eq!(list[0].command, sh);
+        assert_eq!(list[0].cwd, home.path().canonicalize().unwrap());
+        assert_eq!(list.iter().filter(|p| p.command == sh).count(), 1);
+        assert!(!lookup(None, None).is_empty());
+        assert_eq!(lookup(Some("/bin/sh"), Some("/bin/bash")).len(), 1);
+        assert!(lookup(Some("relative"), Some("/bin/sh")).is_empty());
+    }
+}

@@ -4,11 +4,20 @@ const { createHash } = require("node:crypto");
 const { selectUpdate, verifyCandidate } = require("./rules.cjs");
 
 const zip = Buffer.from("504b0506000000000000000000000000000000000000", "hex"); // Empty ZIP.
-const exe = Buffer.alloc(128); // Synthetic PE headers only, no executable code.
+const exe = Buffer.alloc(544); // Synthetic x86 NSIS stub for an x64 payload.
 exe.write("MZ");
 exe.writeUInt32LE(64, 60);
 exe.write("PE\0\0", 64);
-exe.writeUInt16LE(0x8664, 68);
+exe.writeUInt16LE(0x014c, 68);
+exe.writeUInt16LE(1, 70);
+exe.writeUInt16LE(224, 84);
+exe.writeUInt16LE(0x10b, 88);
+exe.writeUInt32LE(160, 312 + 16);
+exe.writeUInt32LE(352, 312 + 20);
+exe.writeUInt32LE(0xdeadbeef, 516);
+exe.write("NullsoftInst", 520);
+exe.writeUInt32LE(1, 532);
+exe.writeUInt32LE(32, 536);
 
 function fixture(platform = "darwin", arch = "arm64", type = "zip", bytes = zip) {
   const target = { platform, arch };
@@ -65,6 +74,9 @@ test("rejects truncated, altered and mislabeled bytes even with a matching manif
     assert.equal(verifyCandidate({ ...input, bytes }), false);
   }
   assert.equal(verifyCandidate(fixture("win32", "x64", "exe", zip)), false);
+  const plainPe = Buffer.from(exe);
+  plainPe.fill(0, 512);
+  assert.equal(verifyCandidate(fixture("win32", "x64", "exe", plainPe)), false);
   const wrongMachine = Buffer.from(exe);
   wrongMachine.writeUInt16LE(0xaa64, 68);
   assert.equal(verifyCandidate(fixture("win32", "x64", "exe", wrongMachine)), false);

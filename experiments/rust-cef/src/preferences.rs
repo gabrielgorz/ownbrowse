@@ -38,6 +38,7 @@ pub struct Preferences {
     pub tab_layout: TabLayout,
     pub language: Language,
     pub search: String,
+    pub agent_provider: String,
 }
 
 impl Default for Preferences {
@@ -47,6 +48,7 @@ impl Default for Preferences {
             tab_layout: TabLayout::default(),
             language: Language::default(),
             search: "https://www.google.com/search?q=%s".into(),
+            agent_provider: "auto".into(),
         }
     }
 }
@@ -54,6 +56,7 @@ impl Default for Preferences {
 impl Preferences {
     pub fn accepts(&self) -> bool {
         self.search.len() <= 2048 && valid_search(&self.search)
+            && matches!(self.agent_provider.as_str(), "auto" | "codex" | "claude" | "copilot" | "gemini" | "off")
     }
 
     pub fn search_url(&self, query: &str) -> Option<String> {
@@ -159,6 +162,7 @@ mod tests {
             tab_layout: TabLayout::Top,
             language: Language::PtBr,
             search: "https://example.test/?q=%s".into(),
+            ..Preferences::default()
         };
         update(&cef, &prefs).unwrap();
         assert_eq!(read(&cef).unwrap(), prefs);
@@ -168,7 +172,7 @@ mod tests {
         let saved = fs::read(&path).unwrap();
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),
-            serde_json::json!({"theme":"system","tab_layout":"top","language":"pt-BR","search":"https://example.test/?q=%s"})
+            serde_json::json!({"theme":"system","tab_layout":"top","language":"pt-BR","search":"https://example.test/?q=%s","agent_provider":"auto"})
         );
 
         for invalid in [

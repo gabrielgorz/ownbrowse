@@ -1,7 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Ownbrowse Rust CEF Experiment
-Exec=ownbrowse-cef
+Exec=ownbrowse-cef %U
+MimeType=x-scheme-handler/http;x-scheme-handler/https;
 Icon=ownbrowse-cef
 Categories=Network;WebBrowser;
 Terminal=false

@@ -41,6 +41,16 @@ pub struct Tab {
     pub active: bool,
 }
 
+pub(crate) fn empty(id: i64, name: &str) -> NormalSpace {
+    NormalSpace {
+        id: NormalSpaceId(id),
+        name: name.into(),
+        color: "#7c7cf5".into(),
+        pinned_tabs: Vec::new(),
+        tabs: Vec::new(),
+    }
+}
+
 /// Reads metadata from an explicitly selected CEF export, without opening tabs.
 pub fn load_snapshot(path: &Path) -> io::Result<NormalSpaces> {
     let value = crate::session::load(path)?;
@@ -127,6 +137,20 @@ mod tests {
                 }],
             }],
         }
+    }
+
+    #[test]
+    fn preserves_multiple_spaces_and_deletion() {
+        let mut normal = fixture();
+        let second = empty(2, "Personal");
+        normal.spaces.push(second.clone());
+        normal.active_space = second.id;
+        let root = tempfile::tempdir().unwrap();
+        save(root.path(), &normal).unwrap();
+        assert_eq!(load(root.path()).unwrap(), normal);
+        normal.spaces.remove(0);
+        save(root.path(), &normal).unwrap();
+        assert_eq!(load(root.path()).unwrap().spaces, [second]);
     }
 
     #[test]

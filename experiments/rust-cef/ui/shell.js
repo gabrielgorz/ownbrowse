@@ -1,6 +1,30 @@
 "use strict";
 
 const ptBR = {
+  "Command bar": "Paleta de comandos",
+  "Search, type an address or a command": "Busque, digite um endereço ou um comando",
+  "No matching results.": "Nenhum resultado encontrado.",
+  "Results": "Resultados",
+  "Open in a new tab": "Abrir em uma nova aba",
+  "Go to address": "Ir para o endereço",
+  "Search the web": "Buscar na web",
+  "Open tab": "Aba aberta",
+  "Favorite": "Favorito",
+  "Unpin active tab": "Desafixar aba ativa",
+  "Local plugins": "Plugins locais",
+  "Choose plugin folder": "Escolher pasta do plugin",
+  "Approve these files": "Aprovar estes arquivos",
+  "Revoke plugin": "Revogar plugin",
+  "Close plugin panel": "Fechar painel do plugin",
+  "Plugin action failed.": "Não foi possível concluir a ação do plugin.",
+  "{0} files": "{0} arquivos",
+  "Run isolated commands": "Executar comandos isolados",
+  "Read the active tab title and address": "Ler o título e o endereço da aba ativa",
+  "Open and navigate normal tabs": "Abrir e navegar em abas normais",
+  "Show isolated local panels": "Exibir painéis locais isolados",
+  "Change the entire interface, including approval controls": "Alterar toda a interface, incluindo os controles de aprovação",
+  "AI command-line provider": "Programa de IA no terminal",
+  "Off": "Desativado",
   "Agent": "Agente",
   "Review agent command": "Revisar comando do agente",
   "Command": "Comando",
@@ -21,6 +45,8 @@ const ptBR = {
   "Browser views": "Vistas do navegador",
   "Tabs": "Abas",
   "Tab {0}": "Aba {0}",
+  "Pinned tab {0}": "Aba fixada {0}",
+  "Pin active tab": "Fixar aba ativa",
   "New tab": "Nova aba",
   "New private tab": "Nova aba privada",
   "Private tab": "Aba privada",
@@ -33,7 +59,12 @@ const ptBR = {
   "Complete": "Concluído",
   "Canceled": "Cancelado",
   "Interrupted": "Interrompido",
+  "Open download folder": "Abrir pasta do download",
   "Cancel download": "Cancelar download",
+  "Site permissions": "Permissões do site",
+  "Forget decisions for this site": "Esquecer decisões para este site",
+  "{0} saved decisions": "{0} decisões salvas",
+  "Site permissions unavailable.": "Permissões indisponíveis para esta página.",
   "Permission requests": "Solicitações de permissão",
   "Permission action failed.": "Não foi possível responder à solicitação de permissão.",
   "Remember this decision": "Lembrar esta decisão",
@@ -75,10 +106,53 @@ const ptBR = {
   "No imported spaces.": "Nenhum espaço importado.",
   "Could not load spaces.": "Não foi possível carregar os espaços.",
   "Pinned tabs": "Abas fixadas",
+  "Import a bookmarks export": "Importar um arquivo exportado de favoritos",
+  "Confirm import": "Confirmar importação",
+  "Select an exported bookmarks file.": "Selecione um arquivo exportado de favoritos.",
+  "{0} bookmarks to import": "{0} favoritos para importar",
+  "{0} folders to import": "{0} pastas para importar",
+  "Could not import bookmarks.": "Não foi possível importar os favoritos.",
+  "Site styles (Boosts)": "Estilos de sites (Boosts)",
+  "Style name": "Nome do estilo",
+  "Local CSS": "CSS local",
+  "Approve and reload": "Aprovar e recarregar",
+  "Revoke and reload": "Revogar e recarregar",
+  "Open a regular web tab to use Boosts.": "Abra uma aba normal de um site para usar Boosts.",
+  "Style updated.": "Estilo atualizado.",
+  "Could not update the style. Check the CSS and the CEF profile.": "Não foi possível atualizar o estilo. Confira o CSS e o perfil CEF.",
+  "Open spaces": "Espaços abertos",
+  "Space name": "Nome do espaço",
+  "Private space": "Espaço privado",
+  "Create space": "Criar espaço",
+  "Delete space": "Excluir espaço",
+  "Delete this space and close its tabs?": "Excluir este espaço e fechar suas abas?",
+  "Could not open the installer folder.": "Não foi possível abrir a pasta do instalador.",
+  "Open installer folder": "Abrir pasta do instalador",
+  "Browser updates": "Atualizações do navegador",
+  "Check for updates": "Verificar atualizações",
+  "Download verified installer": "Baixar instalador verificado",
+  "Checking for updates…": "Verificando atualizações…",
+  "Downloading the installer…": "Baixando o instalador…",
+  "Update {0} is available.": "A atualização {0} está disponível.",
+  "Installer saved in the CEF profile under updates/{0}.": "Instalador salvo no perfil CEF em updates/{0}.",
+  "No update available.": "Nenhuma atualização disponível.",
+  "Could not check or download the update.": "Não foi possível verificar ou baixar a atualização.",
+  "Passwords": "Senhas",
+  "Save login from this page": "Salvar login desta página",
+  "Fill login on this page": "Preencher login nesta página",
+  "Password request accepted.": "Solicitação de senha aceita.",
+  "Password request not approved.": "Solicitação de senha não aprovada.",
   "Loading favorites…": "Carregando favoritos…",
-  "No imported favorites.": "Nenhum favorito importado.",
+  "No favorites yet.": "Nenhum favorito ainda.",
   "Could not load favorites.": "Não foi possível carregar os favoritos.",
   "Edit favorite": "Editar favorito",
+  "Manage favorites": "Gerenciar favoritos",
+  "Move up": "Mover para cima",
+  "Move down": "Mover para baixo",
+  "Bookmark icon": "Ícone de marcador",
+  "Star icon": "Ícone de estrela",
+  "Spark icon": "Ícone de brilho",
+  "Note icon": "Ícone de nota",
   "Favorite title": "Título do favorito",
   "Favorite icon": "Ícone do favorito",
   "Default icon": "Ícone padrão",
@@ -109,6 +183,14 @@ const ptBR = {
   "Save open tabs": "Salvar abas abertas",
   "Could not save open tabs.": "Não foi possível salvar as abas abertas.",
   "Local terminal": "Terminal local",
+  "Terminal profiles": "Perfis de terminal",
+  "Shell profile": "Perfil de shell",
+  "Approve profile": "Aprovar perfil",
+  "Revoke approval": "Revogar aprovação",
+  "Approved": "Aprovado",
+  "Unavailable": "Indisponível",
+  "Review the program {0}. It runs without arguments in {1}.": "Confira o programa {0}. Ele é executado sem argumentos em {1}.",
+  "No shell profiles available.": "Nenhum perfil de shell disponível.",
   "Basic terminal without ANSI emulation.": "Terminal básico sem emulação ANSI.",
   "Start terminal": "Iniciar terminal",
   "Close": "Fechar",
@@ -173,6 +255,7 @@ const newPrivateTab = $("#new-private-tab");
 const downloadsButton = $("#downloads");
 const downloadsPanel = $("#downloads-panel");
 const permissionsPanel = $("#permissions-panel");
+const pinTab = $("#pin-tab");
 const closeTab = $("#close-tab");
 const reopenTab = $("#reopen-tab");
 let noteUrl;
@@ -189,6 +272,11 @@ const favoritesStatus = $("#favorites-status");
 const favoritesContent = $("#favorites-content");
 let favoritesSnapshot;
 let favoriteBusy = false;
+let favoriteLoad = 0;
+let openedFavoriteEditor;
+let arcFavoritesOpen = true;
+const favoriteRows = new Map();
+const favoriteGroups = new Map();
 const sessions = $("#sessions");
 const sessionsPanel = $("#sessions-panel");
 const tools = $("#page-tools");
@@ -202,21 +290,112 @@ let draft = false;
 let pollTimer;
 let polling = false;
 
+let vaultRequest = 0;
+async function refreshVault() {
+  const token = ++vaultRequest;
+  const save = $("#vault-save");
+  const fill = $("#vault-fill");
+  save.disabled = fill.disabled = true;
+  if (!state || isPrivate()) return;
+  try {
+    const result = await bridge.request("vault_state", {});
+    if (token === vaultRequest && !isPrivate() && result?.available === true) save.disabled = fill.disabled = false;
+  } catch {}
+}
+async function useVault(action) {
+  if (isPrivate() || $("#vault-save").disabled) return;
+  const notice = $("#vault-status");
+  $("#vault-save").disabled = $("#vault-fill").disabled = true;
+  try {
+    const reply = await bridge.request(action, {});
+    notice.textContent = tr(reply?.accepted ? "Password request accepted." : "Password request not approved.");
+  } catch {
+    notice.textContent = tr("Password request not approved.");
+  } finally {
+    refreshVault();
+  }
+}
+$("#vault").addEventListener("toggle", () => { if ($("#vault").open) refreshVault(); });
+$("#vault-save").addEventListener("click", () => useVault("vault_save"));
+$("#vault-fill").addEventListener("click", () => useVault("vault_fill"));
+
+let updatePending = false;
+async function runUpdate(download) {
+  if (updatePending || isPrivate()) return;
+  const check = $("#update-check");
+  const install = $("#update-download");
+  const notice = $("#update-status");
+  updatePending = true;
+  check.disabled = true;
+  install.hidden = true;
+  notice.textContent = tr(download ? "Downloading the installer…" : "Checking for updates…");
+  try {
+    await bridge.request(download ? "update_download" : "update_check", {});
+    let result;
+    do {
+      result = await bridge.request("update_poll", {});
+      if (result?.pending) await new Promise(resolve => setTimeout(resolve, 500));
+    } while (result?.pending);
+    if (result?.error || !result) throw new Error("Update unavailable");
+    install.hidden = !result.version;
+    if (result.file) $("#update-reveal").hidden = false;
+    notice.textContent = result.version ? tr("Update {0} is available.").replace("{0}", result.version)
+      : result.file ? tr("Installer saved in the CEF profile under updates/{0}.").replace("{0}", result.file)
+      : tr("No update available.");
+  } catch {
+    notice.textContent = tr("Could not check or download the update.");
+  } finally {
+    updatePending = false;
+    check.disabled = false;
+  }
+}
+$("#update-reveal").addEventListener("click", async () => {
+  if (isPrivate()) return;
+  try {
+    await bridge.request("update_reveal", {});
+  } catch {
+    $("#update-status").textContent = tr("Could not open the installer folder.");
+  }
+});
+$("#update-check").addEventListener("click", () => runUpdate(false));
+$("#update-download").addEventListener("click", () => runUpdate(true));
+
+function showBoostTarget() {
+  const url = state?.navigation[state.tab]?.url;
+  $("#boost-target").textContent = !url || isPrivate() ? tr("Open a regular web tab to use Boosts.") : new URL(url).origin;
+}
+async function changeBoost(approve) {
+  const url = state?.navigation[state.tab]?.url;
+  const name = $("#boost-name").value.trim();
+  if (!url || !name || isPrivate()) return;
+  const payload = approve ? { name, url, css: $("#boost-css").value } : { name, url };
+  try {
+    await bridge.request(approve ? "approve_boost" : "revoke_boost", payload);
+    $("#boost-status").textContent = tr("Style updated.");
+  } catch {
+    $("#boost-status").textContent = tr("Could not update the style. Check the CSS and the CEF profile.");
+  }
+}
+$("#boost-approve").addEventListener("click", () => changeBoost(true));
+$("#boost-revoke").addEventListener("click", () => changeBoost(false));
+
 const isPrivate = () => state?.private_tabs[state.tab] === true;
 const canEditFavorites = () => state?.favorites_writable === true && !isPrivate();
 const canSplit = () => state && state.urls.length >= 2 && (state.split || !state.private_tabs.slice(0, 2).includes(true));
 
 function updateNavigation() {
+  $("#palette-button").disabled = !state || busy;
   const current = state?.navigation[state.tab];
   back.disabled = busy || !current?.back;
   forward.disabled = busy || !current?.forward;
   reload.disabled = busy || !current;
   if (!draft && current && address.value !== current.url) address.value = current.url;
+  showBoostTarget();
   const factor = Number.isFinite(current?.zoom) ? current.zoom : 1;
   const zoomLabel = `${Math.round(factor * 100)}%`;
   if ($("#zoom-reset").textContent !== zoomLabel) $("#zoom-reset").textContent = zoomLabel;
   tools.disabled = !state;
-  $("#terminal").disabled = !state || !terminalAvailable || isPrivate();
+  $("#settings-terminal").disabled = $("#terminal").disabled = !state || !terminalAvailable || isPrivate();
   if (isPrivate()) hideTerminal(false);
   downloadsButton.disabled = !state;
   $("#private-indicator").hidden = !isPrivate();
@@ -227,15 +406,18 @@ function updateNavigation() {
   $("#note-save").disabled = $("#note-text").disabled;
   $("#favorite-actions").hidden = !canEditFavorites();
   $("#save-current-page").disabled = !canEditFavorites() || !current?.url || !favoritesSnapshot;
-  for (const editor of document.querySelectorAll("#favorites-content .favorite-editor")) {
-    editor.hidden = !canEditFavorites();
-  }
+  updateFavoriteAccess();
   for (const selector of ["#print", "#page-find-text", "#page-find-back", "#zoom-out", "#zoom-reset", "#zoom-in"]) {
     $(selector).disabled = !current?.url;
   }
 }
 
+const canPin = () => !busy && state && !isPrivate()
+  && (state.pinned_tabs[state.tab] || !!state.navigation[state.tab].url);
+
 function updateTabActions() {
+  pinTab.setAttribute("aria-disabled", !canPin());
+  pinTab.setAttribute("aria-pressed", state?.pinned_tabs[state.tab] === true);
   split.setAttribute("aria-disabled", busy || !canSplit());
   newTab.setAttribute("aria-disabled", busy || !state || state.urls.length >= maxTabs);
   newPrivateTab.setAttribute("aria-disabled", busy || !state || state.urls.length >= maxTabs);
@@ -258,21 +440,43 @@ function render(next, action, languageChanged = false) {
       || !next.urls.every(url => url === null || typeof url === "string")
       || !Array.isArray(next.private_tabs) || next.private_tabs.length !== next.urls.length
       || !next.private_tabs.every(value => typeof value === "boolean")
+      || !Array.isArray(next.pinned_tabs) || next.pinned_tabs.length !== next.urls.length
+      || !next.pinned_tabs.every((value, tab) => typeof value === "boolean" && !(value && next.private_tabs[tab]))
       || !Array.isArray(next.navigation) || next.navigation.length !== next.urls.length
       || !next.navigation.every(entry => typeof entry?.url === "string"
         && typeof entry.back === "boolean" && typeof entry.forward === "boolean")) {
     throw new Error("Invalid host state");
   }
   const previous = state;
-  if (action === "navigate" || action === "search" || (previous && (previous.tab !== next.tab
+  const spaceChanged = previous?.active_space !== next.active_space;
+  if (spaceChanged || action === "navigate" || action === "search" || (previous && (previous.tab !== next.tab
       || previous.urls.length !== next.urls.length))) {
     draft = false;
     address.removeAttribute("aria-invalid");
   }
-  if (!previous || previous.tab !== next.tab || previous.urls.length !== next.urls.length
+  if (!previous || spaceChanged || previous.tab !== next.tab || previous.urls.length !== next.urls.length
       || previous.navigation[previous.tab].url !== next.navigation[next.tab].url
       || previous.private_tabs[previous.tab] !== next.private_tabs[next.tab]) resetPermissions();
   state = next;
+  if (paletteSession?.ready && (spaceChanged || previous.tab !== next.tab
+      || previous.private_tabs[previous.tab] !== next.private_tabs[next.tab])) void closePalette(false);
+  if (typeof next.plugin_notice === "string") {
+    $("#plugin-message").textContent = next.plugin_notice;
+    $("#plugin-message").hidden = !next.plugin_notice;
+    $("#plugin-close").hidden = !next.plugin_panel;
+    $("#plugin-close").title = next.plugin_panel ?? "";
+    $("#plugins").hidden = isPrivate();
+    if (!previous || previous.private_tabs[previous.tab] !== isPrivate()) {
+      clearPluginReview();
+      if (isPrivate()) { document.adoptedStyleSheets = []; $("#plugin-installed").replaceChildren(); }
+      else { refreshPluginThemes(); if ($("#plugins").open) loadPlugins(); }
+    }
+  }
+  if ($("#site-permissions").open && (!previous || spaceChanged || previous.tab !== next.tab
+      || previous.navigation[previous.tab].url !== next.navigation[next.tab].url)) showSitePermissions();
+  if ($("#vault").open && (!previous || spaceChanged || previous.tab !== next.tab
+      || previous.navigation[previous.tab].url !== next.navigation[next.tab].url)) refreshVault();
+  if (spaceChanged || languageChanged || JSON.stringify(previous?.spaces) !== JSON.stringify(next.spaces)) renderSpaces();
   if (!previous || isPrivate() !== previous.private_tabs[previous.tab]) refreshAgentAvailability();
   updateNavigation();
   if (!isPrivate() && (!previous || previous.private_tabs[previous.tab])) readTerminal().catch(() => {});
@@ -286,11 +490,23 @@ function render(next, action, languageChanged = false) {
       button.addEventListener("click", () => request("select", { tab }));
       return button;
     });
-    tabs.replaceChildren(...tabButtons);
   }
+  if (countChanged || previous.pinned_tabs.some((pinned, tab) => pinned !== state.pinned_tabs[tab])) placeTabButtons();
   for (const [tab, button] of tabButtons.entries()) {
-    const label = tr(state.private_tabs[tab] ? "Private tab {0}" : "Tab {0}").replace("{0}", tab + 1);
+    const label = tr(state.private_tabs[tab] ? "Private tab {0}" : state.pinned_tabs[tab] ? "Pinned tab {0}" : "Tab {0}").replace("{0}", tab + 1);
     if (button.textContent !== label) button.textContent = label;
+    if (state.pinned_tabs[tab]) {
+      const url = webUrl(state.navigation[tab].url || state.urls[tab]);
+      const host = url && new URL(url).hostname.replace(/^www\./, "");
+      button.dataset.initial = host?.[0]?.toUpperCase() || "★";
+      const title = state.navigation[tab].title?.trim() || host;
+      button.title = title || label;
+      button.setAttribute("aria-label", title ? label + " · " + title : label);
+    } else if (button.dataset.initial) {
+      delete button.dataset.initial;
+      button.removeAttribute("title");
+      button.removeAttribute("aria-label");
+    }
   }
   if (countChanged || previous.tab !== state.tab) {
     for (const [tab, button] of tabButtons.entries()) button.setAttribute("aria-pressed", tab === state.tab);
@@ -328,6 +544,7 @@ async function request(action, payload) {
   try {
     render(await bridge.request(action, payload), action);
     localize(status, "");
+    return true;
   } catch {
     localize(status, "The CEF host did not confirm the request.");
   } finally {
@@ -382,6 +599,9 @@ reopenTab.addEventListener("click", () => {
   if (!reopenTab.disabled) return request("reopen_tab", {});
 });
 newPrivateTab.addEventListener("click", () => tabAction("new_private_tab"));
+pinTab.addEventListener("click", () => {
+  if (canPin()) return request("set_tab_pinned", { tab: state.tab, pinned: !state.pinned_tabs[state.tab] });
+});
 closeTab.addEventListener("click", () => tabAction("close_tab"));
 split.addEventListener("click", () => {
   if (canSplit()) return request("split", { enabled: !state.split });
@@ -411,139 +631,292 @@ function webUrl(input) {
   } catch {}
 }
 
-function favoritesTree(snapshot) {
-  if (snapshot?.format !== "ownbrowse-cef-favorites-v1"
-      || !Array.isArray(snapshot.folders) || !Array.isArray(snapshot.items)) {
-    throw new Error("Invalid favorites snapshot");
+const favoriteIcons = { bookmark: "Bookmark icon", star: "Star icon", spark: "Spark icon", note: "Note icon" };
+const favoriteKey = entry => entry.id || entry.url;
+const folderSize = parent => favoriteGroups.get(parent)?.length ?? 0;
+const favoriteDragType = "application/x-ownbrowse-favorite";
+const favoriteRoot = $("#favorite-root-drop");
+let favoriteDrag, favoriteDropMark;
+
+function updateFavoriteAccess() {
+  const writable = canEditFavorites();
+  if (favoritesContent.dataset.writable === String(writable)) return;
+  favoritesContent.dataset.writable = String(writable);
+  for (const row of favoriteRows.values()) {
+    row.edit.hidden = !writable;
+    row.primary.draggable = writable;
   }
-  const groups = new Map();
-  function add(parent, entry) {
-    if (!groups.has(parent)) groups.set(parent, []);
-    groups.get(parent).push(entry);
-  }
-  for (const folder of snapshot.folders) {
-    if (typeof folder?.id === "string" && typeof folder.name === "string") {
-      add(folder.parent, folder);
-    }
-  }
-  for (const item of snapshot.items) {
-    const url = webUrl(item?.url);
-    if (url) add(item.folder ?? "", { url, key: item.url, title: item.title, order: item.order, icon: item.icon });
-  }
-  function list(parent, depth) {
-    const ul = document.createElement("ul");
-    for (const entry of (groups.get(parent) ?? []).sort(
-      (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity),
-    )) {
-      const li = document.createElement("li");
-      if (entry.id) {
-        if (depth === 8) continue; // Matches the importer's maximum folder depth.
-        const folder = document.createElement("details");
-        const summary = document.createElement("summary");
-        summary.textContent = entry.name;
-        folder.append(summary, list(entry.id, depth + 1));
-        li.append(folder);
-      } else {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = (typeof entry.title === "string" && entry.title.trim()) || new URL(entry.url).hostname;
-        if (["bookmark", "star", "spark", "note"].includes(entry.icon)) button.dataset.icon = entry.icon;
-        button.addEventListener("click", () => request("navigate", { url: entry.url }));
-        li.append(button);
-        if (state.favorites_writable === true) li.append(favoriteEditor(entry));
-      }
-      ul.append(li);
-    }
-    return ul;
-  }
-  return list("", 0);
+  if (!writable) clearFavoriteDrag();
 }
 
-function favoriteEditor(entry) {
-  const edit = document.createElement("details");
-  edit.className = "favorite-editor";
-  edit.hidden = !canEditFavorites();
-  const summary = document.createElement("summary");
-  localize(summary, "Edit favorite");
+function clearFavoriteDrag() {
+  favoriteDrag = undefined;
+  favoriteRoot.hidden = true;
+  if (favoriteDropMark) delete favoriteDropMark.dataset.drop;
+  favoriteDropMark = undefined;
+}
+
+function favoriteAncestors(parent) {
+  const ancestors = [];
+  for (let row = favoriteRows.get(parent); row?.folder && ancestors.length < 8; row = favoriteRows.get(row.parent)) ancestors.push(row);
+  return ancestors;
+}
+
+function moveFavorite(row, parent, index) {
+  if (row.parent === parent && row.index === index) return;
+  const node = row.entry.id ? { kind: "folder", id: row.entry.id } : { kind: "item", url: row.entry.url };
+  return commitFavorite({ op: "move", node, parent, index }, favoriteKey(row.entry));
+}
+
+function favoriteDropTarget(element, destination) {
+  const target = event => favoriteDrag && canEditFavorites() && event.dataTransfer.types.includes(favoriteDragType) && destination(event);
+  element.addEventListener("dragover", event => {
+    const drop = target(event);
+    if (!drop) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "move";
+    if (favoriteDropMark) delete favoriteDropMark.dataset.drop;
+    element.dataset.drop = drop.edge;
+    favoriteDropMark = element;
+  });
+  element.addEventListener("dragleave", () => delete element.dataset.drop);
+  element.addEventListener("drop", event => {
+    event.preventDefault();
+    event.stopPropagation();
+    const drop = target(event), source = favoriteDrag;
+    clearFavoriteDrag();
+    if (drop) return moveFavorite(source, drop.parent, drop.index);
+  });
+}
+favoriteDropTarget(favoriteRoot, () => ({
+  parent: "", index: folderSize("") - Number(favoriteDrag.parent === ""), edge: "into",
+}));
+favoritesPanel.addEventListener("dragover", event => event.preventDefault());
+favoritesPanel.addEventListener("drop", event => { event.preventDefault(); clearFavoriteDrag(); });
+
+function bindFavoriteDrag(row) {
+  const { primary, entry, parent, index } = row;
+  primary.addEventListener("dragstart", event => {
+    if (!canEditFavorites() || favoriteBusy) return event.preventDefault();
+    favoriteDrag = row;
+    event.dataTransfer.setData(favoriteDragType, "1");
+    event.dataTransfer.effectAllowed = "move";
+    favoriteRoot.hidden = false;
+  });
+  primary.addEventListener("dragend", clearFavoriteDrag);
+  favoriteDropTarget(primary, event => {
+    if (row === favoriteDrag) return;
+    const box = primary.getBoundingClientRect();
+    const fraction = (event.clientY - box.top) / box.height;
+    if (entry.id && fraction >= .25 && fraction <= .75) {
+      if (favoriteAncestors(entry.id).includes(favoriteDrag)) return;
+      return { parent: entry.id, index: folderSize(entry.id) - Number(favoriteDrag.parent === entry.id), edge: "into" };
+    }
+    if (favoriteAncestors(parent).includes(favoriteDrag)) return;
+    const after = fraction > .5;
+    // The Rust host removes the source before interpreting the destination index.
+    const removedBefore = favoriteDrag.parent === parent && favoriteDrag.index < index;
+    return { parent, index: index + Number(after) - Number(removedBefore), edge: after ? "after" : "before" };
+  });
+}
+
+function favoriteLabel(entry, host) {
+  if (entry.id) return entry.name;
+  const label = (typeof entry.title === "string" ? entry.title : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
+  if (entry.customTitle && label) return label;
+  const first = label.replace(/^www\./i, "").split(/[/:?#]/)[0];
+  return !label || /^https?:\/\//i.test(label) || (label.includes("/") && first.toLowerCase() === host) ? host : label;
+}
+
+async function loadFavoriteIcon(glyph) {
+  try {
+    const data = await bridge.request("favorite_icon", { url: glyph.dataset.url });
+    if (!glyph.isConnected || typeof data !== "string" || data.length > 44 * 1024 || !data.startsWith("data:image/png;base64,")) return;
+    const bytes = Uint8Array.from(atob(data.slice("data:image/png;base64,".length)), char => char.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    try {
+      if (!glyph.isConnected) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 32;
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, 32, 32);
+      glyph.replaceChildren(canvas);
+      favoriteIconsInView.unobserve(glyph);
+    } finally { bitmap.close(); }
+  } catch { /* Keep the domain initial when no local icon is available. */ }
+}
+const favoriteIconsInView = typeof IntersectionObserver === "function" && new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting || !target.isConnected) continue;
+    void loadFavoriteIcon(target);
+  }
+});
+
+function favoriteList(parent, depth) {
+  const list = document.createElement("ul");
+  for (const [index, entry] of (favoriteGroups.get(parent) ?? []).entries()) {
+    if (entry.id && depth >= 8) continue;
+    const li = document.createElement("li");
+    const primary = document.createElement(entry.id ? "summary" : "button");
+    primary.className = "favorite-entry";
+    const host = entry.id ? "" : new URL(entry.url).hostname.replace(/^www\./, "");
+    const label = document.createElement("span");
+    label.className = "favorite-label";
+    label.id = "favorite-label-" + favoriteRows.size;
+    label.textContent = favoriteLabel(entry, host);
+    primary.title = label.textContent;
+    const glyph = document.createElement("span");
+    glyph.className = "favorite-glyph";
+    glyph.setAttribute("aria-hidden", "true");
+    primary.append(glyph, label);
+    const edit = document.createElement("details");
+    edit.className = "favorite-editor";
+    const row = { entry, parent, index, primary, edit };
+    favoriteRows.set(favoriteKey(entry), row);
+    if (entry.id) {
+      row.folder = document.createElement("details");
+      row.folder.className = "favorite-folder";
+      row.folder.append(primary, favoriteList(entry.id, depth + 1));
+      li.append(row.folder);
+    } else {
+      if (Object.hasOwn(favoriteIcons, entry.icon)) glyph.dataset.icon = entry.icon;
+      else {
+        glyph.textContent = host[0]?.toUpperCase() || "•";
+        glyph.dataset.url = entry.url;
+        if (favoriteIconsInView) favoriteIconsInView.observe(glyph);
+      }
+      primary.type = "button";
+      primary.addEventListener("click", () => request("navigate", { url: webUrl(entry.url) }));
+      li.append(primary);
+    }
+    bindFavoriteDrag(row);
+    const more = document.createElement("summary");
+    more.textContent = "⋯";
+    localize(more, "Edit favorite", "aria-label");
+    more.setAttribute("aria-describedby", label.id);
+    edit.append(more);
+    edit.addEventListener("toggle", () => {
+      if (!edit.open || !canEditFavorites()) return;
+      if (openedFavoriteEditor && openedFavoriteEditor !== edit) openedFavoriteEditor.open = false;
+      openedFavoriteEditor = edit;
+      if (!edit.children[1]) buildFavoriteEditor(row);
+      edit.children[1].firstChild.focus();
+    });
+    edit.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || !edit.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      edit.open = false;
+      more.focus();
+    });
+    primary.draggable = canEditFavorites();
+    edit.hidden = !canEditFavorites();
+    li.append(edit);
+    list.append(li);
+  }
+  return list;
+}
+
+function buildFavoriteEditor(row) {
+  const { entry, parent, index, edit } = row;
   const form = document.createElement("form");
   const title = document.createElement("input");
-  title.value = entry.title ?? "";
-  localize(title, "Favorite title", "aria-label");
+  const original = entry.name ?? entry.title ?? "";
+  title.value = original;
+  title.maxLength = entry.id ? 100 : 200;
+  title.required = !!entry.id;
+  localize(title, entry.id ? "Folder name" : "Favorite title", "aria-label");
+  form.append(title);
   const icon = document.createElement("select");
-  localize(icon, "Favorite icon", "aria-label");
-  for (const name of ["", "bookmark", "star", "spark", "note"]) {
-    const option = document.createElement("option");
-    option.value = name;
-    if (name) option.textContent = name;
-    else localize(option, "Default icon");
-    icon.append(option);
+  if (!entry.id) {
+    localize(icon, "Favorite icon", "aria-label");
+    for (const [value, name] of [["", "Default icon"], ...Object.entries(favoriteIcons)]) {
+      const option = document.createElement("option");
+      option.value = value;
+      localize(option, name);
+      icon.append(option);
+    }
+    icon.value = entry.icon ?? "";
+    form.append(icon);
   }
-  icon.value = entry.icon ?? "";
   const save = document.createElement("button");
   save.type = "submit";
   localize(save, "Save favorite");
-  form.append(title, icon, save);
-  form.addEventListener("submit", async event => {
+  form.append(save);
+  form.addEventListener("submit", event => {
     event.preventDefault();
-    if (save.disabled || !canEditFavorites()) return;
-    save.disabled = true;
-    try {
-      await commitFavorite({
-        op: "updateItem", url: entry.key, title: title.value, icon: icon.value || null,
-      });
-    } catch {
-      favoritesStatus.textContent = tr("Could not save the favorite.");
-    } finally {
-      save.disabled = false;
-    }
+    if (entry.id && !title.value.trim()) return;
+    const change = entry.id ? { op: "renameFolder", id: entry.id, name: title.value.trim() }
+      : { op: "updateItem", url: entry.url, title: title.value === original ? null : title.value.trim(), icon: icon.value || null };
+    return commitFavorite(change, favoriteKey(entry));
   });
-  edit.append(summary, form);
+  edit.append(form);
   const move = document.createElement("select");
   localize(move, "Move favorite", "aria-label");
-  const original = favoritesSnapshot.items.find(item => item.url === entry.key);
-  const parent = original?.folder ?? "";
-  for (const folder of [{ id: "", name: "Root folder" }, ...favoritesSnapshot.folders]) {
+  for (const id of ["", ...favoritesSnapshot.folders.map(folder => folder.id)]) {
+    const path = favoriteAncestors(id);
+    if (path.includes(row)) continue;
     const option = document.createElement("option");
-    option.value = folder.id;
-    if (folder.id) option.textContent = folder.name;
+    option.value = id;
+    if (id) option.textContent = path.reverse().map(ancestor => ancestor.entry.name).join(" / ");
     else localize(option, "Root folder");
     move.append(option);
   }
   move.value = parent;
-  const moveButton = document.createElement("button");
-  moveButton.type = "button";
-  localize(moveButton, "Move favorite");
-  moveButton.addEventListener("click", () => {
-    if (move.value === parent) return;
-    return commitFavorite({ op: "move", node: { kind: "item", url: entry.key }, parent: move.value, index: folderSize(move.value) });
-  });
-  const remove = document.createElement("button");
-  remove.type = "button";
-  localize(remove, "Remove favorite");
-  remove.addEventListener("click", () => commitFavorite({ op: "remove", node: { kind: "item", url: entry.key } }));
-  edit.append(move, moveButton, remove);
-  return edit;
+  edit.append(move);
+  function button(name, click, disabled = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    localize(button, name);
+    button.disabled = disabled;
+    button.addEventListener("click", click);
+    edit.append(button);
+    return button;
+  }
+  const confirm = button("Move favorite", () => move.value !== parent && moveFavorite(row, move.value, folderSize(move.value)), true);
+  move.addEventListener("change", () => { confirm.disabled = move.value === parent; });
+  button("Move up", () => moveFavorite(row, parent, index - 1), !index);
+  button("Move down", () => moveFavorite(row, parent, index + 1), index + 1 === folderSize(parent));
+  if (!entry.id) button("Remove favorite", () => commitFavorite({ op: "remove", node: { kind: "item", url: entry.url } }));
 }
 
-function folderSize(parent) {
-  return favoritesSnapshot.folders.filter(folder => folder.parent === parent).length
-    + favoritesSnapshot.items.filter(item => (item.folder ?? "") === parent).length;
-}
-
-function showFavorites(snapshot) {
+function showFavorites(snapshot, focusKey) {
+  if (snapshot?.format !== "ownbrowse-cef-favorites-v1" || !Array.isArray(snapshot.folders) || !Array.isArray(snapshot.items)) {
+    throw new Error("Invalid favorites snapshot");
+  }
+  const open = [...favoriteRows.values()].filter(row => row.folder?.open).map(row => row.entry.id);
+  favoriteLoad++;
+  openedFavoriteEditor = undefined;
+  clearFavoriteDrag();
+  if (favoriteIconsInView) favoriteIconsInView.disconnect();
+  favoriteRows.clear();
+  favoriteGroups.clear();
+  function add(parent, entry) {
+    if (!favoriteGroups.has(parent)) favoriteGroups.set(parent, []);
+    favoriteGroups.get(parent).push(entry);
+  }
+  for (const folder of snapshot.folders) if (typeof folder?.id === "string" && typeof folder.name === "string") add(folder.parent, folder);
+  for (const item of snapshot.items) if (webUrl(item?.url)) add(item.folder ?? "", item);
+  for (const group of favoriteGroups.values()) group.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
   favoritesSnapshot = snapshot;
-  const tree = favoritesTree(snapshot);
+  const tree = favoriteList("", 0);
   favoritesContent.replaceChildren(tree);
-  favoritesStatus.textContent = tree.firstChild ? "" : tr("No imported favorites.");
+  favoritesStatus.textContent = tree.firstChild ? "" : tr("No favorites yet.");
+  for (const id of open) if (favoriteRows.has(id)) favoriteRows.get(id).folder.open = true;
+  const row = favoriteRows.get(focusKey);
+  if (row && !favoritesPanel.hidden) {
+    for (const ancestor of favoriteAncestors(row.parent)) ancestor.folder.open = true;
+    (row.edit.hidden ? row.primary : row.edit.firstChild).focus();
+  }
   updateNavigation();
 }
 
-async function commitFavorite(edit) {
+async function commitFavorite(edit, focusKey) {
   if (busy || favoriteBusy || !canEditFavorites()) return false;
   favoriteBusy = true;
   try {
-    showFavorites(await bridge.request("favorite_edit", edit));
-    favoritesPanel.focus();
+    showFavorites(await bridge.request("favorite_edit", edit), focusKey);
+    if (!focusKey && !favoritesPanel.hidden) favoritesPanel.focus();
     return true;
   } catch {
     favoritesStatus.textContent = tr("Could not save the favorite.");
@@ -554,9 +927,10 @@ async function commitFavorite(edit) {
 }
 
 $("#save-current-page").addEventListener("click", () => {
-  const url = state?.navigation[state.tab].url;
+  const current = state?.navigation[state.tab], url = current?.url;
   if (!url || !favoritesSnapshot || !canEditFavorites()) return;
-  return commitFavorite({ op: "addItem", url, title: new URL(url).hostname, t: Date.now(), parent: "", index: folderSize("") });
+  const title = current.title?.trim().slice(0, 200) || new URL(url).hostname;
+  return commitFavorite({ op: "addItem", url, title, t: Date.now(), parent: "", index: folderSize("") });
 });
 $("#favorite-new-folder").addEventListener("submit", async event => {
   event.preventDefault();
@@ -569,34 +943,94 @@ $("#favorite-new-folder").addEventListener("submit", async event => {
 });
 
 function closeFavorites(restoreFocus = true) {
+  if (!restoreFocus && !$("#tabs-sidebar").hidden) return;
+  if (restoreFocus && !$("#tabs-sidebar").hidden) arcFavoritesOpen = false;
+  clearFavoriteDrag();
   favoritesPanel.hidden = true;
   favorites.setAttribute("aria-expanded", false);
   if (restoreFocus) favorites.focus();
 }
 
-favorites.addEventListener("click", async () => {
-  if (!state) return;
-  if (!favoritesPanel.hidden) return closeFavorites();
-  closeSessions(false);
-  closeTools(false);
-  closeDownloads(false);
-  closeSettings(false);
-  hideTerminal(false);
+let importGeneration = 0;
+function finishImport() {
+  importGeneration++;
+  $("#import-preview").hidden = true;
+  $("#import-favorites").disabled = false;
+}
+$("#import-favorites").addEventListener("click", async () => {
+  const generation = ++importGeneration;
+  $("#import-favorites").disabled = true;
+  $("#import-confirm").disabled = true;
+  $("#import-preview").hidden = false;
+  $("#import-summary").textContent = tr("Select an exported bookmarks file.");
+  try {
+    await bridge.request("import_favorites", {});
+    while (generation === importGeneration) {
+      const preview = await bridge.request("import_favorites_status", {});
+      if (generation !== importGeneration) return;
+      if (!preview) return finishImport();
+      if (!preview.pending) {
+        $("#import-summary").textContent = [
+          tr("{0} bookmarks to import").replace("{0}", preview.count),
+          tr("{0} folders to import").replace("{0}", preview.folderCount ?? 0),
+          ...preview.sample.map(([title, host]) => title + " (" + host + ")")
+        ].join(" · ");
+        $("#import-confirm").disabled = !(preview.count > 0 || preview.folderCount > 0);
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+  } catch {
+    if (generation !== importGeneration) return;
+    finishImport();
+    favoritesStatus.textContent = tr("Could not import bookmarks.");
+  }
+});
+$("#import-confirm").addEventListener("click", async () => {
+  $("#import-confirm").disabled = true;
+  try {
+    showFavorites(await bridge.request("confirm_import_favorites", {}));
+  } catch {
+    favoritesStatus.textContent = tr("Could not import bookmarks.");
+  }
+  finishImport();
+});
+$("#import-cancel").addEventListener("click", () => {
+  finishImport();
+  bridge.request("cancel_import_favorites", {}).catch(() => {});
+});
+
+async function openFavorites(focus) {
+  if (focus && $("#tabs-sidebar").hidden) {
+    closeSessions(false);
+    closeTools(false);
+    closeDownloads(false);
+    closeSettings(false);
+    hideTerminal(false);
+  }
   favoritesPanel.hidden = false;
   favorites.setAttribute("aria-expanded", true);
-  favoritesPanel.focus();
+  if (focus) favoritesPanel.focus();
   if (favoritesContent.firstChild) return;
+  const load = ++favoriteLoad;
   favoritesStatus.textContent = tr("Loading favorites…");
   try {
     const snapshot = await bridge.request("favorites", {});
+    if (load !== favoriteLoad) return;
     if (snapshot === null) {
-      favoritesStatus.textContent = tr("No imported favorites.");
+      favoritesStatus.textContent = tr("No favorites yet.");
       return;
     }
     showFavorites(snapshot);
   } catch {
-    favoritesStatus.textContent = tr("Could not load favorites.");
+    if (load === favoriteLoad) favoritesStatus.textContent = tr("Could not load favorites.");
   }
+}
+favorites.addEventListener("click", () => {
+  if (!state) return;
+  if (!favoritesPanel.hidden) return closeFavorites();
+  if (!$("#tabs-sidebar").hidden) arcFavoritesOpen = true;
+  return openFavorites(true);
 });
 
 favoritesPanel.addEventListener("keydown", event => {
@@ -604,6 +1038,42 @@ favoritesPanel.addEventListener("keydown", event => {
     event.preventDefault();
     closeFavorites();
   }
+});
+
+function renderSpaces() {
+  const list = $("#space-list");
+  const spaces = Array.isArray(state?.spaces) ? state.spaces : [];
+  $("#live-spaces").hidden = spaces.length === 0;
+  const normals = spaces.filter(space => !space.private).length;
+  list.replaceChildren(...spaces.map(space => {
+    const row = document.createElement("div");
+    const select = document.createElement("button");
+    select.type = "button";
+    select.textContent = space.private ? "◈ " + space.name : space.name;
+    select.setAttribute("aria-pressed", space.id === state.active_space);
+    select.addEventListener("click", () => request("switch_space", { space: space.id }));
+    row.append(select);
+    if (space.private || normals > 1) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = tr("Delete space");
+      remove.setAttribute("aria-label", tr("Delete space") + " " + space.name);
+      remove.addEventListener("click", () => {
+        if (window.confirm(tr("Delete this space and close its tabs?"))) return request("delete_space", { space: space.id });
+      });
+      row.append(remove);
+    }
+    return row;
+  }));
+}
+$("#create-space").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = $("#space-name");
+  const name = input.value.trim();
+  if (!name || busy) return;
+  const before = state?.active_space;
+  await request("create_space", { name, private: $("#space-private").checked === true });
+  if (before !== state?.active_space) input.value = "";
 });
 
 function closeSessions(restoreFocus = true) {
@@ -755,12 +1225,210 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     return request("reopen_tab", {});
   }
-  if (!event.shiftKey && key === "t") return tabAction("new_tab", event);
+  if (!event.shiftKey && (key === "l" || key === "t") && !(event.metaKey && event.ctrlKey)) {
+    event.preventDefault();
+    if (!event.repeat && !event.isComposing) return openPalette(key === "t" ? "new" : "current");
+    return;
+  }
   if (!event.shiftKey && key === "w") return tabAction("close_tab", event);
   if (key === "f" && !findText.disabled) {
     event.preventDefault();
     openTools();
   }
+});
+
+const palette = $("#palette"), paletteInput = $("#palette-input"), paletteList = $("#palette-list");
+let paletteSession;
+
+function paletteSelection(session, index, scroll = false) {
+  session.index = index;
+  for (const [i, option] of Array.from(paletteList.children).entries()) {
+    option.setAttribute("aria-selected", String(i === index));
+    if (i === index) {
+      paletteInput.setAttribute("aria-activedescendant", option.id);
+      if (scroll) option.scrollIntoView({ block: "nearest" });
+    }
+  }
+  if (!session.items.length) paletteInput.removeAttribute("aria-activedescendant");
+}
+
+async function paletteNavigate(session, action, payload) {
+  if (session.mode === "new") {
+    if (state.urls.length >= maxTabs || !await request("new_tab", {})) return;
+    if (state.active_space !== session.space || isPrivate() !== session.private) return;
+  }
+  return request(action, payload);
+}
+
+function renderPalette(session) {
+  if (paletteSession !== session || !session.ready) return;
+  const selected = session.items[session.index]?.key;
+  const q = paletteInput.value.trim(), terms = q.toLowerCase().split(/\s+/);
+  const matches = text => terms.every(term => text.toLowerCase().includes(term));
+  const items = [];
+  const add = (key, label, hint, run) => items.push({ key, label, hint: tr(hint), run });
+  const typedUrl = webUrl(q);
+  if (q && (typedUrl || !/^[a-z][a-z\d+.-]*:/i.test(q)) && (session.mode !== "new" || state.urls.length < maxTabs)) {
+    add("typed", q, session.mode === "new" ? "Open in a new tab" : typedUrl ? "Go to address" : "Search the web",
+      () => paletteNavigate(session, typedUrl ? "navigate" : "search", typedUrl ? { url: typedUrl } : { query: q }));
+  }
+  const urls = new Set();
+  for (const [tab, navigation] of state.navigation.entries()) {
+    if (state.private_tabs[tab] !== session.private) continue;
+    const url = webUrl(navigation.url || state.urls[tab]);
+    const label = navigation.title || url || tr("Tab {0}").replace("{0}", tab + 1);
+    if (url) urls.add(url);
+    if (tab !== state.tab && matches(label + " " + (url || ""))) {
+      add("tab-" + tab, label, "Open tab", () => request("select", { tab }));
+    }
+  }
+  for (const [entries, kind, limit] of [[session.favorites, "Favorite", 4], [session.history, "History", 5]]) {
+    let shown = 0;
+    for (const entry of entries) {
+      const url = webUrl(entry?.url);
+      if (!url || urls.has(url)) continue;
+      const label = favoriteLabel(entry, new URL(url).hostname.replace(/^www\./, ""));
+      if (!matches(label + " " + url)) continue;
+      urls.add(url);
+      add(url, label, kind, () => paletteNavigate(session, "navigate", { url }));
+      if (++shown === limit) break;
+    }
+  }
+  const actions = [
+    ["New tab", newTab], ["New private tab", newPrivateTab], ["Reopen closed tab", reopenTab],
+    ["Settings", settings], ["Downloads", downloadsButton], ["Saved spaces", sessions],
+    ["Page tools", tools], ["Favorites", favorites], ["Agent", $("#agent")], ["Local terminal", $("#terminal")],
+    ["Split", split], [state.pinned_tabs[state.tab] ? "Unpin active tab" : "Pin active tab", pinTab],
+    ["Reload", reload], ["Close active tab", closeTab],
+  ];
+  for (const [name, button] of actions) {
+    if (button.disabled || button.hidden || button.getAttribute("aria-disabled") === "true") continue;
+    if (session.private && (button === favorites || button === reopenTab)) continue;
+    if (!matches(tr(name)) && !matches(name)) continue;
+    add(name, tr(name), "Command", () => {
+      if (button.getAttribute("aria-expanded") === "true") {
+        const panel = document.getElementById(button.getAttribute("aria-controls"));
+        (panel?.querySelector("button:not(:disabled), input:not(:disabled), summary") || button).focus();
+      } else button.click();
+    });
+  }
+  session.items = items;
+  paletteList.replaceChildren(...items.map((item, i) => {
+    const option = document.createElement("li"), label = document.createElement("span"), hint = document.createElement("small");
+    option.id = "palette-option-" + i;
+    option.setAttribute("role", "option");
+    label.textContent = item.label;
+    hint.textContent = item.hint;
+    option.append(label, hint);
+    option.addEventListener("mousedown", event => event.preventDefault());
+    option.addEventListener("click", () => runPaletteItem(session, item));
+    return option;
+  }));
+  $("#palette-empty").hidden = items.length > 0;
+  paletteSelection(session, Math.max(0, items.findIndex(item => item.key === selected)));
+}
+
+async function paletteHistory(session) {
+  const generation = ++session.query;
+  session.history = [];
+  renderPalette(session);
+  if (session.private) return;
+  try {
+    const results = await bridge.request("history", { query: paletteInput.value.trim() });
+    if (paletteSession === session && session.query === generation && Array.isArray(results)) {
+      session.history = results;
+      renderPalette(session);
+    }
+  } catch { /* Local tabs, favorites and commands remain available. */ }
+}
+
+async function openPalette(mode, fromPage = false) {
+  if (!state || busy) return;
+  if (paletteSession) {
+    if (!paletteSession.ready) return;
+    paletteSession.mode = mode;
+    paletteInput.value = mode === "current" ? state.navigation[state.tab].url : "";
+    paletteInput.focus();
+    paletteInput.select();
+    return paletteHistory(paletteSession);
+  }
+  const session = { mode, focus: document.activeElement, space: state.active_space, items: [], favorites: [], history: [], index: 0, query: 0 };
+  paletteSession = session;
+  try {
+    const confirmed = await bridge.request("palette_open", { from_page: fromPage });
+    if (paletteSession !== session) return;
+    if (confirmed.active_space !== session.space) return closePalette(false);
+    render(confirmed);
+    session.private = isPrivate();
+    session.ready = true;
+    paletteInput.value = mode === "current" ? state.navigation[state.tab].url || state.urls[state.tab] || "" : "";
+    $("#palette-button").setAttribute("aria-expanded", true);
+    palette.showModal();
+    paletteInput.focus();
+    paletteInput.select();
+    void paletteHistory(session);
+    if (!session.private) {
+      const snapshot = favoritesSnapshot || await bridge.request("favorites", {});
+      if (paletteSession !== session || !Array.isArray(snapshot?.items)) return;
+      session.favorites = snapshot.items;
+      renderPalette(session);
+    }
+  } catch {
+    if (paletteSession === session && !session.ready) {
+      await closePalette(false);
+      localize(status, "The CEF host did not confirm the request.");
+    }
+  }
+}
+
+async function closePalette(restore) {
+  const session = paletteSession;
+  if (!session) return;
+  paletteSession = undefined;
+  if (palette.open) palette.close();
+  paletteInput.value = "";
+  paletteInput.removeAttribute("aria-activedescendant");
+  paletteList.replaceChildren();
+  $("#palette-button").setAttribute("aria-expanded", false);
+  const pageFocused = await bridge.request("palette_close", { restore }).catch(() => false);
+  if (restore && !paletteSession && !pageFocused) {
+    (session.focus?.isConnected && session.focus !== document.body ? session.focus : $("#palette-button")).focus();
+  }
+}
+
+async function runPaletteItem(session, item) {
+  if (!item || paletteSession !== session || busy) return;
+  const tab = state.tab;
+  await closePalette(false);
+  if (!paletteSession && session.space === state.active_space && session.private === isPrivate() && tab === state.tab) return item.run();
+}
+
+$("#palette-button").addEventListener("click", () => openPalette("current"));
+for (const mode of ["new", "current"]) {
+  document.addEventListener("ownbrowse-palette-" + mode, () => openPalette(mode, true));
+}
+paletteInput.addEventListener("input", () => {
+  if (!paletteSession?.ready) return;
+  paletteSession.items = [];
+  return paletteHistory(paletteSession);
+});
+paletteInput.addEventListener("keydown", event => {
+  const session = paletteSession;
+  if (!session?.ready || event.isComposing) return;
+  const count = session.items.length;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (count) paletteSelection(session, (session.index + (event.key === "ArrowDown" ? 1 : count - 1)) % count, true);
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    return runPaletteItem(session, session.items[session.index]);
+  }
+});
+palette.addEventListener("cancel", event => { event.preventDefault(); return closePalette(true); });
+palette.addEventListener("click", event => {
+  if (event.target !== palette) return;
+  const rect = palette.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) return closePalette(true);
 });
 
 let historyRequest = 0;
@@ -827,6 +1495,33 @@ const permissionLabels = {
   camera: "Camera", microphone: "Microphone", location: "Location", notifications: "Notifications",
   clipboard: "Clipboard", midi_sysex: "MIDI system exclusive",
 };
+let reviewedOrigin = null;
+let sitePermissionVersion = 0;
+async function showSitePermissions(forget = false) {
+  const version = ++sitePermissionVersion;
+  const panel = $("#site-permissions");
+  const button = $("#site-permissions-forget");
+  const notice = $("#site-permissions-status");
+  const origin = reviewedOrigin;
+  reviewedOrigin = null;
+  button.disabled = true;
+  notice.textContent = "";
+  if (!panel.open) return;
+  if (!state || isPrivate()) { notice.textContent = tr("Site permissions unavailable."); return; }
+  try {
+    const reply = forget && origin ? await bridge.request("revoke_site_permissions", { origin })
+      : await bridge.request("site_permissions", {});
+    if (version !== sitePermissionVersion || !panel.open) return;
+    if (reply?.origin !== new URL(state.navigation[state.tab].url).origin || !Number.isInteger(reply.count)) throw Error();
+    reviewedOrigin = reply.origin;
+    notice.textContent = reviewedOrigin + " · " + tr("{0} saved decisions").replace("{0}", reply.count);
+    button.disabled = reply.count === 0;
+  } catch { if (version === sitePermissionVersion) notice.textContent = tr("Site permissions unavailable."); }
+}
+$("#site-permissions").addEventListener("toggle", () => showSitePermissions());
+$("#site-permissions-forget").addEventListener("click", () => {
+  if (reviewedOrigin && !isPrivate()) return showSitePermissions(true);
+});
 let permissionContext = 0;
 let permissionRows = new Map();
 let answering = false;
@@ -944,6 +1639,13 @@ function showDownloads(entries) {
     const bytes = Number.isFinite(entry.totalBytes) && entry.totalBytes > 0
       ? `${entry.receivedBytes} / ${entry.totalBytes} B` : `${entry.receivedBytes} B`;
     row.append(textNode("strong", entry.name), textNode("p", `${tr(downloadLabels[entry.status])} · ${bytes}`));
+    if (entry.status === "complete") {
+      row.append(actionButton("Open download folder", async () => {
+        if (downloadsPanel.hidden || key !== downloadKey) return;
+        try { await bridge.request("show_download", { id: entry.id }); }
+        catch { $("#download-status").textContent = tr("Download action failed."); }
+      }));
+    }
     if (entry.status === "inProgress" || entry.status === "awaitingConfirmation") {
       const cancel = actionButton("Cancel download", async () => {
         if (canceling || downloadsPanel.hidden || key !== downloadKey) return;
@@ -1024,10 +1726,19 @@ const preferenceOptions = {
   theme: ["dark", "light", "system"],
   tab_layout: ["arc", "top"],
   language: ["auto", "en", "pt-BR"],
+  agent_provider: ["auto", "claude", "codex", "copilot", "gemini", "off"],
 };
 const preferenceFields = [...Object.keys(preferenceOptions), "search"];
 
+function placeTabButtons() {
+  const arc = !$("#tabs-sidebar").hidden;
+  const pins = $("#pinned-tabs");
+  pins.replaceChildren(...tabButtons.filter((_, tab) => arc && state.pinned_tabs[tab]));
+  tabs.replaceChildren(...tabButtons.filter((_, tab) => !arc || !state.pinned_tabs[tab]));
+}
+
 function applyPreferences(preferences) {
+  if (preferences) preferences = { agent_provider: "auto", ...preferences };
   if (!preferences || typeof preferences.search !== "string"
       || !Object.entries(preferenceOptions).every(([key, values]) => values.includes(preferences[key]))) {
     throw new Error("Invalid preferences");
@@ -1038,8 +1749,17 @@ function applyPreferences(preferences) {
   const arc = preferences.tab_layout === "arc";
   if (sidebar.hidden === arc) {
     sidebar.hidden = !arc;
-    if (arc) sidebar.append(tabs);
-    else $("#toolbar-controls").prepend(tabs);
+    if (arc) {
+      sidebar.append(favorites, favoritesPanel, tabs);
+      if (arcFavoritesOpen) void openFavorites(false);
+      else { favoritesPanel.hidden = true; favorites.setAttribute("aria-expanded", false); }
+    } else {
+      $("#toolbar-controls").prepend(tabs);
+      sessions.before(favorites);
+      sessionsPanel.before(favoritesPanel);
+      closeFavorites(false);
+    }
+    placeTabButtons();
   }
   if (applyLanguage(preferences.language) && state) {
     render(state, undefined, true);
@@ -1081,6 +1801,8 @@ $("#settings-form").addEventListener("submit", async event => {
   settingsStatus.textContent = "";
   try {
     applyPreferences(await bridge.request("set_preferences", payload));
+    hideAgent(false);
+    refreshAgentAvailability();
   } catch {
     settingsStatus.textContent = tr("Could not save settings.");
   } finally {
@@ -1103,6 +1825,11 @@ const terminalPanel = $("#terminal-panel");
 const terminalInput = $("#terminal-input");
 const terminalStart = $("#terminal-open");
 const terminalStop = $("#terminal-close");
+const terminalProfile = $("#terminal-profile");
+const terminalApprove = $("#terminal-approve");
+const terminalRevoke = $("#terminal-revoke");
+let terminalProfiles = [];
+const selectedTerminal = () => terminalProfiles.find(p => p.id === terminalProfile.value);
 const terminalSend = $("#terminal-send");
 const terminalStatus = $("#terminal-status");
 let terminalAvailable = false;
@@ -1111,16 +1838,45 @@ let terminalBusy = false;
 let terminalVersion = 0;
 
 function updateTerminalControls() {
-  terminalStart.disabled = terminalBusy || terminalRunning;
+  const selected = selectedTerminal();
+  terminalProfile.disabled = terminalBusy || !terminalProfiles.length;
+  terminalApprove.disabled = terminalBusy || !selected?.installed || selected.approved;
+  terminalRevoke.disabled = terminalBusy || !selected?.approved;
+  terminalStart.disabled = terminalBusy || terminalRunning || !selected?.installed || !selected.approved;
   terminalStop.disabled = terminalBusy;
   terminalInput.disabled = terminalSend.disabled = terminalBusy || !terminalRunning;
 }
+
+function showTerminalReview() {
+  const selected = selectedTerminal();
+  $("#terminal-review").textContent = selected
+    ? tr("Review the program {0}. It runs without arguments in {1}.").replace(/\{([01])\}/g, (_, n) => n === "0" ? selected.command : selected.cwd)
+    : tr("No shell profiles available.");
+  updateTerminalControls();
+}
+
+function showTerminalProfiles(profiles) {
+  const previous = terminalProfile.value;
+  terminalProfiles = Array.isArray(profiles) ? profiles : [];
+  const options = terminalProfiles.map(profile => {
+    const option = document.createElement("option");
+    option.value = profile.id;
+    const name = profile.command.split(/[\\/]/).pop();
+    option.textContent = [name, profile.approved && tr("Approved"), !profile.installed && tr("Unavailable")].filter(Boolean).join(" · ");
+    return option;
+  });
+  terminalProfile.replaceChildren(...options);
+  terminalProfile.value = terminalProfiles.some(p => p.id === previous) ? previous : (terminalProfiles.find(p => p.installed && p.approved)?.id ?? terminalProfiles[0]?.id ?? "");
+  showTerminalReview();
+}
+
+terminalProfile.addEventListener("change", showTerminalReview);
 
 function showTerminal(snapshot) {
   if (isPrivate()) return;
   terminalAvailable = snapshot?.available === true
     && typeof snapshot.text === "string" && typeof snapshot.running === "boolean";
-  terminal.disabled = !state || !terminalAvailable || isPrivate();
+  $("#settings-terminal").disabled = terminal.disabled = !state || !terminalAvailable || isPrivate();
   if (terminal.disabled) hideTerminal(false);
   if (terminalPanel.hidden) return;
   terminalRunning = snapshot.running;
@@ -1136,19 +1892,30 @@ async function readTerminal() {
 
 function hideTerminal(restoreFocus = true) {
   if (terminalPanel.hidden) return;
+  terminalVersion++;
   terminalPanel.hidden = true;
+  terminalProfiles = [];
+  terminalProfile.replaceChildren();
+  $("#terminal-review").textContent = "";
+  $("#terminal-output").textContent = "";
   terminal.setAttribute("aria-expanded", false);
   if (restoreFocus) terminal.focus();
 }
 
 async function terminalAction(action, payload = {}) {
   if (terminal.disabled || busy || terminalBusy || terminalPanel.hidden) return;
-  terminalVersion++;
+  const version = ++terminalVersion;
   terminalBusy = true;
   updateTerminalControls();
   terminalStatus.textContent = "";
   try {
     const snapshot = await bridge.request(action, payload);
+    if (version !== terminalVersion || isPrivate()) return;
+    if (["terminal_profiles", "terminal_approve", "terminal_revoke"].includes(action)) {
+      showTerminalProfiles(snapshot);
+      await readTerminal();
+      return;
+    }
     if (action === "terminal_write") terminalInput.value = "";
     if (action === "terminal_close") {
       terminalRunning = false;
@@ -1165,7 +1932,7 @@ async function terminalAction(action, payload = {}) {
   }
 }
 
-terminal.addEventListener("click", () => {
+function openTerminalPanel() {
   if (terminal.disabled || busy) return;
   if (!terminalPanel.hidden) return hideTerminal();
   closeFavorites(false);
@@ -1176,10 +1943,19 @@ terminal.addEventListener("click", () => {
   terminalPanel.hidden = false;
   terminal.setAttribute("aria-expanded", true);
   terminalStop.focus();
-  return pollTerminal();
+  showTerminalProfiles([]);
+  return terminalAction("terminal_profiles");
+}
+terminal.addEventListener("click", openTerminalPanel);
+$("#settings-terminal").addEventListener("click", openTerminalPanel);
+terminalApprove.addEventListener("click", () => {
+  if (!terminalApprove.disabled) return terminalAction("terminal_approve", { profile: terminalProfile.value });
+});
+terminalRevoke.addEventListener("click", () => {
+  if (!terminalRevoke.disabled) return terminalAction("terminal_revoke", { profile: terminalProfile.value });
 });
 terminalStart.addEventListener("click", () => {
-  if (!terminalStart.disabled) return terminalAction("terminal_open");
+  if (!terminalStart.disabled) return terminalAction("terminal_open", { profile: terminalProfile.value });
 });
 terminalStop.addEventListener("click", () => terminalAction("terminal_close"));
 terminalPanel.addEventListener("keydown", event => {
@@ -1363,6 +2139,91 @@ $("#agent-form").addEventListener("submit", event => {
 $("#agent-cancel").addEventListener("click", () => submitAgent("agent_cancel"));
 $("#agent-undo").addEventListener("click", () => {
   if (!$("#agent-undo").disabled) return submitAgent("agent_undo", { change: agentChange });
+});
+
+const pluginCall = (op, fields = {}) => bridge.request("plugin", {op, ...fields});
+let pluginReview, pluginVersion = 0, themeVersion = 0;
+function clearPluginReview() {
+  pluginVersion++;
+  pluginReview = undefined;
+  $("#plugin-review").hidden = true;
+  $("#plugin-pick").disabled = false;
+}
+function pluginError() { $("#plugin-status").textContent = tr("Plugin action failed."); }
+async function refreshPluginThemes() {
+  const version = ++themeVersion;
+  try {
+    const themes = await pluginCall("themes");
+    if (version !== themeVersion || isPrivate()) return;
+    document.adoptedStyleSheets = themes.map(css => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      return sheet;
+    });
+  } catch { if (version === themeVersion) document.adoptedStyleSheets = []; }
+}
+async function loadPlugins() {
+  try {
+    const plugins = await pluginCall("list");
+    if (isPrivate()) return;
+    const list = $("#plugin-installed");
+    list.replaceChildren();
+    for (const p of plugins) {
+      const row = document.createElement("section");
+      row.append(textNode("strong", p.name));
+      const button = (label, run) => {
+        const btn = textNode("button", label);
+        btn.type = "button";
+        btn.addEventListener("click", () => run().catch(pluginError));
+        row.append(btn);
+      };
+      for (const cmd of p.commands) button(cmd.title, () => pluginCall("command", {id:p.id, command:cmd.id}));
+      for (const panel of p.panels) button(panel.title, () => pluginCall("panel", {id:p.id, panel:panel.id}));
+      button(tr("Revoke plugin"), async () => {
+        await pluginCall("revoke", {id:p.id});
+        await Promise.all([loadPlugins(), refreshPluginThemes()]);
+      });
+      list.append(row);
+    }
+  } catch { pluginError(); }
+}
+$("#plugins").addEventListener("toggle", () => { if ($("#plugins").open && !isPrivate()) loadPlugins(); });
+$("#plugin-close").addEventListener("click", () => pluginCall("close_panel").catch(pluginError));
+$("#plugin-pick").addEventListener("click", async () => {
+  const version = ++pluginVersion;
+  $("#plugin-pick").disabled = true;
+  $("#plugin-status").textContent = "";
+  try {
+    await pluginCall("pick");
+    while (version === pluginVersion) {
+      const review = await pluginCall("review");
+      if (version !== pluginVersion) return;
+      if (review?.pending) { await new Promise(done => setTimeout(done, 120)); continue; }
+      if (!review) return clearPluginReview();
+      pluginReview = review.hash;
+      const p = review.plugin;
+      $("#plugin-summary").textContent = [p.name, p.id, p.version, tr("{0} files").replace("{0}", p.files), p.bytes + " B"].join(" · ");
+      const labels = {commands:"Run isolated commands","tabs.read":"Read the active tab title and address",
+        "tabs.control":"Open and navigate normal tabs",panels:"Show isolated local panels",
+        "interface.style":"Change the entire interface, including approval controls"};
+      $("#plugin-permissions").replaceChildren(...p.permissions.map(key => textNode("li", tr(labels[key]))));
+      $("#plugin-hash").textContent = "SHA-256 " + review.hash;
+      $("#plugin-review").hidden = false;
+      $("#plugin-approve").focus();
+      return;
+    }
+  } catch { clearPluginReview(); pluginError(); }
+});
+$("#plugin-cancel").addEventListener("click", async () => {
+  try { await pluginCall("cancel"); clearPluginReview(); } catch { pluginError(); }
+});
+$("#plugin-approve").addEventListener("click", async () => {
+  if (!pluginReview) return;
+  try {
+    await pluginCall("approve", {hash:pluginReview});
+    clearPluginReview();
+    await Promise.all([loadPlugins(), refreshPluginThemes()]);
+  } catch { pluginError(); }
 });
 
 request("state", {}).then(() => {

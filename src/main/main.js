@@ -1939,7 +1939,13 @@ async function selftest() {
     const peekBoundsReady = await until(() => peekOriginal.view.getBounds().x < 30);
     const peekBounds = peekOriginal.view.getBounds();
     await js("document.querySelector('#sidebar-edge').dispatchEvent(new MouseEvent('mouseenter'))");
-    const peekOpened = await until(() => peeking && js("document.body.classList.contains('sidebar-peek') && getComputedStyle(document.querySelector('#sidebar')).transform === 'none'"));
+    const peekOpened = await until(() => peeking && js(`(() => {
+      if (!document.body.classList.contains('sidebar-peek')) return false;
+      const sidebar = document.querySelector('#sidebar');
+      // The virtual display can stop advancing CSS animations while the native view is detached.
+      for (const animation of sidebar.getAnimations()) if (animation.animationName === 'sidebar-in') animation.finish();
+      return getComputedStyle(sidebar).transform === 'none';
+    })()`));
     const point = await js(`(() => {
       const tab = document.querySelector('#tabs [data-id="${peekTarget.id}"]');
       const box = tab.getBoundingClientRect(), x = Math.round(box.left + 36), y = Math.round(box.top + box.height / 2);

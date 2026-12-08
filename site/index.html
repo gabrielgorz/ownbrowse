@@ -84,7 +84,7 @@ details.how { margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line
 
 <section class="chapter" id="c2" data-title="Works with your AI"><div class="side"><span class="num">02</span><h2>Works with your AI</h2></div><div class="body rv">
 <p>Requests from the command bar are answered by a program you already have installed and signed in to. Each one asks for your approval of its exact command the first time.</p>
-<ul><li><span><b>Claude Code</b> tested end to end</span></li><li><span><b>Codex</b> experimental</span></li><li><span><b>Gemini CLI</b> experimental</span></li></ul>
+<ul><li><span><b>Claude Code</b> tested end to end</span></li><li><span><b>Codex</b> experimental</span></li><li><span><b>Gemini CLI</b> experimental</span></li><li><span><b>GitHub Copilot CLI</b> experimental, uses your existing CLI sign-in</span></li></ul>
 <p class="note" style="margin-top:12px">Experimental means the settings come from each program's documentation and were checked against stand-ins, not the real programs. Any other AI CLI can run in a terminal tab and read the same guide file, but gets no undo button.</p></div></section>
 
 <section class="chapter" id="c3" data-title="Safe by design"><div class="side"><span class="num">03</span><h2>Safe by design</h2></div><div class="body rv">
@@ -102,8 +102,7 @@ details.how { margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line
 </div>
 <p><a class="btn ghost" href="https://github.com/gabrielgorz/ownbrowse/issues/new">Report a problem</a> <a class="btn ghost" href="https://github.com/gabrielgorz/ownbrowse/issues/new?body=Request+type%3A+Improvement%0A%0AWhat+are+you+trying+to+achieve%3F%0A%0AWhat+is+your+current+workaround%3F%0A%0AWhat+outcome+would+you+like%3F">Suggest an improvement</a><br><small>Ownbrowse won’t start? Open a public draft on GitHub, then review, edit and submit it there. No device details are prefilled.</small></p>
 <p class="note" id="ver" style="margin-top:14px"></p>
-<p class="note"><b>Updating from v0.2.6:</b> when a new release needs the full installer, use <b>Update app</b> in the update banner or <b>Settings &rsaquo; Updates</b> to download and verify the installer. Install over your existing copy; do not uninstall first. The system may still ask you to confirm installation or replace the app.</p>
-<p class="note"><b>New in v0.2.5:</b> the command bar opens before its backdrop is ready, and GitHub Copilot is available as an experimental option under <b>Settings &rsaquo; AI agent</b>. Copilot uses your existing GitHub Copilot access, through a GitHub token kept only for the current browser session. Inspect the proposal before applying it. Use the full installer for this update.</p>
+<p class="note"><b>Upgrading from 0.2.x?</b> Install the full Rust + CEF release over your existing copy. On the welcome page, select <b>Import browser data</b>, choose your previous Ownbrowse profile and review what to bring across. Your original profile stays in place. Sign in to websites again after the upgrade.</p>
 <details class="how"><summary><b>First launch: the system will warn you (the installers are not signed)</b></summary>
 <p class="note">Signing costs money every year, so the installers are unsigned. The warning is expected.</p>
 <ul>

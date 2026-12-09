@@ -216,6 +216,19 @@ async function refreshBookmarkPanel(focus = false, moved = null) {
       primary.append(bookmarkGlyph(entry), el("span", { className: "bookmark-label", textContent: label }));
       primary.dataset.bookmarkKey = key;
       primary.draggable = true;
+      if (entries.length > 1) {
+        primary.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+        primary.onkeydown = ev => {
+          if (!ev.altKey || ev.shiftKey || ev.metaKey || ev.ctrlKey || ev.repeat ||
+              (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return;
+          const target = index + (ev.key === "ArrowUp" ? -1 : 1);
+          if (!entries[target]) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          const before = entries[target > index ? target + 1 : target];
+          void moveSidebarBookmark(key, parent, before ? bookmarkKey(before) : null);
+        };
+      }
       primary.ondragstart = ev => {
         bookmarkDrag = key;
         ev.dataTransfer.effectAllowed = "move";
@@ -232,7 +245,7 @@ async function refreshBookmarkPanel(focus = false, moved = null) {
         const next = entries.slice(index + 1, index + 3).find(x => bookmarkKey(x) !== bookmarkDrag);
         return { parent, before: next ? bookmarkKey(next) : null, edge: "after" };
       });
-      const moveLabel = tr("Edit or move {0}…", label);
+      const moveLabel = tr("Actions for {0}…", label);
       const action = el("button", { className: "bookmark-move", "aria-label": moveLabel, "aria-expanded": "false", textContent: "⋯" });
       const row = el("li", { "data-bookmark-row": key }, id ? el("details", { open: open.has(id) }, primary, groups.get(id).list) : primary, action);
       action.onclick = () => {
@@ -252,10 +265,21 @@ async function refreshBookmarkPanel(focus = false, moved = null) {
         const confirm = el("button", { "data-bookmark-confirm": "", textContent: tr("Move"), disabled: true,
           onclick: () => moveSidebarBookmark(key, select.value, null) });
         select.onchange = () => { confirm.disabled = select.value === parent; };
-        const up = el("button", { textContent: tr("Move up"), disabled: !index,
-          onclick: () => moveSidebarBookmark(key, parent, bookmarkKey(entries[index - 1])) });
-        const down = el("button", { textContent: tr("Move down"), disabled: index === entries.length - 1,
-          onclick: () => moveSidebarBookmark(key, parent, entries[index + 2] ? bookmarkKey(entries[index + 2]) : null) });
+        const remove = el("button", { type: "button", "data-bookmark-delete": "",
+          textContent: tr(id ? "Delete folder…" : "Delete bookmark…"),
+          onclick: async () => {
+            remove.disabled = true;
+            bookmarkStatus.textContent = "";
+            const deleted = await nav.bookmarkSidebarDelete(key).catch(() => false);
+            if (deleted) {
+              const sibling = entries[index + 1] ?? entries[index - 1];
+              await refreshBookmarkPanel(false, { key: sibling ? bookmarkKey(sibling) : key, focusAction: true });
+            } else {
+              if (deleted === false) bookmarkStatus.textContent = tr("Could not delete this bookmark or folder.");
+              remove.disabled = false;
+              if (remove.isConnected) remove.focus();
+            }
+          } });
         const text = el("input", { type: "text", maxLength: id ? 100 : 200,
           "aria-label": id ? tr("Folder name") : tr("Favorite title"), value: name ?? title });
         const originalInput = text.value;
@@ -272,7 +296,7 @@ async function refreshBookmarkPanel(focus = false, moved = null) {
             await refreshBookmarkPanel(false, { key, parent, focusAction: true });
           else bookmarkStatus.textContent = tr("Could not edit this favorite. No changes were saved.");
         };
-        const editor = el("div", { className: "bookmark-editor" }, appearance, select, confirm, up, down);
+        const editor = el("div", { className: "bookmark-editor" }, appearance, select, confirm, remove);
         editor.onkeydown = ev => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); action.click(); action.focus(); } };
         row.append(editor);
         action.setAttribute("aria-expanded", "true");

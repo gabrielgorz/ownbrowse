@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld("nav", {
   answerPermission: (id, allow, remember) => ipcRenderer.send("permission-answer", id, allow, remember), sitePermissions: () => ipcRenderer.invoke("permissions-site"), revokePermissions: () => ipcRenderer.send("permission-revoke"),
   reorderTab: (id, targetId, pin) => ipcRenderer.send("reorder-tab", id, targetId, pin),
   bookmarkSidebarEdit: (key, title, icon) => ipcRenderer.invoke("bookmark-sidebar-edit", key, title, icon),
+  bookmarkSidebarDelete: key => ipcRenderer.invoke("bookmark-sidebar-delete", key),
   bookmarkSidebarIcon: url => ipcRenderer.invoke("bookmark-sidebar-icon", url),
   bookmarkSidebarMove: (key, parent, before) => ipcRenderer.invoke("bookmark-sidebar-move", key, parent, before),
   bookmarkSidebar: focus => ipcRenderer.invoke("bookmark-sidebar", focus), onBookmarkSidebarChanged: fn => listen("bookmark-sidebar-changed", fn),

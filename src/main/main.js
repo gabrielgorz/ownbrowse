@@ -1051,6 +1051,22 @@ ipcMain.handle("bookmark-sidebar-move", (e, key, parent, before, ...extra) => {
   libraryChanged();
   return true;
 });
+ipcMain.handle("bookmark-sidebar-delete", async (e, key, ...extra) => {
+  if (!builtInShell(e) || extra.length || !asText(key, 3000)) return false;
+  const folder = bookFolders.find(f => f.id === key), item = folder ? null : bookmarks.find(m => m.url === key);
+  if (!folder && !item) return false;
+  const { response } = await dialog.showMessageBox(win, {
+    type: "warning",
+    message: folder ? tr("Delete the folder «{0}»?", folder.name) : tr("Delete the bookmark «{0}»?", BM.bookmarkLabel(item)),
+    ...(folder ? { detail: tr("The bookmarks and folders inside move up one level.") } : {}),
+    buttons: [tr("Cancel"), tr("Delete")], defaultId: 0, cancelId: 0,
+  });
+  if (response !== 1) return null;
+  if (!builtInShell(e)) return false;
+  const result = folder ? LIBRARY_RUN.bookmarks("folder-delete", { id: key }) : LIBRARY_RUN.bookmarks("delete", { url: key });
+  if (result.ok) libraryChanged();
+  return result.ok;
+});
 // Import from another browser: read (a COPY) and show first; only applies after the person's "yes".
 ipcMain.handle("import-discover", () => importer.sources());
 ipcMain.handle("import-read", async (_e, target) => { try { return { ok: true, review: importer.readIt(typeof target === "object" && target ? { id: target.id, file: target.file } : { id: target }) }; } catch (e) { return { ok: false, error: e.message }; } });
@@ -1620,6 +1636,37 @@ async function selftest() {
         await js(`(async () => !await nav.bookmarkSidebarEdit(${JSON.stringify(uncached)}, null, "<svg/>") &&
           await nav.bookmarkSidebarEdit(${JSON.stringify(uncached)}, ${JSON.stringify(explicit)}, ""))()`)
         && await until(() => js(`${row}.querySelector(".bookmark-label").textContent === ${JSON.stringify(explicit)} && !$(".custom-bookmark-icon")`)));
+      const openActions = key => js(`[...document.querySelectorAll("[data-bookmark-row]")].find(e =>
+        e.dataset.bookmarkRow === ${JSON.stringify(key)}).querySelector(":scope > .bookmark-move").click()`);
+      await openActions("f1");
+      const deleteControl = '$("[data-bookmark-delete]")';
+      ok("bookmark actions: Delete is visible and step buttons are absent",
+        await js(`!!${deleteControl} && ![...$(".bookmark-editor").querySelectorAll("button")].some(button =>
+          [tr("Move up"), tr("Move down")].includes(button.textContent))`));
+      const show = dialog.showMessageBox;
+      let confirmed = false, asks = 0;
+      dialog.showMessageBox = async () => { asks++; return { response: confirmed ? 1 : 0 }; };
+      try {
+        const original = fs.readFileSync(BOOKMARKS_FILE(), "utf8");
+        await js(`${deleteControl}?.click()`);
+        ok("bookmark actions: Cancel keeps the folder and leaves the file untouched",
+          await until(() => asks === 1 && js(`!${deleteControl}?.disabled`)) && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === original);
+        confirmed = true;
+        await js(`${deleteControl}?.click()`);
+        ok("bookmark actions: deleting a folder preserves its link in the parent",
+          await until(() => !bookFolders.some(f => f.id === "f1")) && bookmarks.some(m => m.url === uncached && !m.folder)
+          && await until(() => js(`!!${row} && !${row}.closest("details")`)));
+        await js(`${row}.focus(); ${row}.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", altKey: true, bubbles: true, cancelable: true}))`);
+        ok("bookmark order: keyboard reorder moves the focused link before its sibling",
+          await until(() => BM.siblings(bookFolders, bookmarks, "")[0]?.url === uncached)
+          && await until(() => js(`document.activeElement === ${row} && $("#bookmark-list > ul > li > button") === ${row}`)));
+        await openActions(uncached);
+        await js(`${deleteControl}?.click()`);
+        ok("bookmark actions: deleting a link removes only that link on disk",
+          await until(() => !bookmarks.some(m => m.url === uncached))
+          && cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"))).items.map(m => m.url).join() === url);
+      } finally { dialog.showMessageBox = show; }
+
     } finally {
       release(png("stale"));
       if (panelWasHidden) await js("setBookmarkPanel(false, false)");
@@ -2458,7 +2505,7 @@ async function selftest() {
         await until(() => activeTab()?.library === "bookmarks")
         && await js(`(async () => $("#bookmark-panel").hidden && !$("#bookmarks-side").hasAttribute("aria-expanded") &&
           (await nav.bookmarkSidebar(false)) === null && !await nav.bookmarkSidebarMove("${cloneFixture}", "f1", null) &&
-          !await nav.bookmarkSidebarEdit("${cloneFixture}", "No", "star") && (await nav.bookmarkSidebarIcon("${cloneFixture}")) === "")()`)
+          !await nav.bookmarkSidebarEdit("${cloneFixture}", "No", "star") && !await nav.bookmarkSidebarDelete("${cloneFixture}") && (await nav.bookmarkSidebarIcon("${cloneFixture}")) === "")()`)
         && !bookmarks.find(m => m.url === cloneFixture).folder);
       saveBookmarks(savedCloneBookmarks, savedCloneFolders);
       if (activeTab()?.library === "bookmarks") { closeTab(active); activateTab(beforeCloneBookmarks); }

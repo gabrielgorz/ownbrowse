@@ -39,8 +39,8 @@ for (const [selected, pinned] of [["#favorites", true], ["#tabs", false]]) {   /
 }
 function render(e) {
   E = e;
-  for (const id of ["#back", "#back2"]) $(id).disabled = !e.canGoBack;
-  for (const id of ["#forward", "#forward2"]) $(id).disabled = !e.canGoForward;
+  for (const id of ["#back", "#back2", "#back-collapsed"]) $(id).disabled = !e.canGoBack;
+  for (const id of ["#forward", "#forward2", "#forward-collapsed"]) $(id).disabled = !e.canGoForward;
   if (dragging !== null) { deferred = e; return; }
   if (searchTabOf !== null && searchTabOf !== e.active && !$("#find-bar").hidden) closeSearch();
   searchTabOf = e.active;
@@ -881,7 +881,7 @@ $("#palette-input").addEventListener("keydown", ev => {
 $("#palette").addEventListener("mousedown", ev => { if (ev.target === $("#palette")) closePalette(); });   // clicking outside closes
 
 // ---------------------------------------------------------------- ligacoes
-for (const [id, name] of [["#back", "back"], ["#forward", "forward"], ["#reload", "reload"], ["#back2", "back"], ["#forward2", "forward"], ["#reload2", "reload"]]) {
+for (const [id, name] of [["#back-collapsed", "back"], ["#forward-collapsed", "forward"], ["#back", "back"], ["#forward", "forward"], ["#reload", "reload"], ["#back2", "back"], ["#forward2", "forward"], ["#reload2", "reload"]]) {
   $(id).replaceChildren(icon(name)); $(id).onclick = () => nav.action(name);
 }
 for (const [id, ic, mode] of [["#notes", "note", "notes"], ["#notes2", "note", "notes"], ["#terminal", "terminal", "terminals"], ["#terminal2", "terminal", "terminals"], ["#edit", "spark", "agent"], ["#edit2", "spark", "agent"], ["#config", "gear", "config"], ["#config2", "gear", "config"]]) { $(id).replaceChildren(icon(ic)); $(id).onclick = () => mode === "config" ? openSettings() : openPalette(mode); }

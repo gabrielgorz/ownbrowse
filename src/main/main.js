@@ -1645,7 +1645,7 @@ async function selftest() {
     privateWarned = true;
     createSpace("", true);
     const id = space;
-    const arrows = (back, forward) => js(`["back", "forward", "back2", "forward2"].every((id, i) => {
+    const arrows = (back, forward) => js(`["back", "forward", "back2", "forward2", "back-collapsed", "forward-collapsed"].every((id, i) => {
       const button = document.getElementById(id), disabled = i % 2 ? ${forward} : ${back};
       return button.disabled === disabled && (!disabled || Number(getComputedStyle(button).opacity) < 1);
     })`);
@@ -1653,8 +1653,8 @@ async function selftest() {
     try {
       const a = newTab(url), wc = a.view.webContents;
       await until(() => !a.loading);
-      ok("navigation: both arrow sets are visibly disabled without history", await until(() => arrows(true, true)));
-      ok("navigation: disabled arrows do not dispatch clicks", await js(`["back", "forward", "back2", "forward2"].every(id => {
+      ok("navigation: all arrow sets are visibly disabled without history", await until(() => arrows(true, true)));
+      ok("navigation: disabled arrows do not dispatch clicks", await js(`["back", "forward", "back2", "forward2", "back-collapsed", "forward-collapsed"].every(id => {
         const button = document.getElementById(id);
         let clicked = false;
         const listener = () => { clicked = true; };
@@ -1669,12 +1669,23 @@ async function selftest() {
       ok("navigation: Back enables Forward at the first entry", await until(async () => wc.getURL() === url && await arrows(true, false)));
       await click("forward2");
       ok("navigation: Forward restores the second entry", await until(async () => wc.getURL() === next && await arrows(false, true)));
+      await js("setSidebar(true)");
+      try {
+        ok("navigation: collapsed arrows appear before bookmarks", await js(`["sidebar-reveal", "back-collapsed", "forward-collapsed", "bookmarks-collapsed"].every((id, i, ids) => {
+          const box = name => document.getElementById(name).getBoundingClientRect();
+          return box(id).width > 0 && (!i || box(ids[i - 1]).right <= box(id).left);
+        })`));
+        await click("back-collapsed");
+        ok("navigation: collapsed Back returns to the first entry", await until(async () => wc.getURL() === url && await arrows(true, false)));
+        await click("forward-collapsed");
+        ok("navigation: collapsed Forward restores the second entry", await until(async () => wc.getURL() === next && await arrows(false, true)));
+      } finally { await js("setSidebar(false)"); }
       // Chromium can skip same-document entries created without user activation.
       await wc.executeJavaScript('history.pushState(null, "", "#section")', true);
       const neighbor = newTab(url);
       const other = neighbor.view.webContents;
       await until(() => !neighbor.loading);
-      ok("navigation: selecting a fresh tab clears both arrow sets", await until(() => arrows(true, true)));
+      ok("navigation: selecting a fresh tab clears all arrow sets", await until(() => arrows(true, true)));
       split(a.id);
       wc.focus();
       ok("navigation: split focus selects the pane with history", await until(async () => active === a.id && await arrows(false, true)));

@@ -169,8 +169,11 @@ body[data-tab-layout="arc"] #pinned-label:has(+ #favorites:not(:empty)) { displa
 .bookmark-toggle[aria-expanded="true"] { background: var(--glass-strong); }
 #bookmark-manage { border-radius: 8px; padding: 5px 8px; background: var(--glass); white-space: nowrap; }
 .bookmark-toggle:hover, #bookmark-manage:hover, #bookmark-list :is(summary, button):hover { background: var(--glass-strong); }
-#bookmarks-collapsed { display: none; }
-body.sidebar-collapsed:not(.sidebar-peek)[data-tab-layout="arc"] #bookmarks-collapsed { display: block; position: fixed; top: 6px; left: 48px; z-index: 5; -webkit-app-region: no-drag; }
+#back-collapsed, #forward-collapsed, #bookmarks-collapsed { display: none; }
+body.sidebar-collapsed:not(.sidebar-peek)[data-tab-layout="arc"] :is(#back-collapsed, #forward-collapsed, #bookmarks-collapsed) { display: grid; position: fixed; top: 6px; z-index: 5; -webkit-app-region: no-drag; }
+#back-collapsed { left: 48px; }
+#forward-collapsed { left: 82px; }
+#bookmarks-collapsed { left: 116px; }
 #bookmark-panel:not([hidden]) { display: flex; flex-direction: column; min-height: 0; }
 #page-row > #bookmark-panel { flex: 0 0 min(var(--sidebar-width), 40%); padding: 6px 8px; }
 body.sidebar-collapsed[data-tab-layout="arc"] #page-row > #bookmark-panel { margin-top: 38px; }

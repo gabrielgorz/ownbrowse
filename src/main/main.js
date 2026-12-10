@@ -1051,19 +1051,9 @@ ipcMain.handle("bookmark-sidebar-move", (e, key, parent, before, ...extra) => {
   libraryChanged();
   return true;
 });
-ipcMain.handle("bookmark-sidebar-delete", async (e, key, ...extra) => {
+ipcMain.handle("bookmark-sidebar-delete", (e, key, ...extra) => {
   if (!builtInShell(e) || extra.length || !asText(key, 3000)) return false;
-  const folder = bookFolders.find(f => f.id === key), item = folder ? null : bookmarks.find(m => m.url === key);
-  if (!folder && !item) return false;
-  const { response } = await dialog.showMessageBox(win, {
-    type: "warning",
-    message: folder ? tr("Delete the folder «{0}»?", folder.name) : tr("Delete the bookmark «{0}»?", BM.bookmarkLabel(item)),
-    ...(folder ? { detail: tr("The bookmarks and folders inside move up one level.") } : {}),
-    buttons: [tr("Cancel"), tr("Delete")], defaultId: 0, cancelId: 0,
-  });
-  if (response !== 1) return null;
-  if (!builtInShell(e)) return false;
-  const result = folder ? LIBRARY_RUN.bookmarks("folder-delete", { id: key }) : LIBRARY_RUN.bookmarks("delete", { url: key });
+  const result = /^f\d+$/.test(key) ? LIBRARY_RUN.bookmarks("folder-delete", { id: key }) : LIBRARY_RUN.bookmarks("delete", { url: key });
   if (result.ok) libraryChanged();
   return result.ok;
 });
@@ -1579,8 +1569,11 @@ async function selftest() {
     const png = bytes => new Response(Buffer.from(bytes), { headers: { "content-type": "image/png" } });
     const sessionFixture = { fetch: async icon => { fetches++; return icon === stale ? delayed : png("fresh"); } };
     const uncached = "https://www.favorite-miss.test/path", importedTitle = uncached.replace("/path", "/\npath");
-    const links = [{ url, title: "Cached favorite", t: 1 }, { url: uncached, title: importedTitle, t: 2, folder: "f1", order: 1 }];
-    const folders = [{ id: "f1", parent: "", name: "Imported fixture", imported: true }];
+    const extra = "https://another-root.test/", nested = "https://nested.test/";
+    const links = [{ url, title: "Cached favorite", t: 1 }, { url: uncached, title: importedTitle, t: 2, folder: "f1", order: 1 },
+      { url: extra, title: "Another root link", t: 3 }, { url: nested, title: "Nested link", t: 4, folder: "f2" }];
+    const folders = [{ id: "f1", parent: "", name: "Imported fixture", imported: true },
+      { id: "f2", parent: "f1", name: "Nested fixture" }];
     const miss = '#bookmark-list button[title="' + uncached + '"]';
     const panelWasHidden = await js('$("#bookmark-panel").hidden');
     try {
@@ -1658,25 +1651,31 @@ async function selftest() {
         && await until(() => js(`!${editInput} && document.activeElement === ${control("f1", "edit")}`)));
       const deleteControl = control("f1", "delete");
       const show = dialog.showMessageBox;
-      let confirmed = false, asks = 0;
-      dialog.showMessageBox = async () => { asks++; return { response: confirmed ? 1 : 0 }; };
+      let nativeAsked = false;
+      dialog.showMessageBox = async () => { nativeAsked = true; return { response: 0 }; };
       try {
         const original = fs.readFileSync(BOOKMARKS_FILE(), "utf8");
-        await js(`${deleteControl}?.click()`);
-        ok("bookmark actions: Cancel keeps the folder and leaves the file untouched",
-          await until(() => asks === 1 && js(`!${deleteControl}?.disabled`)) && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === original);
-        confirmed = true;
-        await js(`${deleteControl}?.click()`);
-        ok("bookmark actions: deleting a folder preserves its link in the parent",
-          await until(() => !bookFolders.some(f => f.id === "f1")) && bookmarks.some(m => m.url === uncached && !m.folder)
-          && await until(() => js(`!!${row} && !${row}.closest("details")`)));
-        await js(`${row}.focus(); ${row}.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", altKey: true, bubbles: true, cancelable: true}))`);
+        await js(`${deleteControl}.click()`);
+        ok("bookmark actions: the browser popup warns about the whole folder and defaults to Cancel",
+          await js('!$("#review").hidden && document.activeElement === $("#review-no") && $("#review-body").textContent.includes(tr("This also deletes every bookmark and subfolder inside."))')
+          && !nativeAsked && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === original);
+        await js('if (!$("#review").hidden) $("#review-no").click()');
+        ok("bookmark actions: Cancel keeps the folder and returns focus",
+          await js(`$("#review").hidden && document.activeElement === ${deleteControl}`)
+          && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === original);
+        await js(`${deleteControl}.click(); if (!$("#review").hidden) $("#review-yes").click()`);
+        ok("bookmark actions: one confirmation removes the folder, subfolders and links in one save",
+          await until(() => bookFolders.length === 0 && bookmarks.length === 2)
+          && cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"))).items.map(m => m.url).join() === [url, extra].join()
+          && await until(() => js(`!${row} && $("#review").hidden`)));
+        const extraRow = `$("#bookmark-list button[data-bookmark-key][title='${extra}']")`;
+        await js(`${extraRow}.focus(); ${extraRow}.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", altKey: true, bubbles: true, cancelable: true}))`);
         ok("bookmark order: keyboard reorder moves the focused link before its sibling",
-          await until(() => BM.siblings(bookFolders, bookmarks, "")[0]?.url === uncached)
-          && await until(() => js(`document.activeElement === ${row} && $("#bookmark-list > ul > li > button") === ${row}`)));
-        await js(`${control(uncached, "delete")}?.click()`);
+          await until(() => BM.siblings(bookFolders, bookmarks, "")[0]?.url === extra)
+          && await until(() => js(`document.activeElement === ${extraRow} && $("#bookmark-list > ul > li > button") === ${extraRow}`)));
+        await js(`${control(extra, "delete")}.click(); if (!$("#review").hidden) $("#review-yes").click()`);
         ok("bookmark actions: deleting a link removes only that link on disk",
-          await until(() => !bookmarks.some(m => m.url === uncached))
+          await until(() => !bookmarks.some(m => m.url === extra))
           && cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"))).items.map(m => m.url).join() === url);
       } finally { dialog.showMessageBox = show; }
 
@@ -3360,11 +3359,11 @@ async function selftest() {
     const bad = [await libCall(libB, "clear"), await libCall(libB, "delete-day", { day: "2024-05-01" }), await libCall(libB, "open", { url: "https://not-saved.test/" }), await libCall(libB, "delete", { url: "https://not-saved.test/" }), await libCall(libB, "move", { url: "https://lib-b.test/", folder: "f99" }), await libCall(libB, "folder-create", { name: { x: 1 } }), await libCall(libB, "__proto__"), await libCall(libB, "constructor")];
     ok("library: a verb outside the page's whitelist, an unknown id or a bad argument does nothing", bad.every(r => r.ok === false) && hist.size === histN && bookmarks.length === bmN && tabs.length === nLib0 + 2);
     const fDel = await libCall(libB, "folder-delete", { id: fWork.id }), afterDel = libBookmarksFile();
-    ok("library: deleting a folder moves what is inside up, and never deletes a bookmark", fDel.ok && afterDel.items.length === 2 && afterDel.folders.length === 1 && afterDel.folders[0].parent === "" && !("folder" in afterDel.items.find(m => m.url === "https://lib-a.test/"))
-      && (await js("nav.bookmarks('project shelf')")).length === 0
-      && (await js("nav.bookmarks('lib a')")).some(m => m.url === "https://lib-a.test/" && m.folder === ""));
+    ok("library: deleting a folder deletes its subtree and preserves unrelated bookmarks", fDel.ok
+      && afterDel.folders.length === 0 && afterDel.items.map(m => m.url).join() === "https://lib-b.test/"
+      && (await js("nav.bookmarks('project shelf')")).length === 0 && (await js("nav.bookmarks('lib a')")).length === 0);
     const dBm = await libCall(libB, "delete", { url: "https://lib-b.test/" });
-    ok("library: delete a bookmark", dBm.ok && libBookmarksFile().items.length === 1);
+    ok("library: delete a bookmark", dBm.ok && libBookmarksFile().items.length === 0);
     // star keeps working and files into Unsorted
     const starTab = newTab("about:blank"); starTab.url = "https://star.test/x"; toggleBookmark(); await wait(300);
     const starred2 = libBookmarksFile(), uns = starred2.folders.find(f => f.name === "Unsorted");

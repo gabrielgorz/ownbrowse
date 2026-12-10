@@ -795,7 +795,7 @@ test("bookmark paths are reused until the folder list is replaced", () => {
   const moved = BM.moveFolder(renamed, "f1", "f3");
   assert.equal(BM.pathOf(moved, "f2"), "Other / Renamed / Deep");
   const deleted = BM.deleteFolder(moved, [], "f1").folders;
-  assert.equal(BM.pathOf(deleted, "f2"), "Other / Deep");
+  assert.deepEqual(deleted.map(folder => folder.id), ["f3"]);
   for (const id of ["f1", "", undefined]) assert.equal(BM.pathOf(deleted, id), "");
   const imported = BM.fromPaths(deleted, [{ folder: "Other / New" }]);
   assert.equal(imported.items[0].folder, "f4");
@@ -832,9 +832,13 @@ test("bookmark folders: create, rename, move, delete; a cycle and junk are refus
   const items = [{ url: "https://a.com", title: "", t: 1, folder: "f2" }, { url: "https://b.com", title: "", t: 2 }];
   assert.equal(BM.moveBookmark(f, items, "https://b.com", "f9"), null); assert.equal(BM.moveBookmark(f, items, "https://zzz.com", "f1"), null);
   assert.equal(BM.moveBookmark(f, items, "https://b.com", "f1")[1].folder, "f1"); assert.equal("folder" in BM.moveBookmark(f, items, "https://a.com", "")[0], false);
-  const d = BM.deleteFolder(f, items, "f1");   // the child folder and the bookmarks go up; nothing is deleted
-  assert.deepEqual(d.folders, [{ id: "f2", name: "Deep", parent: "" }]); assert.equal(d.items.length, 2); assert.equal(BM.deleteFolder(f, items, "f9"), null);
-  assert.equal(BM.deleteFolder(f, items, "f2").items[0].folder, "f1");
+  const outside = { id: "f4", name: "Keep", parent: "", order: 3 };
+  const tree = [{ id: "f3", name: "Deeper", parent: "f2" }, ...f, outside];
+  const links = [...items, { url: "https://deep.example/", folder: "f3" }, { url: "https://keep.example/", folder: "f4", order: 2 }];
+  const d = BM.deleteFolder(tree, links, "f1");
+  assert.deepEqual(d.folders, [outside]); assert.deepEqual(d.items, [links[1], links[3]]);
+  assert.equal(BM.deleteFolder(tree, links, "f9"), null);
+  assert.deepEqual(BM.deleteFolder(tree, links, "f2").folders, [f[0], outside]);
 });
 test("bookmark folders: the v2 file drops cycles, orphans and bookmarks in unknown folders; the star files into Unsorted", () => {
   const r = BM.cleanBookmarks({ version: 2, folders: [{ id: "f1", name: "A", parent: "f2" }, { id: "f2", name: "B", parent: "f1" }, { id: "f3", name: "C", parent: "f9" }, { id: "f4", name: "ok", parent: "" }, { id: "f4", name: "dup", parent: "" }, { id: "x", name: "bad id", parent: "" }],

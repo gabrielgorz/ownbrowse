@@ -70,10 +70,16 @@ function moveFolder(folders, id, parent) {
   return cleanFolders(list).length === list.length ? list : null;   // a cycle (into itself or its own child) or an absurd depth drops folders: refused
 }
 const put = (m, folder) => { const { folder: _, order, ...rest } = m; return folder ? { ...rest, folder } : rest; };   // "no folder" = the field is absent
-// The folders inside it go to its parent, and so do its bookmarks: deleting a folder never deletes a bookmark.
 function deleteFolder(folders, items, id) {
-  const gone = folders.find(f => f.id === id); if (!gone) return null;
-  return { folders: folders.filter(f => f.id !== id).map(f => { const { order, ...entry } = f; return f.parent === id ? { ...entry, parent: gone.parent } : f; }), items: items.map(m => m.folder === id ? put(m, gone.parent) : m) };
+  if (!id || !exists(folders, id)) return null;
+  const parents = new Map(folders.map(f => [f.id, f.parent]));
+  const removed = new Set(folders.filter(f => {
+    for (let current = f.id, depth = 0; current && depth < MAX_DEPTH; current = parents.get(current), depth++) {
+      if (current === id) return true;
+    }
+    return false;
+  }).map(f => f.id));
+  return { folders: folders.filter(f => !removed.has(f.id)), items: items.filter(m => !removed.has(m.folder)) };
 }
 function moveBookmark(folders, items, url, folder) {
   return items.some(m => m.url === url) && exists(folders, folder) ? items.map(m => m.url === url && (m.folder ?? "") !== folder ? put(m, folder) : m) : null;

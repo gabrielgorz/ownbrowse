@@ -13,7 +13,7 @@ function libraryHtml({ tr, page, language = "en" }) {
   const T = { more: tr("More actions"), openHere: tr("Open in the current tab"), del: tr("Delete"), sure: tr("Click again to confirm"), empty: tr("Nothing here yet."), noMatch: tr("Nothing found."),
     newFolder: tr("New folder"), folderName: tr("Folder name"), rename: tr("Rename"), moveTo: tr("Move to…"), top: tr("(top level)"),
     delDay: tr("Delete this day"), clearAll: tr("Clear all history"), showFolder: tr("Show in folder"), remove: tr("Remove from the list"), clearList: tr("Clear the list"), failed: tr("Failed"), cancelled: tr("Cancelled"),
-    downloading: tr("Downloading"), done: tr("Done"), noOpen: tr("For safety, programs and scripts are not opened from here. Show it in the folder instead."), deleteFolderNote: tr("The bookmarks inside move up one level.") };
+    downloading: tr("Downloading"), done: tr("Done"), noOpen: tr("For safety, programs and scripts are not opened from here. Show it in the folder instead."), deleteFolderNote: tr("This also deletes every bookmark and subfolder inside.") };
   return `<!doctype html>
 <html lang="${esc(language)}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

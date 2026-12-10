@@ -252,18 +252,25 @@ async function refreshBookmarkPanel(focus = false, moved = null) {
         "aria-label": deleteLabel, title: deleteLabel }, icon("trash"));
       const actions = el("div", { className: "bookmark-actions" }, edit, remove);
       const row = el("li", { "data-bookmark-row": key }, id ? el("details", { open: open.has(id) }, primary, groups.get(id).list) : primary, actions);
-      remove.onclick = async () => {
-        remove.disabled = true;
-        bookmarkStatus.textContent = "";
-        const deleted = await nav.bookmarkSidebarDelete(key).catch(() => false);
-        if (deleted) {
-          const sibling = entries[index + 1] ?? entries[index - 1];
-          await refreshBookmarkPanel(false, { key: sibling ? bookmarkKey(sibling) : key, focusAction: true });
-        } else {
-          if (deleted === false) bookmarkStatus.textContent = tr("Could not delete this bookmark or folder.");
-          remove.disabled = false;
-          if (remove.isConnected) remove.focus();
-        }
+      remove.onclick = () => {
+        if (!$("#review").hidden) return;
+        reviewId = async confirmed => {
+          if (!confirmed) { if (remove.isConnected) remove.focus(); return; }
+          remove.disabled = true;
+          bookmarkStatus.textContent = "";
+          if (await nav.bookmarkSidebarDelete(key).catch(() => false)) {
+            const sibling = entries[index + 1] ?? entries[index - 1];
+            await refreshBookmarkPanel(false, { key: sibling ? bookmarkKey(sibling) : key, focusAction: true });
+          } else {
+            bookmarkStatus.textContent = tr("Could not delete this bookmark or folder.");
+            remove.disabled = false;
+            if (remove.isConnected) remove.focus();
+          }
+        };
+        reviewType = "bookmark-delete";
+        openOverlay(tr(id ? "Delete the folder «{0}»?" : "Delete the bookmark «{0}»?", label),
+          id ? [el("p", { textContent: tr("This also deletes every bookmark and subfolder inside.") })] : [],
+          tr("Delete"), tr("Cancel"));
       };
       edit.onclick = () => {
         const existing = bookmarkList.querySelector(".bookmark-editor");
@@ -594,6 +601,13 @@ function closeReview(accept) {
     nav.terminalApprove(id).then(x => { if (!x.ok) { closeAgentOverlay(); showNotice("Terminal", x.error); return; } closeAgentOverlay(); nav.terminalOpen(x.profileId).then(y => { if (!y.ok) showNotice("Terminal", y.error); }); });
     return;
   }
+  if (reviewType === "bookmark-delete") {
+    const finish = reviewId;
+    reviewId = null;
+    closeAgentOverlay();
+    void finish(accept);
+    return;
+  }
   if (reviewType === "space-delete") { const id = reviewId; closeAgentOverlay(); if (accept) nav.deleteSpace(id).then(r => { if (!r.ok && r.error) showNotice(tr("Spaces"), r.error); }); return; }
   if (reviewType === "agent-question") {
     const answer = ($("#agent-answer")?.value || "").trim(); closeAgentOverlay();
@@ -638,7 +652,13 @@ function closeReview(accept) {
 }
 $("#review-yes").onclick = () => closeReview(true);
 $("#review-no").onclick = () => closeReview(false);
-$("#review").addEventListener("keydown", ev => { if (ev.key === "Escape") { ev.preventDefault(); closeReview(reviewType === "agent-result"); } });   // Esc never undoes: on the result, Esc = keep
+$("#review").addEventListener("keydown", ev => {
+  if (ev.key === "Escape") { ev.preventDefault(); closeReview(reviewType === "agent-result"); }   // Esc never undoes: on the result, Esc = keep
+  if (ev.key === "Tab" && reviewType === "bookmark-delete") {
+    ev.preventDefault();
+    (document.activeElement === $("#review-no") ? $("#review-yes") : $("#review-no")).focus();
+  }
+});
 
 // ---------------------------------------------------------------- a site's permission request (camera, location...). Sits in the sidebar: the page does not cover it.
 let requestId = null;

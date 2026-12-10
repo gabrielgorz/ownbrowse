@@ -1,6 +1,6 @@
 {
   "name": "ownbrowse",
-  "version": "0.2.25",
+  "version": "0.2.26",
   "ownbrowse": {
     "updateRepo": "gabrielgorz/ownbrowse",
     "codeUpdate": true

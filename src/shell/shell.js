@@ -6,7 +6,7 @@ const el = (tag, props = {}, ...children) => {
   e.append(...children.filter(Boolean)); return e;
 };
 const SVG = "http://www.w3.org/2000/svg";
-const ICONS = { back: "M15 5l-7 7 7 7", forward: "M9 5l7 7-7 7", reload: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", plus: "M12 5v14M5 12h14", close: "M6 6l12 12M18 6L6 18",
+const ICONS = { back: "M15 5l-7 7 7 7", forward: "M9 5l7 7-7 7", reload: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", plus: "M12 5v14M5 12h14", pencil: "m4 16-1 5 5-1L20 8l-4-4L4 16zm10-10 4 4", trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7", close: "M6 6l12 12M18 6L6 18",
   bookmark: "M6 4h12v17l-6-4-6 4z", folderClosed: "M3 7V5h6l2 2h10v13H3z", folderOpen: "M3 19V5h6l2 2h9v4M3 19l3-8h16l-3 8z",
   sidebar: "M4 5h16v14H4zM9 5v14", note: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7", pin: "M12 17v5M8 3h8l-1 6 3 4H6l3-4z", padlock: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3", space: "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", clock: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", download: "M12 4v12M7 11l5 5 5-5M5 20h14", up: "M6 15l6-6 6 6", down: "M6 9l6 6 6-6", terminal: "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5", gear: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM19.4 13a7.6 7.6 0 0 0 0-2l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.3.9 2-3.4z", spark: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z", star: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" };
 const icon = name => { const s = document.createElementNS(SVG, "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); const p = document.createElementNS(SVG, "path"); p.setAttribute("d", ICONS[name]); s.append(p); return s; };
@@ -197,7 +197,7 @@ async function refreshBookmarkPanel(focus = false, moved = null) {
   if (!data || request !== bookmarkRequest || bookmarkPanel.hidden) return;
   if (bookmarkDrag) { bookmarkDirty = true; return; }
   const focused = document.activeElement.closest("[data-bookmark-row]")?.dataset.bookmarkRow;
-  const restoreAction = document.activeElement.matches(".bookmark-move, .bookmark-editor *");
+  const restoreAction = document.activeElement.matches(".bookmark-actions button, .bookmark-editor *");
   const open = new Set([...bookmarkList.querySelectorAll("details[open]")].map(d => d.firstElementChild.dataset.bookmarkKey));
   const byId = new Map(data.folders.map(f => [f.id, f]));
   for (let f = byId.get(moved?.parent); f; f = byId.get(f.parent)) open.add(f.id);
@@ -245,64 +245,70 @@ async function refreshBookmarkPanel(focus = false, moved = null) {
         const next = entries.slice(index + 1, index + 3).find(x => bookmarkKey(x) !== bookmarkDrag);
         return { parent, before: next ? bookmarkKey(next) : null, edge: "after" };
       });
-      const moveLabel = tr("Actions for {0}…", label);
-      const action = el("button", { className: "bookmark-move", "aria-label": moveLabel, "aria-expanded": "false", textContent: "⋯" });
-      const row = el("li", { "data-bookmark-row": key }, id ? el("details", { open: open.has(id) }, primary, groups.get(id).list) : primary, action);
-      action.onclick = () => {
+      const editLabel = tr("Rename «{0}»", label), deleteLabel = tr("Delete «{0}»…", label);
+      const edit = el("button", { className: "icon", type: "button", "data-bookmark-edit": "",
+        "aria-label": editLabel, title: editLabel, "aria-expanded": "false" }, icon("pencil"));
+      const remove = el("button", { className: "icon", type: "button", "data-bookmark-delete": "",
+        "aria-label": deleteLabel, title: deleteLabel }, icon("trash"));
+      const actions = el("div", { className: "bookmark-actions" }, edit, remove);
+      const row = el("li", { "data-bookmark-row": key }, id ? el("details", { open: open.has(id) }, primary, groups.get(id).list) : primary, actions);
+      remove.onclick = async () => {
+        remove.disabled = true;
+        bookmarkStatus.textContent = "";
+        const deleted = await nav.bookmarkSidebarDelete(key).catch(() => false);
+        if (deleted) {
+          const sibling = entries[index + 1] ?? entries[index - 1];
+          await refreshBookmarkPanel(false, { key: sibling ? bookmarkKey(sibling) : key, focusAction: true });
+        } else {
+          if (deleted === false) bookmarkStatus.textContent = tr("Could not delete this bookmark or folder.");
+          remove.disabled = false;
+          if (remove.isConnected) remove.focus();
+        }
+      };
+      edit.onclick = () => {
         const existing = bookmarkList.querySelector(".bookmark-editor");
-        const own = existing?.parentElement === row;
-        existing?.parentElement.querySelector(":scope > .bookmark-move").setAttribute("aria-expanded", "false");
-        existing?.remove();
-        if (own) return;
-        const select = el("select", { "data-bookmark-destination": "", "aria-label": tr("Move to…") },
-          el("option", { value: "", textContent: tr("Favorites root") }),
-          ...data.folders.filter(f => !below(id, f.id)).map(f => {
-            const names = [];
-            for (let p = f; p; p = byId.get(p.parent)) names.unshift(p.name);
-            return el("option", { value: f.id, textContent: names.join(" / ") });
-          }));
-        select.value = parent;
-        const confirm = el("button", { "data-bookmark-confirm": "", textContent: tr("Move"), disabled: true,
-          onclick: () => moveSidebarBookmark(key, select.value, null) });
-        select.onchange = () => { confirm.disabled = select.value === parent; };
-        const remove = el("button", { type: "button", "data-bookmark-delete": "",
-          textContent: tr(id ? "Delete folder…" : "Delete bookmark…"),
-          onclick: async () => {
-            remove.disabled = true;
-            bookmarkStatus.textContent = "";
-            const deleted = await nav.bookmarkSidebarDelete(key).catch(() => false);
-            if (deleted) {
-              const sibling = entries[index + 1] ?? entries[index - 1];
-              await refreshBookmarkPanel(false, { key: sibling ? bookmarkKey(sibling) : key, focusAction: true });
-            } else {
-              if (deleted === false) bookmarkStatus.textContent = tr("Could not delete this bookmark or folder.");
-              remove.disabled = false;
-              if (remove.isConnected) remove.focus();
-            }
-          } });
-        const text = el("input", { type: "text", maxLength: id ? 100 : 200,
+        if (existing?.getAttribute("aria-busy") === "true") return;
+        if (existing) {
+          const owner = existing.parentElement;
+          owner.querySelector(":scope > [data-bookmark-key], :scope > details > [data-bookmark-key]").hidden = false;
+          owner.querySelector(":scope > .bookmark-actions [data-bookmark-edit]").setAttribute("aria-expanded", "false");
+          existing.remove();
+          if (owner === row) { edit.focus(); return; }
+        }
+        const text = el("input", { type: "text", maxLength: id ? 100 : 200, required: !!id,
           "aria-label": id ? tr("Folder name") : tr("Favorite title"), value: name ?? title });
         const originalInput = text.value;
         const choice = !id && el("select", { "data-bookmark-icon-choice": "", "aria-label": tr("Favorite icon") },
           el("option", { value: "", textContent: tr("Automatic") }),
           ...data.icons.map(value => el("option", { value, textContent: tr(bookmarkIconLabels[value]) })));
         if (choice) choice.value = entry.icon || "";
-        const appearance = el("form", { className: "bookmark-appearance" }, text, choice,
-          el("button", { type: "submit", "data-bookmark-save": "", textContent: tr("Save") }));
-        appearance.onsubmit = async ev => {
+        const editor = el("form", { className: "bookmark-editor" }, text, choice);
+        editor.onsubmit = async ev => {
           ev.preventDefault();
+          if (editor.getAttribute("aria-busy") === "true") return;
+          editor.setAttribute("aria-busy", "true");
           bookmarkStatus.textContent = "";
-          if (await nav.bookmarkSidebarEdit(key, id || text.value !== originalInput ? text.value : null, choice?.value ?? "").catch(() => false))
-            await refreshBookmarkPanel(false, { key, parent, focusAction: true });
-          else bookmarkStatus.textContent = tr("Could not edit this favorite. No changes were saved.");
+          const saved = await nav.bookmarkSidebarEdit(key, id || text.value !== originalInput ? text.value : null, choice?.value ?? "").catch(() => false);
+          if (saved) await refreshBookmarkPanel(false, { key, parent, focusAction: true });
+          else {
+            editor.removeAttribute("aria-busy");
+            bookmarkStatus.textContent = tr("Could not edit this favorite. No changes were saved.");
+            text.focus();
+          }
         };
-        const editor = el("div", { className: "bookmark-editor" }, appearance, select, confirm, remove);
-        editor.onkeydown = ev => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); action.click(); action.focus(); } };
-        row.append(editor);
-        action.setAttribute("aria-expanded", "true");
-        select.focus();
+        editor.onkeydown = ev => {
+          if (ev.isComposing || (ev.key !== "Escape" && (ev.key !== "Enter" || ev.target !== text))) return;
+          ev.preventDefault(); ev.stopPropagation();
+          if (ev.key === "Escape") edit.click();
+          else editor.requestSubmit();
+        };
+        primary.hidden = true;
+        row.prepend(editor);
+        edit.setAttribute("aria-expanded", "true");
+        text.focus();
+        text.select();
       };
-      rows.set(key, { primary, action });
+      rows.set(key, { primary, action: edit });
       list.append(row);
     });
   }

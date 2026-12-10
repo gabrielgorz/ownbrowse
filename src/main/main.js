@@ -1618,15 +1618,25 @@ async function selftest() {
           })()`));
         }
       } finally { nativeTheme.themeSource = beforeTheme; }
-      await js(`${row}.closest("li").querySelector(".bookmark-move").click()`);
+      const control = (key, action) => `[...document.querySelectorAll("[data-bookmark-row]")].find(e =>
+        e.dataset.bookmarkRow === ${JSON.stringify(key)}).querySelector(":scope > .bookmark-actions [data-bookmark-${action}]")`;
+      const editInput = '$(".bookmark-editor input")';
+      const pressEdit = key => js(`${editInput}?.dispatchEvent(new KeyboardEvent("keydown", {
+        key: ${JSON.stringify(key)}, bubbles: true, cancelable: true
+      }))`);
+      ok("bookmark actions: the row has separate labeled Pencil and Trash controls and no overflow menu",
+        await js(`!!${control(uncached, "edit")}?.getAttribute("aria-label")
+          && !!${control(uncached, "delete")}?.getAttribute("aria-label") && !$(".bookmark-move")`));
+      await js(`${control(uncached, "edit")}?.click()`);
       ok("bookmark appearance: editor keeps the raw title and provides named controls", await js(`(() => {
         const title = $(".bookmark-editor input"), icon = $("[data-bookmark-icon-choice]");
-        return title.value === ${JSON.stringify(uncached)} && title.getAttribute("aria-label") === tr("Favorite title")
-          && icon.getAttribute("aria-label") === tr("Favorite icon");
+        return document.activeElement === title && title?.value === ${JSON.stringify(uncached)}
+          && title.getAttribute("aria-label") === tr("Favorite title") && icon.getAttribute("aria-label") === tr("Favorite icon");
       })()`));
-      await js('$("[data-bookmark-icon-choice]").value = "star"; $("[data-bookmark-save]").click()');
+      await js('if ($("[data-bookmark-icon-choice]")) $("[data-bookmark-icon-choice]").value = "star"');
+      await pressEdit("Enter");
       ok("bookmark appearance: changing only the icon preserves raw title, order and nesting on disk and returns focus",
-        await until(() => js('document.activeElement.matches(".bookmark-move") && !!$(".custom-bookmark-icon")'))
+        await until(() => js('document.activeElement.matches("[data-bookmark-edit]") && !!$(".custom-bookmark-icon")'))
         && (() => {
           const saved = cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"))).items[1];
           return saved.title === importedTitle && saved.icon === "star" && saved.order === 1 && saved.folder === "f1" && !saved.customTitle;
@@ -1636,13 +1646,17 @@ async function selftest() {
         await js(`(async () => !await nav.bookmarkSidebarEdit(${JSON.stringify(uncached)}, null, "<svg/>") &&
           await nav.bookmarkSidebarEdit(${JSON.stringify(uncached)}, ${JSON.stringify(explicit)}, ""))()`)
         && await until(() => js(`${row}.querySelector(".bookmark-label").textContent === ${JSON.stringify(explicit)} && !$(".custom-bookmark-icon")`)));
-      const openActions = key => js(`[...document.querySelectorAll("[data-bookmark-row]")].find(e =>
-        e.dataset.bookmarkRow === ${JSON.stringify(key)}).querySelector(":scope > .bookmark-move").click()`);
-      await openActions("f1");
-      const deleteControl = '$("[data-bookmark-delete]")';
-      ok("bookmark actions: Delete is visible and step buttons are absent",
-        await js(`!!${deleteControl} && ![...$(".bookmark-editor").querySelectorAll("button")].some(button =>
-          [tr("Move up"), tr("Move down")].includes(button.textContent))`));
+      await js(`${control("f1", "edit")}?.click(); if (${editInput}) ${editInput}.value = "Discard me"`);
+      await pressEdit("Escape");
+      ok("bookmark actions: Escape cancels without saving and returns focus",
+        await js(`!${editInput} && document.activeElement === ${control("f1", "edit")}`)
+        && bookFolders[0].name === "Imported fixture");
+      await js(`${control("f1", "edit")}?.click(); if (${editInput}) ${editInput}.value = "Renamed fixture"`);
+      await pressEdit("Enter");
+      ok("bookmark actions: Enter saves the folder name inline",
+        await until(() => bookFolders[0]?.name === "Renamed fixture")
+        && await until(() => js(`!${editInput} && document.activeElement === ${control("f1", "edit")}`)));
+      const deleteControl = control("f1", "delete");
       const show = dialog.showMessageBox;
       let confirmed = false, asks = 0;
       dialog.showMessageBox = async () => { asks++; return { response: confirmed ? 1 : 0 }; };
@@ -1660,8 +1674,7 @@ async function selftest() {
         ok("bookmark order: keyboard reorder moves the focused link before its sibling",
           await until(() => BM.siblings(bookFolders, bookmarks, "")[0]?.url === uncached)
           && await until(() => js(`document.activeElement === ${row} && $("#bookmark-list > ul > li > button") === ${row}`)));
-        await openActions(uncached);
-        await js(`${deleteControl}?.click()`);
+        await js(`${control(uncached, "delete")}?.click()`);
         ok("bookmark actions: deleting a link removes only that link on disk",
           await until(() => !bookmarks.some(m => m.url === uncached))
           && cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"))).items.map(m => m.url).join() === url);
@@ -2783,7 +2796,7 @@ async function selftest() {
     await js('$("#review-yes").click()');
     const nestedBookmark = '#bookmark-list details details button[title^="https://b.test/"]';
     ok("bookmark sidebar: import result opens the sidebar with every bookmark, without pinning anything",
-      await until(() => js(`!$("#bookmark-panel")?.hidden && !!$(${JSON.stringify(nestedBookmark)}) && document.querySelectorAll("#bookmark-list button[title]").length === 4`))
+      await until(() => js(`!$("#bookmark-panel")?.hidden && !!$(${JSON.stringify(nestedBookmark)}) && document.querySelectorAll("#bookmark-list button[data-bookmark-key][title]").length === 4`))
       && active === tabBeforeImportResult && tabs.filter(a => a.pinned).length === pinnedBeforeImportResult);
     if (await js('!!$("#bookmark-panel")')) {
       ok("bookmark sidebar: focus moves from the import result to the panel",
@@ -2814,12 +2827,9 @@ async function selftest() {
           !await nav.bookmarkSidebarMove(${JSON.stringify(url)}, "", "${work.id}") &&
           !await nav.bookmarkSidebarMove("${work.parent}", "${work.id}", null))()`)
           && fs.readFileSync(BOOKMARKS_FILE(), "utf8") === before);
-        await js(`document.querySelectorAll("#bookmark-list details").forEach(d => d.open = true);
-          $(${JSON.stringify(nestedBookmark)}).closest("li").querySelector(".bookmark-move").click()`);
-        ok("bookmark order: move controls take focus", await js('document.activeElement === $("[data-bookmark-destination]")'));
-        await js('$("[data-bookmark-destination]").value = ""; $("[data-bookmark-destination]").dispatchEvent(new Event("change")); $("[data-bookmark-confirm]").click()');
-        ok("bookmark order: the non-drag move persists a root link without opening tabs",
-          await until(() => !bookmarks.find(m => m.url === url).folder)
+        ok("bookmark order: the move operation persists a root link without opening tabs",
+          await js(`nav.bookmarkSidebarMove(${JSON.stringify(url)}, "", null)`)
+          && !bookmarks.find(m => m.url === url).folder
           && !cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8"))).items.find(m => m.url === url).folder
           && JSON.stringify(tabIds) === JSON.stringify(tabs.map(t => t.id)));
         const dropBookmark = (source, target, fraction, external = false) => js(`(async () => {

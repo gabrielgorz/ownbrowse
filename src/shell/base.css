@@ -8,12 +8,12 @@
   --palette-surface: #17171d; --page-bg: #14141a;   /* what shows where the page is while it is hidden (command bar open) or loading */
   --sidebar-width: 260px; --page-margin: 8px; --bar-height: 42px;
 }
-select, .bookmark-appearance input { color-scheme: dark; }
+select, .bookmark-editor input { color-scheme: dark; }
 /* light theme: the "theme" setting makes Electron turn this block on (for sites too). Change a variable HERE to adjust only the light theme. */
 @media (prefers-color-scheme: light) {
   :root { --background: #f3f3f8; --text: #1b1b22; --text-soft: rgba(27,27,34,.62); --border: rgba(0,0,0,.11); --glass: rgba(0,0,0,.05); --glass-strong: rgba(0,0,0,.10); --palette-surface: #ffffff; --page-bg: #ffffff; }
   #content { box-shadow: 0 8px 30px rgba(0,0,0,.18); }
-  select, .bookmark-appearance input { color-scheme: light; }
+  select, .bookmark-editor input { color-scheme: light; }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; color: var(--text); font: 13px/1.4 var(--font); overflow: hidden; user-select: none; -webkit-user-select: none; }
@@ -185,7 +185,8 @@ body.sidebar-collapsed[data-tab-layout="arc"] #page-row > #bookmark-panel { marg
 #bookmark-list > ul { padding: 0; }
 #bookmark-list :is(summary, button) { padding: 4px 6px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
 #bookmark-list li { position: relative; min-width: 0; }
-#bookmark-list [data-bookmark-key] { display: flex; align-items: center; gap: 8px; min-height: 30px; width: 100%; padding-inline-end: 30px; }
+#bookmark-list [data-bookmark-key] { display: flex; align-items: center; gap: 8px; min-height: 30px; width: 100%; padding-inline-end: 62px; }
+#bookmark-list [data-bookmark-key][hidden] { display: none; }
 #bookmark-list summary::-webkit-details-marker { display: none; }
 .bookmark-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bookmark-glyph { width: 20px; height: 20px; flex: none; display: grid; place-items: center; position: relative; color: var(--text-soft); }
@@ -194,10 +195,11 @@ body.sidebar-collapsed[data-tab-layout="arc"] #page-row > #bookmark-panel { marg
 .custom-bookmark-icon { color: var(--text); }
 .imported-folder .import-badge { width: 11px; height: 11px; position: absolute; bottom: 0; right: -2px; background: var(--background); border-radius: 50%; color: var(--text); }
 details:not([open]) > summary .folder-open, details[open] > summary .folder-closed { display: none; }
-#bookmark-list .bookmark-move { position: absolute; inset-inline-end: 2px; top: 0; }
-.bookmark-editor { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--glass); border-radius: 6px; }
-.bookmark-appearance { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
-.bookmark-editor :is(input, select) { flex: 1 0 100%; min-width: 0; }
+#bookmark-list .bookmark-actions { position: absolute; inset-inline-end: 2px; top: 0; display: flex; gap: 2px; }
+#bookmark-list .bookmark-actions button { padding: 0; }
+.bookmark-actions svg { width: 15px; height: 15px; }
+.bookmark-editor { display: grid; gap: 4px; padding-inline-end: 62px; }
+.bookmark-editor :is(input, select) { min-width: 0; }
 #bookmark-status:not(:empty) { color: var(--text); padding: 4px; }
 #bookmark-root-drop { padding: 5px 8px; border: 1px dashed var(--border); border-radius: 6px; }
 [data-bookmark-drop="into"] { outline: 2px solid var(--space-color); outline-offset: -2px; }

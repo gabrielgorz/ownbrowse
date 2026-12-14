@@ -267,3 +267,28 @@ body[data-tab-layout="top"] #pill2 { flex: 1; }
 .pw-site { flex: 1; min-width: 160px; overflow-wrap: anywhere; }
 .pw-edit { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .pw-secret { font-family: ui-monospace, monospace; user-select: all; }
+
+#assistant-collapsed { display: none; }
+body.sidebar-collapsed:not(.sidebar-peek)[data-tab-layout="arc"] #assistant-collapsed:not([hidden]) {
+  display: grid; position: fixed; left: 156px; top: 6px; z-index: 5; -webkit-app-region: no-drag;
+}
+.assistant-toggle[hidden] { display: none; }
+.assistant-toggle[aria-expanded="true"] { color: var(--accent); }
+#page-assistant:not([hidden]) {
+  display: flex; flex-direction: column; gap: 8px; flex: 0 1 min(330px, 42%); min-width: 0;
+  padding: 10px; overflow: auto; overflow-wrap: anywhere; border-left: 1px solid var(--border);
+}
+body.sidebar-collapsed[data-tab-layout="arc"] #page-assistant { margin-top: 38px; }
+.assistant-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.assistant-controls strong { margin-right: auto; }
+#page-assistant p, #assistant-trail { margin: 0; font-size: 12px; color: var(--text-soft); }
+#assistant-trail { padding-inline-start: 1.5em; }
+#page-assistant :is(input, textarea) {
+  width: 100%; box-sizing: border-box; padding: 6px; font: inherit; color: var(--text);
+  background: var(--glass); border: 1px solid var(--border); border-radius: 6px; user-select: text;
+}
+#assistant-question { resize: vertical; min-height: 50px; }
+#page-assistant button:not(.icon) { padding: 5px 8px; background: var(--glass); border-radius: 6px; }
+#page-assistant button:disabled { opacity: .45; cursor: default; }
+#assistant-key-save { margin-top: 6px; }
+#assistant-result { white-space: pre-wrap; user-select: text; -webkit-user-select: text; }

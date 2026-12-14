@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 const listen = (channel, fn) => ipcRenderer.on(channel, (_e, ...data) => fn(...data));
 contextBridge.exposeInMainWorld("nav", {
   updateState: () => ipcRenderer.invoke("update-state"), updateCheck: () => ipcRenderer.invoke("update-check"), updateOpen: () => ipcRenderer.invoke("update-open"), onUpdate: fn => listen("update", fn), installerUpdateStart: () => ipcRenderer.invoke("installer-update-start"), codeUpdateStart: () => ipcRenderer.invoke("code-update-start"), codeUpdateRestart: () => ipcRenderer.invoke("code-update-restart"),
+  pageAssistant: (action, ...args) => ipcRenderer.invoke("page-assistant", action, ...args), onPageAssistant: fn => listen("page-assistant-progress", fn),
   resetCustomizations: () => ipcRenderer.invoke("customizations-reset"),
   ready: () => ipcRenderer.invoke("ready"), settingSet: (key, value) => ipcRenderer.invoke("setting-set", key, value), uiSet: patch => ipcRenderer.send("ui-set", patch),
   peek: on => ipcRenderer.invoke("peek", !!on),

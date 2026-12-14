@@ -106,6 +106,8 @@ on the **active tab** (the interface does not choose which site); `plugin-decide
 
 The built-in interface opens native dialogs for Arc exports and local plugin folders. The main process validates the selected input and sends it straight to the existing import preview or plugin approval flow. Canceling does neither. Password CSV import and export retain their separate native dialogs and consent flow.
 
+**Page assistant.** The built-in shell offers Ask and Navigate for the active, non-private site tab. The main process reads bounded visible text, selection and eligible link labels from the top document and sends them on request to the OpenAI Responses API with storage disabled. The API key stays in the main process and is encrypted with the OS when secure storage is available. Navigate can follow up to two same-origin links on ordinary documentation and help routes. It validates the model's link IDs against the live document, blocks off-policy redirects and downloads, and cancels on tab or document changes. Reading routes are a conservative heuristic. A site still controls the behavior of its pages.
+
 **Site permissions** (camera, microphone, location, notifications): Electron **approves everything** if nobody handles the request, so the browser decides at three levels
 (`src/main/permissions.js`): what does not expose the person is allowed (`fullscreen`, `clipboard-sanitized-write`, `pointerLock`); what they can decide (camera/microphone, location, notifications,
 clipboard reading, MIDI) **becomes a request in the sidebar**, with "Remember for this site", a queue of up to 5 and cancellation if the tab closes; **everything else is silently denied**.

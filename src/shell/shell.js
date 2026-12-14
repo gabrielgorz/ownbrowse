@@ -41,7 +41,9 @@ function canFloat(tab, space) {
   return !space?.private && tab?.kind === "page" && !tab.sleeping && !tab.failure && /^https?:\/\//i.test(tab.url);
 }
 function render(e) {
+  const changedTab = E.active !== e.active;
   E = e;
+  refreshPageAssistant(changedTab);
   for (const id of ["#back", "#back2", "#back-collapsed"]) $(id).disabled = !e.canGoBack;
   for (const id of ["#forward", "#forward2", "#forward-collapsed"]) $(id).disabled = !e.canGoForward;
   if (dragging !== null) { deferred = e; return; }
@@ -714,7 +716,7 @@ function applyConfig({ settings, css, errors, language, catalog, logo, factory }
   const previousLayout = document.body.dataset.tabLayout;
   if (typeof factory === "boolean" && factory !== currentFactory) { currentFactory = factory; render(E); }   // the footer shows when it is on
   if ((logo || "") !== currentLogo) { currentLogo = logo || ""; render(E); }   // the logo (a data: URL from the main process) changed
-  if (language && language !== currentLanguage) { currentLanguage = language; setCatalog(catalog); render(E); if (!$("#palette").hidden) renderList(); }   // the language changed: static texts and everything drawn from state are redone
+  if (language && language !== currentLanguage) { currentLanguage = language; setCatalog(catalog); translatePageAssistant(); render(E); if (!$("#palette").hidden) renderList(); }   // the language changed: static texts and everything drawn from state are redone
   if (settings) { currentSettings = settings; document.body.dataset.tabLayout = settings.tab_layout; if (settings.tab_layout !== "arc" && (peekWanted || isPeeking())) finishPeek(); document.body.dataset.favoritesView = settings.favorites_view === "list" ? "list" : "icons"; }
   if (settings) $("#quick-links").replaceChildren(...(Array.isArray(settings.quick_links) ? settings.quick_links : []).map(l => el("button", { className: "quick-link", title: l.title, onclick: () => nav.open(l.url, "new") }, initial({ title: l.title, url: l.url }), el("span", { className: "quick-title", textContent: l.title }))));   // buttons the person (or the agent) listed in settings.json
   $("#bookmark-root-label").textContent = tr("Favorites root");
@@ -1035,6 +1037,112 @@ for (const id of ["#star", "#star2"]) {
   $(id).replaceChildren(icon("star"));
   $(id).onclick = () => nav.bookmarkPage();
 }
+// ---------------------------------------------------------------- page assistant
+const assistantPanel = $("#page-assistant"), assistantToggles = [...document.querySelectorAll(".assistant-toggle")];
+const assistantQuestion = $("#assistant-question"), assistantResult = $("#assistant-result"), assistantTrail = $("#assistant-trail");
+const assistantKey = $("#assistant-key"), assistantKeySettings = $("#assistant-key-settings");
+let assistantBusy = false, assistantHasKey = false, assistantAvailable = false, assistantRequest = 0, assistantTrigger;
+function translatePageAssistant() {
+  $("#assistant-title").textContent = tr("Page assistant");
+  $("#assistant-disclosure").textContent = tr("Ask and Navigate send your question, visible text and selection from this tab to OpenAI. Navigate may also send link labels and follow up to two same-site reading links.");
+}
+function assistantButtons() {
+  const disabled = !assistantHasKey || !assistantAvailable || assistantBusy || !assistantQuestion.value.trim();
+  $("#assistant-ask").disabled = $("#assistant-navigate").disabled = disabled;
+  $("#assistant-stop").disabled = !assistantBusy;
+}
+function updateAssistant(progress) {
+  assistantBusy = progress.phase === "busy";
+  assistantResult.textContent = progress.text;
+  assistantTrail.replaceChildren(...progress.trail.map(url => el("li", { textContent: url })));
+  assistantTrail.hidden = !progress.trail.length;
+  assistantButtons();
+}
+function closePageAssistant(restoreFocus = false) {
+  if (assistantPanel.hidden) return;
+  ++assistantRequest;
+  assistantPanel.hidden = true;
+  assistantKey.value = "";
+  assistantQuestion.value = "";
+  for (const button of assistantToggles) button.setAttribute("aria-expanded", "false");
+  updateAssistant({ text: "", trail: [] });
+  void nav.pageAssistant("close");
+  if (restoreFocus) assistantTrigger?.focus();
+}
+function refreshPageAssistant(changedTab) {
+  const tab = E.tabs.find(tab => tab.id === E.active);
+  const eligible = tab?.kind === "page" && /^https?:\/\//i.test(tab.url) && !tab.failure &&
+    E.floating !== tab.id && Number.isSafeInteger(E.assistantDocument) && !E.spaces.find(space => space.id === tab.space)?.private;
+  assistantAvailable = eligible && !tab.loading;
+  if (changedTab || !eligible) {
+    if (assistantPanel.hidden) ++assistantRequest;
+    else closePageAssistant();
+  }
+  for (const button of assistantToggles) button.hidden = !eligible;
+  assistantButtons();
+}
+for (const button of assistantToggles) {
+  button.replaceChildren(icon("spark"));
+  button.onclick = async () => {
+    if (!assistantPanel.hidden) { closePageAssistant(true); return; }
+    if (isPeeking() || peekWanted) finishPeek();
+    const request = ++assistantRequest;
+    const configured = await nav.pageAssistant("status");
+    if (request !== assistantRequest || typeof configured !== "boolean") return;
+    assistantTrigger = button;
+    assistantHasKey = configured;
+    assistantKeySettings.hidden = configured;
+    $("#assistant-key-status").textContent = "";
+    assistantPanel.hidden = false;
+    for (const toggle of assistantToggles) toggle.setAttribute("aria-expanded", "true");
+    assistantButtons();
+    (configured ? assistantQuestion : assistantKey).focus();
+  };
+}
+$("#assistant-close").replaceChildren(icon("close"));
+$("#assistant-close").onclick = () => closePageAssistant(true);
+$("#assistant-configure").onclick = () => {
+  assistantKeySettings.hidden = !assistantKeySettings.hidden;
+  assistantKey.value = "";
+  if (!assistantKeySettings.hidden) assistantKey.focus();
+};
+$("#assistant-key-save").onclick = async () => {
+  const value = assistantKey.value.trim(), request = assistantRequest;
+  assistantKey.value = "";
+  const result = await nav.pageAssistant("key", value);
+  if (request !== assistantRequest) return;
+  const saved = result === "saved" || result === "memory";
+  assistantHasKey ||= saved;
+  if (saved) { assistantKeySettings.hidden = true; assistantQuestion.focus(); }
+  $("#assistant-key-status").textContent = result === "saved" ? tr("OpenAI key saved.") : result === "memory"
+    ? tr("Secure storage is unavailable. The key will be kept until you quit.")
+    : tr("Could not save the OpenAI key.");
+  assistantButtons();
+};
+assistantQuestion.oninput = assistantButtons;
+async function startPageAssistant(mode) {
+  const tab = E.tabs.find(tab => tab.id === E.active);
+  if (!tab || !assistantAvailable || assistantBusy || !assistantHasKey) return;
+  const request = ++assistantRequest;
+  assistantBusy = true;
+  assistantButtons();
+  const result = await nav.pageAssistant("start", mode, assistantQuestion.value, tab.id, tab.url, E.assistantDocument);
+  if (request !== assistantRequest || result === "started") return;
+  if (result === "key") {
+    assistantHasKey = false;
+    assistantKeySettings.hidden = false;
+    assistantKey.focus();
+  }
+  updateAssistant({ text: result === "key" ? tr("Configure an OpenAI key to continue.") : tr("The page is unavailable. Try again when it finishes loading."), trail: [] });
+}
+$("#assistant-ask").onclick = () => startPageAssistant("ask");
+$("#assistant-navigate").onclick = () => startPageAssistant("navigate");
+$("#assistant-stop").onclick = () => { void nav.pageAssistant("stop"); };
+nav.onPageAssistant(progress => {
+  if (!assistantPanel.hidden && progress.tab === E.active) updateAssistant(progress);
+});
+translatePageAssistant();
+
 new ResizeObserver(measureArea).observe($("#content"));
 nav.onTabsChanged(e => {
   const before = E;

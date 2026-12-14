@@ -1254,3 +1254,23 @@ test("favorite favicon associations use exact web origins, not icon hosts or pag
   assert.equal(siteOrigin("file:///profile/icon.png"), "");
   assert.equal(siteOrigin("https://secret@example.test/a"), "");
 });
+
+test("page assistant accepts only bounded model decisions and ordinary same-origin reading URLs", () => {
+  const { webUrl, readingLink, modelDecision } = require("../src/main/pageassistant.js");
+  const origin = "https://example.test";
+  assert.ok(readingLink(origin + "/en/docs/getting-started.html", origin, "Getting started"));
+  for (const url of [
+    "/account", "/docs/remove-account", "/docs/guide?q=signed", "/docs/guide#fragment",
+    "/docs/file.zip", "/docs/%64elete", "/docs/view;delete", "/docs/admin/settings"
+  ]) assert.ok(!readingLink(origin + url, origin), url);
+  assert.ok(!readingLink(origin + "/docs/guide", origin, "Delete account"));
+  assert.ok(!readingLink("https://example.test.evil.test/docs/guide", origin));
+  assert.equal(webUrl("https://user:pass@example.test/docs/guide"), null);
+  assert.equal(webUrl("javascript:alert(1)"), null);
+  for (const output of [
+    { answer: "", linkId: "1" }, { answer: "Hi", linkId: 1 }, { answer: "", linkId: 0 },
+    { answer: "", linkId: 25 }, { answer: "", linkId: 1, url: origin }
+  ]) assert.equal(modelDecision(output), null);
+  assert.deepStrictEqual(modelDecision({ answer: "", linkId: 1 }), { answer: "", linkId: 1 });
+  assert.deepStrictEqual(modelDecision({ answer: "<b>plain text</b>", linkId: 0 }), { answer: "<b>plain text</b>", linkId: 0 });
+});

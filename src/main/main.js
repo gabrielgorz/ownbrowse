@@ -19,6 +19,7 @@ const createTerminals = require("./terminalhost.js");
 const { dispatchTerminalTabKey } = require("./terminalkeys.js");
 const createBoosts = require("./boostshost.js");
 const createArchive = require("./archivehost.js");
+const createPageAssistant = require("./pageassistanthost.js");
 const createPageUx = require("./pageuxhost.js");
 const createNotes = require("./noteshost.js");
 const createPasswords = require("./passwordshost.js");
@@ -111,7 +112,7 @@ function interfaceInfo() {
 const interfaceFile = () => currentInterface.use === "user" ? path.join(INTERFACE_DIR(), "index.html") : path.join(SRC, "shell", "index.html");
 let sigInterface = "";   // signature of the interface/ folder at the last load: ONE single place, so the watcher does not reload a second time what was already reloaded
 // (the watcher below waits to reload the interface while the agent works or a box is open: reloading would erase the box)
-function loadInterface() { currentInterface = interfaceInfo(); sigInterface = interfaceSignature(); return win.loadFile(interfaceFile()); }
+function loadInterface() { pageAssistant.stop(); currentInterface = interfaceInfo(); sigInterface = interfaceSignature(); return win.loadFile(interfaceFile()); }
 function cloneInterface() {   // copies the default interface to the user's folder. Never overwrites.
   const dir = INTERFACE_DIR();
   if (fs.existsSync(dir)) throw new Error(tr("{0} already exists: rename or delete it first (I never overwrite what is yours)", dir));
@@ -310,7 +311,8 @@ function hookDownloads(ses) {   // once per session (each space has its own)
   sessionsOn.add(ses); spellApply(ses);
   ses.setPermissionRequestHandler(askPermission);
   ses.setPermissionCheckHandler((_wc, permission, requestOrigin) => ALLOWED.has(permission) || (permission in ASKS && decision(permSites, originOf(requestOrigin) || "", permission) === "allow"));
-  ses.on("will-download", (_e, item) => {
+  ses.on("will-download", (event, item, wc) => {
+    if (pageAssistant.blockDownload(event, ses, item, wc)) return;
     const dir = app.getPath("downloads");
     try { fs.mkdirSync(dir, { recursive: true }); } catch { /* setSavePath warns */ }
     const name = unique(dir, safeName(item.getFilename()), fs.existsSync);   // the name comes from the site: it never leaves the folder
@@ -440,9 +442,9 @@ const PAGE_SHORTCUTS = {
   "print-page": a => pageux.printPage(a?.view.webContents),
   "bookmark-page": a => toggleBookmark(a),
   "pin-tab": (a = activeTab()) => { if (a) pinTab(a.id); },
-  "reload": a => { const tab = a || activeTab(); if (tab?.failure) retryPage(tab); else (a?.view.webContents || activeWC())?.reload(); },
-  "back": a => (a?.view.webContents || activeWC())?.navigationHistory.goBack(),
-  "forward": a => (a?.view.webContents || activeWC())?.navigationHistory.goForward(),
+  "reload": a => { const tab = a || activeTab(), wc = a?.view.webContents || activeWC(); pageAssistant.manual(wc); if (tab?.failure) retryPage(tab); else wc?.reload(); },
+  "back": a => { const wc = a?.view.webContents || activeWC(); pageAssistant.manual(wc); wc?.navigationHistory.goBack(); },
+  "forward": a => { const wc = a?.view.webContents || activeWC(); pageAssistant.manual(wc); wc?.navigationHistory.goForward(); },
 };
 const HANDLERS = {
   "new-tab": () => newTab(), "close-tab": () => active && closeTab(active),
@@ -532,10 +534,11 @@ function buildMenu() {
 const activeWC = () => { const a = tabs.find(x => x.id === active); return a && (a.kind || "page") === "page" ? a.view?.webContents : undefined; };
 const activeTab = () => tabs.find(a => a.id === active);
 function state() {
+  pageAssistant.activeChanged();
   syncPaletteContext();
   passwords?.refresh();
   const wc = activeWC(), history = wc && !wc.isDestroyed() ? wc.navigationHistory : undefined;
-  win?.webContents.send("tabs", { active, space, canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward(), floating: floating?.tab.id, splitView: splitView ? splitView.ids : null, spaces: spaces.map(({ id, name, color, private: priv }) => ({ id, name, color, private: !!priv })),
+  win?.webContents.send("tabs", { active, space, canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward(), floating: floating?.tab.id, assistantDocument: wc && pageAssistant.documentOf(wc), splitView: splitView ? splitView.ids : null, spaces: spaces.map(({ id, name, color, private: priv }) => ({ id, name, color, private: !!priv })),
     tabs: tabs.map(a => ({ id: a.id, title: a.title, url: a.url, loading: a.loading, failure: a.failure?.kind, sleeping: a.sleeping, favicon: a.faviconData || "", kind: a.kind || "page", pinned: !!a.pinned, space: a.space, isBookmarked: bookmarked.has(a.url) })) });
 }
 // Which pages are in the window right now: none with the command bar open, one, or two side by side (split view).
@@ -640,6 +643,7 @@ function createView(a) {
     if (!isMainFrame || isSameDocument || !isAllowed(url)) return;
     pendingUrl = url;
   };
+  pageAssistant.attach(wc);
   wc.on("did-start-navigation", trackNavigation);
   wc.on("did-redirect-navigation", trackNavigation);
   const failed = (kind, url) => {
@@ -659,11 +663,11 @@ function createView(a) {
   wc.on("did-navigate", (_e, u) => { if (!isAllowed(u)) return; a.url = u; if (a.failure) { a.failure = undefined; sync(); } passwords?.navigated(wc); state(); save(); });
   wc.on("did-navigate-in-page", (_e, u, isMainFrame) => { if (!isMainFrame || !isAllowed(u)) return; a.url = u; state(); save(); });
   const openFromPage = u => {
-    if (a.view === view && tabs.includes(a) && !wc.isDestroyed()) newTab(u, a.space, a.space === space);
+    if (!pageAssistant.hopIn(wc) && a.view === view && tabs.includes(a) && !wc.isDestroyed()) newTab(u, a.space, a.space === space);
   };
   pageux.attach(wc, openFromPage, () => floating?.tab === a ? floating.window : win);
   wc.on("will-navigate", (e, u) => { if (!isAllowed(u)) e.preventDefault(); });
-  wc.setWindowOpenHandler(({ url: u }) => { if (isAllowed(u)) setImmediate(() => openFromPage(u)); return { action: "deny" }; });
+  wc.setWindowOpenHandler(({ url: u }) => { if (!pageAssistant.hopIn(wc) && isAllowed(u)) setImmediate(() => openFromPage(u)); return { action: "deny" }; });
   return view;
 }
 function retryPage(a) {
@@ -672,6 +676,7 @@ function retryPage(a) {
   a.failure = undefined;
   a.loading = true;
   sync(); state();
+  pageAssistant.manual(wc);
   wc.loadURL(url);
   return true;
 }
@@ -749,7 +754,7 @@ const libraryChanged = () => { for (const a of tabs) if (a.library && a.view && 
 const asText = (v, n) => typeof v === "string" && v.length <= n ? v : null;
 function openFromLibrary(url, mode) {   // "current" = the page tab used last in this space (the library tab itself never navigates)
   const t = mode === "current" && tabs.filter(a => (a.kind || "page") === "page" && a.space === space && a.view).sort((x, y) => y.lastUsed - x.lastUsed)[0];
-  if (t) { t.view.webContents.loadURL(url); activateTab(t.id); } else newTab(url);
+  if (t) { const wc = t.view.webContents; pageAssistant.manual(wc); wc.loadURL(url); activateTab(t.id); } else newTab(url);
 }
 const bookmarksChanged = (items, folders) => ({ ok: saveBookmarks(items, folders) });
 const LIBRARY_RUN = {
@@ -1017,6 +1022,23 @@ function autoUpdateCheck() {   // only when the person turned it on, once a day
 ipcMain.handle("update-state", () => ({ configured: !!UPDATE_REPO(), info: updateInfo, version: codeVersion() }));
 ipcMain.handle("update-check", () => checkUpdates());   // pressing "Check now" is the person's own action: it works even with the automatic check off
 const isUpdateInterface = e => !!win && !win.isDestroyed() && e.sender === win.webContents && e.senderFrame === win.webContents.mainFrame;
+const pageAssistant = createPageAssistant({
+  dataDir: app.getPath("userData"), test: TEST_MODE,
+  current: () => {
+    const a = activeTab(), wc = activeWC();
+    if (!wc || wc.isDestroyed() || palette || peeking || a.failure || a === floating?.tab || PRIVATE.isPrivateSpace(a.space)) return null;
+    return { tab: a.id, wc };
+  },
+  send: data => { if (win && !win.isDestroyed()) win.webContents.send("page-assistant-progress", data); }
+});
+ipcMain.handle("page-assistant", (e, action, ...args) => {
+  if (!builtInShell(e)) return;
+  if (action === "status" && !args.length) return pageAssistant.hasKey();
+  if (action === "key" && args.length === 1) return pageAssistant.configure(args[0]);
+  if (action === "stop" && !args.length) return pageAssistant.stop(tr("Stopped."));
+  if (action === "close" && !args.length) return pageAssistant.stop();
+  if (action === "start" && args.length === 5) return pageAssistant.start(...args);
+});
 const codeUpdate = createCodeUpdate({ app, session, repo: UPDATE_REPO, TEST_MODE, release: () => updateRelease, isInterface: isUpdateInterface, running: codeVersion });
 const updateInstaller = createInstallerUpdate({ session, dialog, shell, TEST_MODE });
 function installFullUpdate(version) {
@@ -1254,7 +1276,8 @@ ipcMain.on("exit-split", () => exitSplit());
 ipcMain.on("open", (_e, input, mode) => {
   const u = resolve(String(input), cfg.settings?.search);
   if (!u) return;
-  if (mode === "current" && activeWC()) activeWC().loadURL(u);
+  const wc = activeWC();
+  if (mode === "current" && wc) { pageAssistant.manual(wc); wc.loadURL(u); }
   else if (mode === "split" && active !== null) { const before = active, n = newTab(u); active = before; split(n.id); }   // opens next to the current one
   else newTab(u);
 });
@@ -1375,7 +1398,7 @@ function startBrowser() {
   security = createSecurity({ DATA_DIR: app.getPath("userData"), key: () => sealKey(true) });
   const automatic = () => !security.askFor();
   plugins = createPlugins({ CONFIG, TEST_MODE, automatic, resolveUrl: u => /^https?:\/\//i.test(u) ? resolve(u) : null,
-    actions: { activeTab: () => { const a = activeTab(); return a ? { title: a.title, url: a.url } : null; }, open: u => newTab(u), navigate: u => activeWC()?.loadURL(u) },
+    actions: { activeTab: () => { const a = activeTab(); return a ? { title: a.title, url: a.url } : null; }, open: u => newTab(u), navigate: u => { const wc = activeWC(); pageAssistant.manual(wc); return wc?.loadURL(u); } },
     notify: (plugin, text) => win?.webContents.send("plugin-message", { plugin, text }), onChanged: () => loadConfig(), key: () => sealKey(true), createPanelTab: (view, meta) => openPanelTab(view, meta) });
   plugins.loadAll(); plugins.reapprove();
   importer = createImporter({ TEST_MODE });
@@ -1435,7 +1458,7 @@ function startBrowser() {
     if (!quitting) app.quit();
   });
   win.on("closed", () => {
-    win = null; windowClosed = true;
+    win = null; pageAssistant.stop(); windowClosed = true;
     if (floating) {
       const wc = floating.tab.view.webContents;
       releaseFloating();
@@ -1785,6 +1808,176 @@ async function selftest() {
       await bookmarkAppearanceChecks();
       return exitApp(checks.every(Boolean) ? 0 : 1, "Bookmark appearance selftest finished");
     } catch (e) { return exitApp(1, String(e)); }
+  }
+  // [selftest:page-assistant]
+  async function pageAssistantChecks() {
+    const http = require("node:http"), previous = activeTab();
+    let externalVisits = 0, guideVisits = 0, answerPolicy, lastSignal;
+    const requests = [];
+    const external = http.createServer((_req, res) => { externalVisits++; res.end("External fixture"); });
+    const listen = server => new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    await listen(external);
+    const externalUrl = `http://127.0.0.1:${external.address().port}/docs/outside?secret=EXTERNAL_SECRET`;
+    const server = http.createServer((req, res) => {
+      if (req.url === "/docs/redirect") {
+        res.writeHead(302, { Location: externalUrl }); res.end(); return;
+      }
+      if (req.url === "/docs/archive") {
+        res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="fixture.txt"' });
+        res.end("Synthetic attachment"); return;
+      }
+      if (req.url === "/slow-image") {
+        setTimeout(() => res.end("slow"), 1500); return;
+      }
+      res.writeHead(200, { "Content-Type": "text/html" });
+      if (req.url === "/docs/meta") {
+        res.end(`<meta http-equiv="refresh" content="0;url=${externalUrl}"><p>Meta page</p><img src="/slow-image">`);
+      } else if (req.url === "/docs/details") {
+        guideVisits++;
+        res.end('<p>Visible second page.</p><a href="/help/third">Third guide</a>');
+      } else if (req.url === "/help/third") {
+        res.end('<p>Visible third page.</p><a href="/help/fourth">Fourth guide</a>');
+      } else {
+        res.end(`<p id="selection">Visible fixture paragraph.</p>
+          <p style="display:none">HIDDEN_FIXTURE</p><p style="opacity:0">TRANSPARENT_FIXTURE</p>
+          <p style="position:absolute;top:5000px">OFFSCREEN_FIXTURE</p>
+          <form><label>FORM_FIXTURE<input value="INPUT_FIXTURE"></label><a href="/docs/form">Form link</a></form>
+          <p contenteditable>EDITABLE_FIXTURE</p>
+          <p>https://example.test/help?secret=VISIBLE_URL_SECRET#fragment</p>
+          <p><a href="/docs/details">Reading guide</a> <a href="/docs/redirect">Redirect guide</a>
+          <a href="/docs/meta">Meta guide</a> <a href="/docs/archive">Archive guide</a>
+          <a href="/docs/signed?sig=SIGNED_FIXTURE">Signed guide</a> <a href="/docs/remove-account">Remove account</a>
+          <a href="/docs/file" download>Direct file</a> <a href="${externalUrl}">External guide</a></p>`);
+      }
+    });
+    await listen(server);
+    const home = `http://127.0.0.1:${server.address().port}/start?fixture=PAGE_URL_SECRET`;
+    const a = newTab(home), wc = a.view.webContents;
+    const answer = text => ({ answer: text, linkId: 0 });
+    const choose = label => input => ({ answer: "", linkId: input.links.find(link => link.label === label)?.id || 99 });
+    const result = () => js('$("#assistant-result").textContent');
+    const ready = async () => await until(() => !a.loading && js(`E.active === ${a.id} && !$("#assistant-side").hidden && assistantAvailable`));
+    const open = async () => {
+      await ready();
+      await js('if ($("#page-assistant").hidden) $("#assistant-side").click()');
+      return until(() => js('!$("#page-assistant").hidden'));
+    };
+    const ask = async (mode, policy) => {
+      answerPolicy = policy;
+      await open();
+      await js(`assistantQuestion.value = "Synthetic question"; assistantButtons(); $("#assistant-${mode}").click()`);
+    };
+    const reset = async () => { pageAssistant.manual(wc); await wc.loadURL(home); await ready(); };
+    pageAssistant.setFixture((input, signal) => {
+      requests.push(input); lastSignal = signal;
+      return answerPolicy(input, signal);
+    });
+    try {
+      await open();
+      ok("page assistant panel reduces the native page rectangle", await until(async () => {
+        const panelX = await js('$("#page-assistant").getBoundingClientRect().left');
+        const bounds = a.view.getBounds();
+        return panelX > 0 && bounds.x + bounds.width <= panelX + 1;
+      }));
+      await wc.executeJavaScript(`const r = document.createRange(); r.selectNodeContents(document.querySelector("#selection")); getSelection().addRange(r)`);
+      await ask("ask", () => answer("<b>plain text</b>"));
+      ok("page assistant sends bounded visible text and selection and renders the answer as text",
+        await until(async () => (await result()) === "<b>plain text</b>") &&
+        await js('!$("#assistant-result").querySelector("b")') && requests.at(-1)?.selection === "Visible fixture paragraph." &&
+        requests.at(-1)?.text.includes("Visible fixture paragraph.") && !/(?:HIDDEN|TRANSPARENT|OFFSCREEN|FORM|INPUT|EDITABLE|SIGNED)_FIXTURE|URL_SECRET|EXTERNAL_SECRET/.test(JSON.stringify(requests.at(-1))));
+      await ask("ask", () => ({ answer: "", linkId: 1 }));
+      ok("page assistant Ask cannot navigate even with a link ID",
+        await until(() => js('!assistantBusy && $("#assistant-result").textContent.length > 0')) &&
+        !requests.at(-1)?.links.length && wc.getURL() === home);
+      await ask("navigate", input => input.text.includes("Visible second page") ? answer("Read the guide.") : choose("Reading guide")(input));
+      ok("page assistant follows a reading link in the active tab and displays the trail",
+        await until(async () => (await result()) === "Read the guide.") && wc.getURL().endsWith("/docs/details") &&
+        await js('$("#assistant-trail").children.length === 2') &&
+        requests.at(-2)?.links.map(link => link.label).join("|") === "Reading guide|Redirect guide|Meta guide|Archive guide|External guide");
+      await reset();
+      await ask("navigate", input => input.text.includes("Visible third page") ? answer(input.links.length ? "Too many links." : "Reading limit.")
+        : choose(input.text.includes("Visible second page") ? "Third guide" : "Reading guide")(input));
+      ok("page assistant offers no further links after two hops",
+        await until(async () => (await result()) === "Reading limit.") && wc.getURL().endsWith("/help/third") &&
+        await js('$("#assistant-trail").children.length === 3'));
+      await reset();
+      const beforeStop = guideVisits;
+      await ask("navigate", choose("Reading guide"));
+      await until(async () => (await result()).startsWith("Opening "));
+      await js('$("#assistant-stop").click()');
+      ok("page assistant shows the destination and Stop prevents the pending hop",
+        await until(() => js('!assistantBusy')) && wc.getURL() === home && guideVisits === beforeStop);
+      await ask("navigate", choose("External guide"));
+      ok("page assistant names an external suggestion without loading it",
+        await until(async () => (await result()).includes("External guide")) && wc.getURL() === home && externalVisits === 0);
+      await ask("navigate", choose("Redirect guide"));
+      ok("page assistant blocks an external HTTP redirect", await until(async () => /redirect/i.test(await result()) &&
+        await js('!assistantBusy')) && externalVisits === 0);
+      await reset();
+      await ask("navigate", choose("Meta guide"));
+      ok("page assistant blocks navigation initiated by a document during a hop",
+        await until(() => !a.loading && js('!assistantBusy')) && !wc.getURL().includes("/outside") && externalVisits === 0,
+        `url=${wc.getURL()} external=${externalVisits} result=${await result()}`);
+      await reset();
+      const downloadCount = downloads.length;
+      await ask("navigate", choose("Archive guide"));
+      ok("page assistant blocks attachment downloads", await until(() => js('!assistantBusy')) && downloads.length === downloadCount,
+        `downloads=${downloads.length - downloadCount} result=${await result()}`);
+      await reset();
+      const waiting = (_input, signal) => new Promise(resolve => signal.addEventListener("abort", () => resolve(answer("Stale answer")), { once: true }));
+      let count = requests.length;
+      await ask("navigate", waiting);
+      await until(() => requests.length > count);
+      await js('$("#assistant-stop").click()');
+      ok("page assistant Stop aborts the request", await until(() => lastSignal?.aborted && js('!assistantBusy')) && wc.getURL() === home);
+      count = requests.length;
+      await ask("navigate", waiting);
+      await until(() => requests.length > count);
+      activateTab(previous.id);
+      ok("page assistant tab switch aborts the request and closes the panel", await until(() => lastSignal?.aborted && js('$("#page-assistant").hidden')));
+      activateTab(a.id);
+      count = requests.length;
+      await ask("navigate", waiting);
+      await until(() => requests.length > count);
+      await wc.loadURL(home);
+      ok("page assistant manual reload invalidates even a request for the same URL",
+        await until(() => lastSignal?.aborted && js('!assistantBusy && !$("#assistant-result").textContent')));
+      await js("closePageAssistant()");
+      cloneInterface();
+      try {
+        await loadInterface();
+        await ready();
+        ok("page assistant IPC declines status and execution from the customized interface",
+          await js('nav.pageAssistant("status")') === undefined &&
+          await js('nav.pageAssistant("start", "navigate", "Synthetic question", E.active, E.tabs.find(tab => tab.id === E.active).url, E.assistantDocument)') === undefined);
+      } finally {
+        fs.rmSync(INTERFACE_DIR(), { recursive: true });
+        await loadInterface();
+      }
+      const warned = privateWarned;
+      privateWarned = true;
+      createSpace("", true);
+      try {
+        const privateTab = newTab(home);
+        await until(() => !privateTab.loading && js(`E.active === ${privateTab.id}`));
+        ok("page assistant is unavailable in private spaces",
+          await js('$("#assistant-side").hidden') &&
+          await js('nav.pageAssistant("start", "ask", "Synthetic question", E.active, E.tabs.find(tab => tab.id === E.active).url, E.assistantDocument)') === "unavailable");
+      } finally {
+        await closePrivateSpace(space);
+        privateWarned = warned;
+      }
+    } finally {
+      pageAssistant.stop();
+      pageAssistant.setFixture(undefined);
+      closeTab(a.id);
+      activateTab(previous.id);
+      for (const fixture of [server, external]) { fixture.close(); fixture.closeAllConnections(); }
+    }
+  }
+  if (process.argv.includes("--test-page-assistant")) {
+    try { await pageAssistantChecks(); return exitApp(checks.every(Boolean) ? 0 : 1, "Page assistant selftest finished"); }
+    catch (error) { return exitApp(1, error.stack); }
   }
   // [selftest:navigation-history]
   async function navigationHistoryChecks() {
@@ -2468,6 +2661,7 @@ async function selftest() {
     await tabRecoveryChecks();
     await floatingTabChecks();
     await navigationHistoryChecks();
+    await pageAssistantChecks();
     await wait(4000);
     security.set(true);   // the review/approval tests below run as a person who turned the lock ON; automatic mode (the default) has its own block at the end
     ok(tr("opens with one tab and the icon arrives as data: (the interface fetches nothing)"), await until(async () => tabs.length === 1 && /^https?:/.test(tabs[0].favicon || "") && (tabs[0].faviconData || "").startsWith("data:image/") && (await js("document.querySelector('.tab img.favicon, .fav img.favicon')?.src.startsWith('data:image/') === true")), 25000), (tabs[0]?.favicon || "").slice(0, 40));

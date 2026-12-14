@@ -18,7 +18,8 @@ const CLAUDE_ARGS = [
 const CODEX_DISABLED = [
   "shell_tool", "view_image", "image_generation", "multi_agent", "multi_agent_v2",
   "plugins", "apps", "goals", "hooks", "config_tools", "request_permissions_tool",
-  "code_mode", "memories", "skill_mcp_dependency_install", "standalone_web_search", "browser_use", "computer_use", "remote_control"
+  "code_mode", "memories", "skill_mcp_dependency_install", "standalone_web_search", "browser_use", "computer_use", "remote_control",
+  "tool_suggest", "auth_elicitation", "remote_plugin", "daybreak_program_propagation"
 ];
 const CODEX_BACKEND = "https://chatgpt.com/backend-api/";
 const CODEX_CONFIG = [
@@ -31,10 +32,7 @@ const CODEX_CONFIG = [
   "features.skip_host_skill_discovery=true",
   ...CODEX_DISABLED.map(feature => "features." + feature + "=false")
 ].flatMap(setting => ["-c", setting]);
-const CODEX_ARGS = [
-  ...CODEX_CONFIG, "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
-  "--strict-config", "-"
-];
+const CODEX_ARGS = [...CODEX_CONFIG, "app-server", "--strict-config", "--stdio"];
 
 function pageCommand(found, platform = process.platform) {
   if (found?.agent === "copilot" && ["darwin", "linux", "win32"].includes(platform)) {
@@ -47,7 +45,7 @@ function pageCommand(found, platform = process.platform) {
   return { agent: found.agent, cmd: found.pathStr, args: claude ? [...CLAUDE_ARGS] : [...CODEX_ARGS],
     loginPath: found.loginPath,
     checkArgs: claude ? ["--safe-mode", "--restricted", "auth", "status"]
-      : [...CODEX_CONFIG, "app-server", "--strict-config", "--stdio"] };
+      : ["--version"] };
 }
 
 function pageAgentEnvironment(agent, env) {
@@ -98,7 +96,7 @@ function runText(cmd, args, { cwd, env, signal, input, timeout, maxOutput, onLin
       const lines = (pending + chunk).split("\n");
       pending = lines.pop();
       try {
-        for (const line of lines) onLine(line, child.stdin);
+        for (const line of lines) onLine(line, child.stdin, () => clearTimeout(timer));
       } catch (error) { kill(error); }
     });
     child.on("error", error => { failure ||= error; });
@@ -118,9 +116,9 @@ function codexConfigIsIsolated({ config, layers, origins }) {
   const profile = config.permissions?.ownbrowse_page;
   // The system layer is present even without a system config file. ToolsV2 omits update_plan.
   return Array.isArray(layers) && layers.some(layer => layer.name.type === "sessionFlags") &&
-    layers.every(({ name, config: layer }) => ["sessionFlags", "user"].includes(name.type) ||
-      (["system", "project"].includes(name.type) && layer && Object.keys(layer).length === 0)) &&
-    Object.values(origins).every(({ name }) => ["sessionFlags", "user"].includes(name.type)) &&
+    layers.every(({ name, config: layer }) => name.type === "sessionFlags" ||
+      (["system", "project", "user"].includes(name.type) && layer && Object.keys(layer).length === 0)) &&
+    Object.values(origins).every(({ name }) => name.type === "sessionFlags") &&
     config.approval_policy === "never" && config.default_permissions === "ownbrowse_page" &&
     profile?.filesystem?.[":root"] === "deny" &&
     Object.entries(profile.filesystem).every(([key, value]) => key === ":root" || value === null) &&
@@ -139,42 +137,117 @@ function codexConfigIsIsolated({ config, layers, origins }) {
     CODEX_DISABLED.every(feature => config.features[feature] === false);
 }
 
-async function checkCodex(command, options) {
-  let codexHome;
-  const requests = [
-    ["initialize", { clientInfo: { name: "ownbrowse", version: "1" },
-      capabilities: { experimentalApi: true, explicitGatewayOauth: true } },
-    result => {
-      codexHome = result.codexHome;
-      return /^[^/]+\/0\.177\.4 /.test(result.userAgent) && typeof codexHome === "string" && path.isAbsolute(codexHome);
-    }],
-    ["config/read", { includeLayers: true, cwd: options.cwd }, codexConfigIsIsolated],
-    ["configRequirements/read", undefined, result => result.requirements === null],
-    ["account/read", { refreshToken: false }, ({ account, workspaceRouting }) =>
-      account?.type === "chatgpt" && ["free", "go", "plus", "pro", "prolite", "promax"].includes(account.planType) &&
-      workspaceRouting?.backendOrigin === "https://chatgpt.com" &&
-      workspaceRouting.accountRoutingOverride === "NO_CONSTRAINT"]
-  ];
-  let step = 0;
-  const encode = value => JSON.stringify(value) + "\n";
-  const request = () => encode({ id: step + 1, method: requests[step][0], params: requests[step][1] });
-  await runText(command.cmd, command.checkArgs, {
-    ...options, maxOutput: 256 * 1024, input: request(),
-    onLine(line, stdin) {
-      const { id, method, error, result } = JSON.parse(line);
-      if (id === undefined && typeof method === "string") return;
-      if (step >= requests.length || id !== step + 1 || error || !requests[step][2](result)) {
-        throw new Error("Unverified Codex configuration or account");
-      }
-      if (++step === requests.length) stdin.end();
-      else {
-        if (step === 1) stdin.write(encode({ method: "initialized" }));
-        stdin.write(request());
+async function runCodex(command, context, options) {
+  const cwd = await fs.realpath(options.cwd);
+  let submitted = false, planType, threadId, turnId, answer, finalAnswer = false, completed = false;
+  const earlyEvents = [];
+  try {
+    const version = await runText(command.cmd, command.checkArgs, options);
+    if (version.trim() !== "codex-cli 0.177.4" || !path.isAbsolute(options.env.HOME || "") ||
+        !await unmanaged(["/etc/codex", "/Library/Managed Preferences/com.openai.codex.plist",
+          path.join("/Library/Managed Preferences", os.userInfo().username, "com.openai.codex.plist")])) {
+      throw new Error("Unsupported Codex installation");
+    }
+    const codexHome = await fs.realpath(path.resolve(cwd, options.env.CODEX_HOME || path.join(options.env.HOME, ".codex")));
+    if (!await unmanaged(["AGENTS.override.md", "AGENTS.md"].map(file => path.join(codexHome, file)))) {
+      throw new Error("Codex has global instructions");
+    }
+    const requests = [
+      ["initialize", { clientInfo: { name: "ownbrowse", version: "1" },
+        capabilities: { experimentalApi: true, explicitGatewayOauth: true } },
+      result => /^[^/]+\/0\.177\.4 /.test(result.userAgent) && result.codexHome === codexHome],
+      ["config/read", { includeLayers: true, cwd }, codexConfigIsIsolated],
+      ["configRequirements/read", undefined, result => result.requirements === null],
+      ["account/read", { refreshToken: false }, ({ account, workspaceRouting }) => {
+        planType = account?.planType;
+        return account?.type === "chatgpt" && ["free", "go", "plus", "pro", "prolite", "promax"].includes(planType) &&
+          workspaceRouting?.backendOrigin === "https://chatgpt.com" &&
+          workspaceRouting.accountRoutingOverride === "NO_CONSTRAINT";
+      }],
+      // Model-provided handlers such as apply_patch require an execution environment.
+      ["thread/start", { cwd, ephemeral: true, modelProvider: "openai", approvalPolicy: "never",
+        permissions: "ownbrowse_page", environments: [], runtimeWorkspaceRoots: [], dynamicTools: [],
+        selectedCapabilityRoots: [], daybreakProgramPropagationEnrolled: false, baseInstructions: INSTRUCTIONS },
+      ({ thread, activePermissionProfile, modelProvider, approvalPolicy, instructionSources, runtimeWorkspaceRoots, sandbox }) => {
+        threadId = thread?.id;
+        return typeof threadId === "string" && threadId.length > 0 && thread.ephemeral === true &&
+          thread.path === null && thread.cwd === cwd && thread.status?.type === "idle" &&
+          Array.isArray(thread.turns) && thread.turns.length === 0 &&
+          Array.isArray(thread.environments) && thread.environments.length === 0 &&
+          Array.isArray(instructionSources) && instructionSources.length === 0 &&
+          Array.isArray(runtimeWorkspaceRoots) && runtimeWorkspaceRoots.length === 0 &&
+          modelProvider === "openai" && approvalPolicy === "never" && sandbox?.type === "readOnly" &&
+          sandbox.networkAccess === false &&
+          activePermissionProfile?.id === "ownbrowse_page" && activePermissionProfile.extends === null;
+      }],
+      ["turn/start", () => ({ threadId, input: [{ type: "text", text: context, text_elements: [] }] }),
+      ({ turn }) => {
+        turnId = turn?.id;
+        return typeof turnId === "string" && turnId.length > 0 && turn.status === "inProgress";
+      }]
+    ];
+    let step = 0;
+    const encode = value => JSON.stringify(value) + "\n";
+    const request = () => {
+      const [method, params] = requests[step];
+      return encode({ id: step + 1, method, params: typeof params === "function" ? params() : params });
+    };
+    function acceptEvent(method, params, stdin) {
+      if (params.threadId !== threadId || (params.turnId ?? params.turn?.id) !== turnId || completed) return;
+      if (method === "item/completed") {
+        const { item } = params;
+        if (item.type === "agentMessage" && typeof item.text === "string" &&
+            (item.phase === "final_answer" || (item.phase === null && !finalAnswer))) {
+          answer = item.text;
+          finalAnswer = item.phase === "final_answer";
+        }
+      } else if (method === "turn/completed") {
+        if (params.turn.status !== "completed" || !answer || answer.length > 64 * 1024) {
+          throw new Error("Codex did not complete the expected text turn");
+        }
+        completed = true;
+        stdin.end();
       }
     }
-  });
-  // The global instructions provider reads these independently of the zero project-doc budget.
-  return step === requests.length && unmanaged(["AGENTS.override.md", "AGENTS.md"].map(file => path.join(codexHome, file)));
+    await runText(command.cmd, command.args, {
+      ...options, cwd, maxOutput: 512 * 1024, input: request(),
+      onLine(line, stdin, clearPreflightTimeout) {
+        const { id, method, params, error, result } = JSON.parse(line);
+        if (id === undefined && typeof method === "string") {
+          if (planType && method === "account/updated" &&
+              !(params?.reason === "workspaceRoutingReady" && params.authMode === "chatgpt" && params.planType === planType)) {
+            throw new Error("Codex account changed");
+          }
+          if (submitted && params?.threadId === threadId && ["item/completed", "turn/completed"].includes(method)) {
+            if (turnId) acceptEvent(method, params, stdin);
+            else earlyEvents.push([method, params]);
+          }
+          return;
+        }
+        if (step >= requests.length || id !== step + 1 || error || !requests[step][2](result)) {
+          throw new Error("Unverified Codex response");
+        }
+        if (++step === requests.length) {
+          for (const event of earlyEvents) acceptEvent(...event, stdin);
+          return;
+        }
+        if (step === 1) stdin.write(encode({ method: "initialized" }));
+        if (requests[step][0] === "turn/start") {
+          options.signal.throwIfAborted();
+          submitted = true;
+          clearPreflightTimeout();
+        }
+        stdin.write(request());
+      }
+    });
+    options.signal.throwIfAborted();
+    if (!completed) throw new Error("Codex closed before the expected turn completed");
+    return JSON.parse(answer);
+  } catch (error) {
+    options.signal.throwIfAborted();
+    if (!submitted) throw new PageAgentCompatibilityError();
+    throw error;
+  }
 }
 
 async function compatible(command, cwd, env, signal) {
@@ -184,13 +257,6 @@ async function compatible(command, cwd, env, signal) {
     // A system policy overrides supplemental --admin-policy. Leave managed hosts to the normal CLI.
     return stdout.trim() === "0.73.0" &&
       await unmanaged([process.platform === "darwin" ? "/Library/Application Support/GeminiCli" : "/etc/gemini-cli"]);
-  }
-  if (command.agent === "codex") {
-    // The patch handler in this release verifies file operations through the active permission profile.
-    if (stdout.trim() !== "codex-cli 0.177.4" ||
-        !await unmanaged(["/etc/codex", "/Library/Managed Preferences/com.openai.codex.plist",
-          path.join("/Library/Managed Preferences", os.userInfo().username, "com.openai.codex.plist")])) return false;
-    return checkCodex(command, options);
   }
   if (stdout.trim() !== "2.1.293 (Claude Code)" || !path.isAbsolute(env.HOME || "") ||
       (env.CLAUDE_CONFIG_DIR && !path.isAbsolute(env.CLAUDE_CONFIG_DIR))) return false;
@@ -216,23 +282,26 @@ async function runPageAgent(command, input, signal, env, check = compatible) {
   signal.throwIfAborted();
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "ownbrowse-page-agent-"));
   try {
+    const context = JSON.stringify(input).replaceAll("@", "\\u0040");
     if (command.agent === "copilot") {
       const { pageCopilot } = await import("./pagecopilot.mjs");
-      const output = await pageCopilot(JSON.stringify(input).replaceAll("@", "\\u0040"), INSTRUCTIONS, cwd, signal, env);
+      const output = await pageCopilot(context, INSTRUCTIONS, cwd, signal, env);
       if (output === undefined) throw new PageAgentCompatibilityError();
       return output;
     }
-    const gemini = command.agent === "gemini";
     const inherited = command.loginPath ? { ...env, PATH: command.loginPath } : env;
+    const gemini = command.agent === "gemini";
     const runtime = gemini ? await geminiPageEnvironment(cwd, inherited)
       : { cwd, env: pageAgentEnvironment(command.agent, inherited) };
+    if (command.agent === "codex") {
+      return await runCodex(command, context, { ...runtime, signal, timeout: 5000, maxOutput: 8192 });
+    }
     try {
       if (!runtime || !await check(command, runtime.cwd, runtime.env, signal)) throw new PageAgentCompatibilityError();
     } catch {
       signal.throwIfAborted();
       throw new PageAgentCompatibilityError();
     }
-    const context = JSON.stringify(input).replaceAll("@", "\\u0040");
     const prompt = command.agent === "claude" ? context : INSTRUCTIONS + "\n\n" + context;
     const output = await runText(command.cmd, command.args, { ...runtime, signal, input: prompt, maxOutput: 64 * 1024 });
     signal.throwIfAborted();

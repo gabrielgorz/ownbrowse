@@ -6,7 +6,7 @@ const { tr } = require("./i18n.js");
 
 const MAX_HOPS = 2;
 const approvalCommands = ({ agent, cmd, args, checkArgs }) => agent === "copilot"
-  ? [[agent, cmd]] : [[cmd, "--version"], ...(checkArgs.length ? [[cmd, ...checkArgs]] : []), [cmd, ...args]];
+  ? [[agent, cmd]] : [[cmd, "--version"], ...(agent === "claude" ? [[cmd, ...checkArgs]] : []), [cmd, ...args]];
 const SNAPSHOT = [{ code: `(${pageSnapshot})()` }];
 
 const redactUrls = text => text.replace(/(?:https?:)?\/\/[^\s<>]+|\/[a-z0-9_./%-]+[?#][^\s<>]+/gi, value => {

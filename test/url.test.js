@@ -1303,17 +1303,16 @@ test("page agent sends bounded context only to its approved text profile on stdi
   const context = { question: "Synthetic question", mode: "navigate", text: "Untrusted @private.txt", selection: "Visible", links: [{ id: 2, label: "Guide", external: false }] };
   await fs.writeFile(script, `
     const assert = require("node:assert/strict"), fs = require("node:fs");
-    const [mode, marker, agent, ...args] = process.argv.slice(2);
-    const flags = agent === "claude" ? ["--safe-mode", "--restricted", "--tools", "", "--disallowedTools", "*",
-      "--no-session-persistence", "--strict-mcp-config"] : ["--ignore-user-config", "--ignore-rules", "--ephemeral",
-      "features.shell_tool=false", 'permissions.ownbrowse_page.filesystem={":root"="deny"}', "-"];
+    const [mode, marker, ...args] = process.argv.slice(2);
+    const flags = ["--safe-mode", "--restricted", "--tools", "", "--disallowedTools", "*",
+      "--no-session-persistence", "--strict-mcp-config"];
     assert(flags.every(flag => args.includes(flag)));
     assert(!args.includes("--bare") && !args.some(arg => arg.includes("Synthetic question")));
     assert(!process.env.NODE_OPTIONS && !process.env.OWNBROWSE_UNRELATED_TEST_TOKEN);
     assert.deepEqual(fs.readdirSync("."), []);
     let data = "";
     process.stdin.setEncoding("utf8").on("data", chunk => data += chunk).on("end", () => {
-      const content = data.slice(data.lastIndexOf("\\n\\n") + (agent === "codex" ? 2 : 1));
+      const content = data;
       assert(!content.includes("@"));
       assert.deepEqual(JSON.parse(content), ${JSON.stringify(context)});
       if (mode === "pause") { fs.writeFileSync(marker, String(process.pid)); setInterval(() => {}, 1000); return; }
@@ -1321,20 +1320,18 @@ test("page agent sends bounded context only to its approved text profile on stdi
       process.stdout.write(JSON.stringify({ answer: "", linkId: 2 }));
     });
   `);
-  const fixture = (agent, mode = "normal") => {
-    const profile = pageCommand({ agent, pathStr: process.execPath }, "darwin");
-    return { ...profile, args: [script, mode, marker, agent, ...profile.args] };
+  const fixture = (mode = "normal") => {
+    const profile = pageCommand({ agent: "claude", pathStr: process.execPath }, "darwin");
+    return { ...profile, args: [script, mode, marker, ...profile.args] };
   };
   const env = { ...process.env, NODE_OPTIONS: "--invalid", OWNBROWSE_UNRELATED_TEST_TOKEN: "synthetic" };
-  for (const agent of ["claude", "codex"]) {
-    const answer = await runPageAgent(fixture(agent), context, AbortSignal.timeout(5000), env, async () => true);
-    assert.deepStrictEqual(answer, { answer: "", linkId: 2 });
-  }
-  await assert.rejects(runPageAgent(fixture("claude"), context, AbortSignal.timeout(5000), env, async () => false), PageAgentCompatibilityError);
-  await assert.rejects(runPageAgent(fixture("claude", "invalid"), context, AbortSignal.timeout(5000), env, async () => true), SyntaxError);
+  const answer = await runPageAgent(fixture(), context, AbortSignal.timeout(5000), env, async () => true);
+  assert.deepStrictEqual(answer, { answer: "", linkId: 2 });
+  await assert.rejects(runPageAgent(fixture(), context, AbortSignal.timeout(5000), env, async () => false), PageAgentCompatibilityError);
+  await assert.rejects(runPageAgent(fixture("invalid"), context, AbortSignal.timeout(5000), env, async () => true), SyntaxError);
 
   const controller = new AbortController();
-  const cancelled = assert.rejects(runPageAgent(fixture("codex", "pause"), context, controller.signal, env, async () => true), { name: "AbortError" });
+  const cancelled = assert.rejects(runPageAgent(fixture("pause"), context, controller.signal, env, async () => true), { name: "AbortError" });
   let pid;
   try {
     for (let i = 0; i < 100; ++i) {
@@ -1425,10 +1422,10 @@ test("page agent preflight admits only the pinned personal profiles before sendi
       else process.env[key] = value;
     }
   }
-  const env = { HOME: dir, PATH: dir, CLAUDE_CODE_OAUTH_TOKEN: "synthetic", ANTHROPIC_API_KEY: "synthetic",
+  const env = { HOME: dir, CODEX_HOME: dir, PATH: dir, CLAUDE_CODE_OAUTH_TOKEN: "synthetic", ANTHROPIC_API_KEY: "synthetic",
     ANTHROPIC_PROFILE: "work", CODEX_API_KEY: "synthetic" };
   const input = { text: "SYNTHETIC_PAGE_CONTEXT" };
-  const run = command => runPageAgent(command, input, AbortSignal.timeout(5000), env);
+  const run = (command, signal = AbortSignal.timeout(5000)) => runPageAgent(command, input, signal, env);
   const program = (agent, scenario) => `#!/usr/bin/env node
     const assert = require("node:assert/strict"), fs = require("node:fs");
     const args = process.argv.slice(2);
@@ -1468,23 +1465,60 @@ test("page agent preflight admits only the pinned personal profiles before sendi
       if (scenario === "docs") pins.project_doc_max_bytes = 1;
       const session = { name: { type: "sessionFlags" }, config: { tools: { update_plan: { enabled: false } } } };
       const layers = [session, { name: { type: "system" }, config: {} }];
-      if (["enterpriseManaged", "legacyManagedConfigTomlFromFile", "legacyManagedConfigTomlFromMdm", "mdm", "system"].includes(scenario)) {
+      if (["enterpriseManaged", "legacyManagedConfigTomlFromFile", "legacyManagedConfigTomlFromMdm", "mdm", "system", "user"].includes(scenario)) {
         layers.push({ name: { type: scenario }, config: { notify: ["fixture"] } });
       }
       const origins = { "tools.update_plan.enabled": session };
       if (scenario === "origin") origins.notify = { name: { type: "enterpriseManaged" } };
-      const methods = ["initialize", "initialized", "config/read", "configRequirements/read", "account/read"];
-      const results = [{ userAgent: "ownbrowse/0.177.4 synthetic", codexHome: process.env.HOME }, undefined,
+      const methods = ["initialize", "initialized", "config/read", "configRequirements/read", "account/read", "thread/start", "turn/start"];
+      const results = [{ userAgent: "ownbrowse/0.177.4 synthetic", codexHome: fs.realpathSync(process.env.CODEX_HOME) }, undefined,
         { config: pins, origins, layers: scenario === "layers" ? undefined : layers },
         { requirements: scenario === "requirements" ? { allowedSandboxModes: ["workspace-write"] } : null },
         { account: { type: scenario === "api" ? "apiKey" : "chatgpt", planType: scenario === "team" ? "team" : "plus" },
           workspaceRouting: { backendOrigin: scenario === "routing" ? "https://fixture.invalid" : "https://chatgpt.com",
-            accountRoutingOverride: "NO_CONSTRAINT" } }];
+            accountRoutingOverride: "NO_CONSTRAINT" } },
+        { thread: { id: "thread", ephemeral: scenario !== "durable", path: null, cwd: process.cwd(), turns: [],
+            status: { type: "idle" }, environments: scenario === "environment" ? [{}] : [] },
+          approvalPolicy: "never", modelProvider: "openai", instructionSources: scenario === "instructions" ? ["/fixture"] : [],
+          runtimeWorkspaceRoots: [], sandbox: { type: "readOnly", networkAccess: scenario === "network" },
+          activePermissionProfile: { id: scenario === "permission" ? ":workspace" : "ownbrowse_page", extends: null } },
+        { turn: { id: "turn", status: "inProgress" } }];
+      function emit(method, params) { console.log(JSON.stringify({ method, params })); }
+      function item(threadId, turnId, item) { emit("item/completed", { threadId, turnId, item }); }
       let step = 0;
       require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
-        assert(!line.includes("SYNTHETIC_PAGE_CONTEXT"));
         const { id, method, params } = JSON.parse(line);
         assert.equal(method, methods[step]);
+        if (method !== "turn/start") assert(!line.includes("SYNTHETIC_PAGE_CONTEXT"));
+        if (method === "thread/start") {
+          assert.equal(params.ephemeral, true);
+          assert.equal(params.permissions, "ownbrowse_page");
+          assert.equal(params.approvalPolicy, "never");
+          assert.deepEqual(params.environments, []);
+          assert.deepEqual(params.runtimeWorkspaceRoots, []);
+          assert.deepEqual(params.dynamicTools, []);
+          assert.deepEqual(params.selectedCapabilityRoots, []);
+          if (scenario === "changedAccount") emit("account/updated", { authMode: "apiKey" });
+        }
+        if (method === "turn/start") {
+          fs.writeFileSync(${JSON.stringify(marker)}, line);
+          assert.equal(params.threadId, "thread");
+          assert.deepEqual(params.input, [{ type: "text", text: JSON.stringify(${JSON.stringify(input)}), text_elements: [] }]);
+          if (scenario === "pause" || scenario === "lateEvents") {
+            console.log(JSON.stringify({ id, result: results[step] }));
+            if (scenario === "pause") return;
+          }
+          item("other", "turn", { type: "agentMessage", phase: "final_answer", text: "wrong thread" });
+          item("thread", "other", { type: "agentMessage", phase: "final_answer", text: "wrong turn" });
+          item("thread", "turn", { type: "reasoning", text: "wrong item" });
+          item("thread", "turn", { type: "agentMessage", phase: "commentary", text: "wrong phase" });
+          emit("item/agentMessage/delta", { threadId: "thread", turnId: "turn", delta: "wrong delta" });
+          if (["personal", "lateEvents", "failedTurn"].includes(scenario)) {
+            item("thread", "turn", { type: "agentMessage", phase: "final_answer", text: '{"answer":"fixture","linkId":0}' });
+          }
+          emit("turn/completed", { threadId: "thread", turn: { id: "turn", status: scenario === "failedTurn" ? "failed" : "completed" } });
+          if (scenario === "lateEvents") return;
+        }
         if (method === "config/read") {
           assert.equal(params.includeLayers, true);
           assert.equal(fs.realpathSync(params.cwd), process.cwd());
@@ -1494,14 +1528,16 @@ test("page agent preflight admits only the pinned personal profiles before sendi
         step++;
       });
     } else {
-      assert(args.includes(${JSON.stringify(agent === "codex" ? "--ignore-user-config" : "--restricted")}));
+      assert.equal(${JSON.stringify(agent)}, "claude");
+      assert(args.includes("--restricted"));
       fs.writeFileSync(${JSON.stringify(marker)}, fs.readFileSync(0, "utf8"));
       console.log('{"answer":"fixture","linkId":0}');
     }
   `;
   for (const [agent, executable, blocked] of [
     ["codex", codex, ["version", "enterpriseManaged", "legacyManagedConfigTomlFromFile", "legacyManagedConfigTomlFromMdm",
-      "mdm", "system", "origin", "layers", "requirements", "tool", "sandbox", "backend", "notify", "docs", "team", "api", "routing"]],
+      "mdm", "system", "user", "origin", "layers", "requirements", "tool", "sandbox", "backend", "notify", "docs", "team", "api",
+      "routing", "permission", "durable", "environment", "instructions", "network", "changedAccount"]],
     ["claude", claude, ["version", "team", "api", "token", "profile", "gateway"]]
   ]) {
     const command = pageCommand({ agent, pathStr: executable, loginPath: bin });
@@ -1516,6 +1552,27 @@ test("page agent preflight admits only the pinned personal profiles before sendi
     }
   }
   const codexCommand = pageCommand(discovered);
+  await fs.writeFile(codex, program("codex", "lateEvents"));
+  assert.deepEqual(await run(codexCommand), { answer: "fixture", linkId: 0 });
+  await fs.unlink(marker);
+  await fs.writeFile(codex, program("codex", "pause"));
+  const controller = new AbortController();
+  const cancelled = assert.rejects(run(codexCommand, controller.signal), { name: "AbortError" });
+  try {
+    for (let i = 0; i < 100; i++) {
+      try { await fs.access(marker); break; }
+      catch { await require("node:timers/promises").setTimeout(20); }
+    }
+    await fs.unlink(marker);
+  } finally {
+    controller.abort();
+    await cancelled;
+  }
+  for (const scenario of ["wrongEvents", "failedTurn"]) {
+    await fs.writeFile(codex, program("codex", scenario));
+    await assert.rejects(run(codexCommand), /did not complete the expected text turn/);
+    await fs.unlink(marker);
+  }
   await fs.writeFile(codex, program("codex", "personal"));
   const globalDoc = path.join(dir, "AGENTS.md");
   await fs.writeFile(globalDoc, "synthetic marker");

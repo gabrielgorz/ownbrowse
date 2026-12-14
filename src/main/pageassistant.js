@@ -33,6 +33,18 @@ function pageSnapshot() {
     }
   });
   if (document.body.matches(excluded)) return null;
+  // Hit testing skips pointer-transparent overlays. Treat their rectangles as occluded.
+  const elements = document.querySelectorAll("body, body *");
+  if (elements.length > 12000) return { url: location.href, text: "", selection: "", links: [] };
+  const overlays = [];
+  for (const element of elements) {
+    if (getComputedStyle(element).pointerEvents !== "none" ||
+        !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    for (const rect of element.getClientRects()) {
+      if (rect.width && rect.height && rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight) overlays.push(rect);
+      if (overlays.length > 128) return { url: location.href, text: "", selection: "", links: [] };
+    }
+  }
   const selection = window.getSelection();
   const selected = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null;
   const range = document.createRange();
@@ -58,6 +70,7 @@ function pageSnapshot() {
       const rects = [...range.getClientRects()];
       if (!rects.length || !rects.every(r => {
         if (r.width <= 0 || r.height <= 0 || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return false;
+        if (overlays.some(o => o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top)) return false;
         const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
         return hit === parent || (style.display === "contents" && hit === parent.parentElement);
       })) continue;
@@ -79,4 +92,23 @@ function pageSnapshot() {
   };
 }
 
-module.exports = { webUrl, readingLink, modelDecision, pageSnapshot };
+// The fetched document stays inside an inert template, so scripts, subresources and refresh never run.
+function publicSnapshot(html, url) {
+  const template = document.createElement("template");
+  template.setHTMLUnsafe(html);
+  const root = template.content;
+  const excluded = "head,title,script,style,noscript,template,form,input,textarea,select,button,dialog,iframe,object,embed,svg,canvas,details:not([open]),[hidden],[inert],[style],[contenteditable],[aria-hidden='true'],[role='form'],[class~='hidden'],[class~='sr-only'],[class~='visually-hidden']";
+  for (const element of root.querySelectorAll(excluded)) element.remove();
+  const text = [], links = [];
+  let size = 0;
+  for (const element of root.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,dt,dd,pre,blockquote,td,th,a[href]")) {
+    const label = element.textContent.trim().replace(/\s+/g, " ").slice(0, 2000);
+    if (!label) continue;
+    if (size < 10000) { text.push(label); size += label.length + 1; }
+    if (links.length >= 24 || !element.matches("a[href]:not([download],[ping],[onclick],[target]:not([target='_self']))")) continue;
+    try { links.push({ url: new URL(element.getAttribute("href"), url).href.slice(0, 2049), label: label.slice(0, 120) }); } catch { /* invalid link */ }
+  }
+  return { url, text: text.join(" ").slice(0, 10000), selection: "", links };
+}
+
+module.exports = { webUrl, readingLink, modelDecision, pageSnapshot, publicSnapshot };

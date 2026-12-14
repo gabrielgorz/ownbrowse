@@ -1041,10 +1041,11 @@ for (const id of ["#star", "#star2"]) {
 const assistantPanel = $("#page-assistant"), assistantToggles = [...document.querySelectorAll(".assistant-toggle")];
 const assistantQuestion = $("#assistant-question"), assistantResult = $("#assistant-result"), assistantTrail = $("#assistant-trail");
 const assistantKey = $("#assistant-key"), assistantKeySettings = $("#assistant-key-settings");
+let assistantSuggestion;
 let assistantBusy = false, assistantHasKey = false, assistantAvailable = false, assistantRequest = 0, assistantTrigger;
 function translatePageAssistant() {
   $("#assistant-title").textContent = tr("Page assistant");
-  $("#assistant-disclosure").textContent = tr("Ask and Navigate send your question, visible text and selection from this tab to OpenAI. Navigate may also send link labels and follow up to two same-site reading links.");
+  $("#assistant-disclosure").textContent = tr("Ask and Navigate send your question, visible text and selection from this tab to OpenAI. Navigate can also send text and link labels from up to two public pages on the same site. This tab and its sign-in session stay separate.");
 }
 function assistantButtons() {
   const disabled = !assistantHasKey || !assistantAvailable || assistantBusy || !assistantQuestion.value.trim();
@@ -1053,6 +1054,8 @@ function assistantButtons() {
 }
 function updateAssistant(progress) {
   assistantBusy = progress.phase === "busy";
+  assistantSuggestion = progress.suggestion;
+  $("#assistant-open-page").hidden = !assistantSuggestion;
   assistantResult.textContent = progress.text;
   assistantTrail.replaceChildren(...progress.trail.map(url => el("li", { textContent: url })));
   assistantTrail.hidden = !progress.trail.length;
@@ -1138,6 +1141,9 @@ async function startPageAssistant(mode) {
 $("#assistant-ask").onclick = () => startPageAssistant("ask");
 $("#assistant-navigate").onclick = () => startPageAssistant("navigate");
 $("#assistant-stop").onclick = () => { void nav.pageAssistant("stop"); };
+$("#assistant-open-page").onclick = () => {
+  if (assistantSuggestion) void nav.pageAssistant("open", E.active, assistantSuggestion);
+};
 nav.onPageAssistant(progress => {
   if (!assistantPanel.hidden && progress.tab === E.active) updateAssistant(progress);
 });

@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { safeStorage } = require("electron");
-const { webUrl, readingLink, modelDecision, pageSnapshot } = require("./pageassistant.js");
+const { webUrl, readingLink, modelDecision, pageSnapshot, publicSnapshot } = require("./pageassistant.js");
 const { tr } = require("./i18n.js");
 
 const MAX_HOPS = 2;
@@ -38,9 +38,45 @@ async function respond(key, input, signal) {
   return JSON.parse(outputs[0].text);
 }
 
+class PublicPageError extends Error {}
+
+// Node fetch has no Chromium cookie jar, client certificates or browser authentication.
+async function fetchPublicPage(destination, origin, signal) {
+  let url = destination;
+  for (let redirects = 0; redirects <= 2; redirects++) {
+    if (!readingLink(url, origin)) throw new PublicPageError(tr("A redirect left the allowed reading pages."));
+    const response = await fetch(url, { credentials: "omit", redirect: "manual", signal, headers: { Accept: "text/html" } });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel();
+      const location = response.headers.get("location");
+      if (!location || redirects === 2) throw new PublicPageError(tr("A redirect left the allowed reading pages."));
+      url = new URL(location, url).href;
+      continue;
+    }
+    if (response.headers.has("content-disposition")) {
+      await response.body?.cancel();
+      throw new PublicPageError(tr("The assistant blocked a download."));
+    }
+    if (!response.ok || !/^text\/html(?:;|$)/i.test(response.headers.get("content-type") || "")) {
+      await response.body?.cancel();
+      throw new PublicPageError(tr("The link did not return a public HTML page."));
+    }
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    let bytes = 0, html = "";
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return { url, html: html + decoder.decode() };
+        bytes += value.length;
+        if (bytes > 512 * 1024) throw new PublicPageError(tr("The public page is too large to read."));
+        html += decoder.decode(value, { stream: true });
+      }
+    } finally { await reader.cancel().catch(() => {}); }
+  }
+}
+
 module.exports = function createPageAssistant({ dataDir, current, send, test = false }) {
   const keyFile = path.join(dataDir, "page-assistant-key");
-  const hopsByContents = new Map();
   const documents = new WeakMap();
   let memoryKey, run, fixture;
   const secure = () => safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== "basic_text";
@@ -59,60 +95,26 @@ module.exports = function createPageAssistant({ dataDir, current, send, test = f
       return "saved";
     } catch { return "error"; }
   }
-  function stop(message = "", stopLoad = true) {
+  function stop(message = "") {
     const old = run;
     if (!old) return;
     run = undefined;
     old.controller.abort();
-    if (stopLoad && old.hop && !old.wc.isDestroyed()) old.wc.stop();
     send({ tab: old.tab, phase: "idle", text: message, trail: message ? old.trail : [] });
-  }
-  // Keep the guard on the loaded document: meta refresh and attachment events can arrive after loadURL settles.
-  const hopIn = wc => hopsByContents.get(wc);
-  function manual(wc) {
-    if (run?.wc === wc) stop();
-    hopsByContents.delete(wc);
   }
   const documentOf = wc => documents.get(wc);
   function attach(wc) {
     documents.set(wc, 0);
-    wc.on("did-start-navigation", ({ isMainFrame, isSameDocument, url }) => {
+    wc.on("did-start-navigation", ({ isMainFrame }) => {
       if (!isMainFrame) return;
       documents.set(wc, documentOf(wc) + 1);
-      if (run?.wc !== wc) return;
-      const hop = hopIn(wc);
-      if (hop && !hop.started && !isSameDocument && url === hop.url) hop.started = true;
-      else stop(hop ? tr("The assistant blocked a page-initiated navigation.") : "", false);
-    });
-    wc.on("before-mouse-event", (_event, input) => {
-      if (input.type === "mouseDown" && hopIn(wc)) manual(wc);
-    });
-    wc.on("before-input-event", (_event, input) => {
-      if (input.type === "keyDown" && hopIn(wc)) manual(wc);
-    });
-    wc.on("will-navigate", event => {
-      if (hopIn(wc)) event.preventDefault();
       if (run?.wc === wc) stop();
     });
-    wc.on("will-redirect", event => {
-      const hop = hopIn(wc);
-      if (hop && event.isMainFrame && !readingLink(event.url, hop.origin)) {
-        event.preventDefault();
-        if (run?.wc === wc) stop(tr("A redirect left the allowed reading pages."));
-      }
-    });
     wc.on("render-process-gone", () => { if (run?.wc === wc) stop(); });
-    wc.once("destroyed", () => manual(wc));
+    wc.once("destroyed", () => { if (run?.wc === wc) stop(); });
   }
   function activeChanged() {
     if (run && current()?.wc !== run.wc) stop();
-  }
-  function blockDownload(event, ses, item, wc) {
-    const hop = wc ? hopIn(wc) : [...hopsByContents.values()].find(hop => hop.session === ses && item.getURLChain().includes(hop.url));
-    if (!hop) return false;
-    event.preventDefault();
-    if (run?.wc === hop.wc) stop(tr("The assistant blocked a download."));
-    return true;
   }
   async function snapshot(r) {
     const url = r.wc.getURL(), document = documentOf(r.wc);
@@ -123,11 +125,11 @@ module.exports = function createPageAssistant({ dataDir, current, send, test = f
   async function work(r, secret, question, mode) {
     const { signal } = r.controller;
     const timeout = setTimeout(() => { if (run === r) stop(tr("The page assistant timed out.")); }, 60000);
-    const report = (phase, text) => send({ tab: r.tab, phase, text, trail: [...r.trail] });
+    const report = (phase, text) => send({ tab: r.tab, phase, text, trail: [...r.trail], suggestion: phase === "idle" ? r.suggestion : undefined });
     try {
       const seen = new Set();
+      let data = await snapshot(r);
       for (let hops = 0; ; hops++) {
-        const data = await snapshot(r);
         if (!data.text && !data.selection) { report("idle", tr("No visible page text was found.")); return; }
         const page = webUrl(data.url);
         if (!page || page.origin !== r.origin) throw new Error("Origin changed");
@@ -149,22 +151,23 @@ module.exports = function createPageAssistant({ dataDir, current, send, test = f
         if (link.target.origin !== r.origin) { report("idle", tr("External link: {0} ({1}). Open it yourself from the page.", link.label, link.target.hostname)); return; }
         report("busy", tr("Opening {0}", link.target.href));
         await delay(500, undefined, { signal });
-        const fresh = await snapshot(r);
+        const fresh = hops ? data : await snapshot(r);
         if (!fresh.links.some(({ url, label }) => url === link.target.href && readingLink(url, r.origin, label))) {
           report("idle", tr("The suggested link changed before it could be opened.")); return;
         }
-        const ses = r.wc.session;
-        r.hop = { url: link.target.href, started: false, origin: r.origin, session: ses, wc: r.wc };
-        hopsByContents.set(r.wc, r.hop);
-        try { await r.wc.loadURL(r.hop.url); }
-        finally { r.hop = null; }
-        if (run !== r) return;
-        if (seen.has(r.wc.getURL())) { report("idle", tr("The reading link led to a page already visited.")); return; }
-        r.trail.push(redactUrls(r.wc.getURL()));
+        const fetched = await fetchPublicPage(link.target.href, r.origin, signal);
+        if (run !== r || current()?.wc !== r.wc) return;
+        if (seen.has(fetched.url)) { report("idle", tr("The reading link led to a page already visited.")); return; }
+        data = await r.wc.executeJavaScriptInIsolatedWorld(1001, [{
+          code: `(${publicSnapshot})(${JSON.stringify(fetched.html)}, ${JSON.stringify(fetched.url)})`
+        }]);
+        if (run !== r || current()?.wc !== r.wc) return;
+        r.suggestion = fetched.url;
+        r.trail.push(fetched.url);
         report("busy", tr("Reading the page…"));
       }
-    } catch {
-      if (run === r) report("idle", tr("The page assistant could not complete the request."));
+    } catch (error) {
+      if (run === r) report("idle", error instanceof PublicPageError ? error.message : tr("The page assistant could not complete the request."));
     } finally {
       clearTimeout(timeout);
       r.busy = false;
@@ -182,6 +185,10 @@ module.exports = function createPageAssistant({ dataDir, current, send, test = f
     void work(r, secret, question.trim(), mode);
     return "started";
   }
-  return { attach, stop, start, manual, activeChanged, blockDownload, hopIn, documentOf, configure, hasKey: () => !!key(),
+  function suggested(tab, url) {
+    return !!run && !run.busy && run.tab === tab && current()?.wc === run.wc &&
+      run.suggestion === url && readingLink(url, run.origin);
+  }
+  return { attach, stop, start, activeChanged, documentOf, configure, suggested, hasKey: () => !!key(),
     setFixture: fn => { if (test) fixture = fn; } };
 };

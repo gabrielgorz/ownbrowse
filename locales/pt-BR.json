@@ -1,7 +1,9 @@
 {
-  "The assistant blocked a page-initiated navigation.": "O assistente bloqueou uma navegação iniciada pela página.",
   "Page assistant": "Assistente de página",
-  "Ask and Navigate send your question, visible text and selection from this tab to OpenAI. Navigate may also send link labels and follow up to two same-site reading links.": "Perguntar e Navegar enviam à OpenAI a sua pergunta, o texto visível e a seleção desta aba. Navegar também pode enviar o texto dos links e seguir até dois links de leitura do mesmo site.",
+  "Ask and Navigate send your question, visible text and selection from this tab to OpenAI. Navigate can also send text and link labels from up to two public pages on the same site. This tab and its sign-in session stay separate.": "Perguntar e Navegar enviam à OpenAI a sua pergunta, o texto visível e a seleção desta aba. Navegar também pode enviar texto e rótulos de links de até duas páginas públicas do mesmo site. Esta aba e sua sessão ficam separadas do percurso.",
+  "Open the last page read in a new tab": "Abrir a última página lida em nova aba",
+  "The link did not return a public HTML page.": "O link não retornou uma página HTML pública.",
+  "The public page is too large to read.": "A página pública é grande demais para leitura.",
   "Configure OpenAI key": "Configurar chave da OpenAI",
   "Save key": "Salvar chave",
   "OpenAI API key": "Chave da API da OpenAI",

@@ -311,8 +311,7 @@ function hookDownloads(ses) {   // once per session (each space has its own)
   sessionsOn.add(ses); spellApply(ses);
   ses.setPermissionRequestHandler(askPermission);
   ses.setPermissionCheckHandler((_wc, permission, requestOrigin) => ALLOWED.has(permission) || (permission in ASKS && decision(permSites, originOf(requestOrigin) || "", permission) === "allow"));
-  ses.on("will-download", (event, item, wc) => {
-    if (pageAssistant.blockDownload(event, ses, item, wc)) return;
+  ses.on("will-download", (_e, item) => {
     const dir = app.getPath("downloads");
     try { fs.mkdirSync(dir, { recursive: true }); } catch { /* setSavePath warns */ }
     const name = unique(dir, safeName(item.getFilename()), fs.existsSync);   // the name comes from the site: it never leaves the folder
@@ -442,9 +441,9 @@ const PAGE_SHORTCUTS = {
   "print-page": a => pageux.printPage(a?.view.webContents),
   "bookmark-page": a => toggleBookmark(a),
   "pin-tab": (a = activeTab()) => { if (a) pinTab(a.id); },
-  "reload": a => { const tab = a || activeTab(), wc = a?.view.webContents || activeWC(); pageAssistant.manual(wc); if (tab?.failure) retryPage(tab); else wc?.reload(); },
-  "back": a => { const wc = a?.view.webContents || activeWC(); pageAssistant.manual(wc); wc?.navigationHistory.goBack(); },
-  "forward": a => { const wc = a?.view.webContents || activeWC(); pageAssistant.manual(wc); wc?.navigationHistory.goForward(); },
+  "reload": a => { const tab = a || activeTab(); if (tab?.failure) retryPage(tab); else (a?.view.webContents || activeWC())?.reload(); },
+  "back": a => (a?.view.webContents || activeWC())?.navigationHistory.goBack(),
+  "forward": a => (a?.view.webContents || activeWC())?.navigationHistory.goForward(),
 };
 const HANDLERS = {
   "new-tab": () => newTab(), "close-tab": () => active && closeTab(active),
@@ -663,11 +662,11 @@ function createView(a) {
   wc.on("did-navigate", (_e, u) => { if (!isAllowed(u)) return; a.url = u; if (a.failure) { a.failure = undefined; sync(); } passwords?.navigated(wc); state(); save(); });
   wc.on("did-navigate-in-page", (_e, u, isMainFrame) => { if (!isMainFrame || !isAllowed(u)) return; a.url = u; state(); save(); });
   const openFromPage = u => {
-    if (!pageAssistant.hopIn(wc) && a.view === view && tabs.includes(a) && !wc.isDestroyed()) newTab(u, a.space, a.space === space);
+    if (a.view === view && tabs.includes(a) && !wc.isDestroyed()) newTab(u, a.space, a.space === space);
   };
   pageux.attach(wc, openFromPage, () => floating?.tab === a ? floating.window : win);
   wc.on("will-navigate", (e, u) => { if (!isAllowed(u)) e.preventDefault(); });
-  wc.setWindowOpenHandler(({ url: u }) => { if (!pageAssistant.hopIn(wc) && isAllowed(u)) setImmediate(() => openFromPage(u)); return { action: "deny" }; });
+  wc.setWindowOpenHandler(({ url: u }) => { if (isAllowed(u)) setImmediate(() => openFromPage(u)); return { action: "deny" }; });
   return view;
 }
 function retryPage(a) {
@@ -676,7 +675,6 @@ function retryPage(a) {
   a.failure = undefined;
   a.loading = true;
   sync(); state();
-  pageAssistant.manual(wc);
   wc.loadURL(url);
   return true;
 }
@@ -754,7 +752,7 @@ const libraryChanged = () => { for (const a of tabs) if (a.library && a.view && 
 const asText = (v, n) => typeof v === "string" && v.length <= n ? v : null;
 function openFromLibrary(url, mode) {   // "current" = the page tab used last in this space (the library tab itself never navigates)
   const t = mode === "current" && tabs.filter(a => (a.kind || "page") === "page" && a.space === space && a.view).sort((x, y) => y.lastUsed - x.lastUsed)[0];
-  if (t) { const wc = t.view.webContents; pageAssistant.manual(wc); wc.loadURL(url); activateTab(t.id); } else newTab(url);
+  if (t) { t.view.webContents.loadURL(url); activateTab(t.id); } else newTab(url);
 }
 const bookmarksChanged = (items, folders) => ({ ok: saveBookmarks(items, folders) });
 const LIBRARY_RUN = {
@@ -1037,6 +1035,7 @@ ipcMain.handle("page-assistant", (e, action, ...args) => {
   if (action === "key" && args.length === 1) return pageAssistant.configure(args[0]);
   if (action === "stop" && !args.length) return pageAssistant.stop(tr("Stopped."));
   if (action === "close" && !args.length) return pageAssistant.stop();
+  if (action === "open" && args.length === 2 && pageAssistant.suggested(...args)) { newTab(args[1]); return true; }
   if (action === "start" && args.length === 5) return pageAssistant.start(...args);
 });
 const codeUpdate = createCodeUpdate({ app, session, repo: UPDATE_REPO, TEST_MODE, release: () => updateRelease, isInterface: isUpdateInterface, running: codeVersion });
@@ -1276,8 +1275,7 @@ ipcMain.on("exit-split", () => exitSplit());
 ipcMain.on("open", (_e, input, mode) => {
   const u = resolve(String(input), cfg.settings?.search);
   if (!u) return;
-  const wc = activeWC();
-  if (mode === "current" && wc) { pageAssistant.manual(wc); wc.loadURL(u); }
+  if (mode === "current" && activeWC()) activeWC().loadURL(u);
   else if (mode === "split" && active !== null) { const before = active, n = newTab(u); active = before; split(n.id); }   // opens next to the current one
   else newTab(u);
 });
@@ -1398,7 +1396,7 @@ function startBrowser() {
   security = createSecurity({ DATA_DIR: app.getPath("userData"), key: () => sealKey(true) });
   const automatic = () => !security.askFor();
   plugins = createPlugins({ CONFIG, TEST_MODE, automatic, resolveUrl: u => /^https?:\/\//i.test(u) ? resolve(u) : null,
-    actions: { activeTab: () => { const a = activeTab(); return a ? { title: a.title, url: a.url } : null; }, open: u => newTab(u), navigate: u => { const wc = activeWC(); pageAssistant.manual(wc); return wc?.loadURL(u); } },
+    actions: { activeTab: () => { const a = activeTab(); return a ? { title: a.title, url: a.url } : null; }, open: u => newTab(u), navigate: u => activeWC()?.loadURL(u) },
     notify: (plugin, text) => win?.webContents.send("plugin-message", { plugin, text }), onChanged: () => loadConfig(), key: () => sealKey(true), createPanelTab: (view, meta) => openPanelTab(view, meta) });
   plugins.loadAll(); plugins.reapprove();
   importer = createImporter({ TEST_MODE });
@@ -1812,7 +1810,7 @@ async function selftest() {
   // [selftest:page-assistant]
   async function pageAssistantChecks() {
     const http = require("node:http"), previous = activeTab();
-    let externalVisits = 0, guideVisits = 0, answerPolicy, lastSignal;
+    let externalVisits = 0, guideVisits = 0, automaticCookies = [], subresourceVisits = 0, answerPolicy, lastSignal;
     const requests = [];
     const external = http.createServer((_req, res) => { externalVisits++; res.end("External fixture"); });
     const listen = server => new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -1826,16 +1824,18 @@ async function selftest() {
         res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="fixture.txt"' });
         res.end("Synthetic attachment"); return;
       }
-      if (req.url === "/slow-image") {
-        setTimeout(() => res.end("slow"), 1500); return;
-      }
+      if (req.url === "/probe") { subresourceVisits++; res.end("probe"); return; }
+      if (req.url.startsWith("/start")) res.setHeader("Set-Cookie", "assistant_fixture=original; Path=/");
+      if (req.url === "/docs/details") res.setHeader("Set-Cookie", "public_fixture=ignored; Path=/");
       res.writeHead(200, { "Content-Type": "text/html" });
       if (req.url === "/docs/meta") {
-        res.end(`<meta http-equiv="refresh" content="0;url=${externalUrl}"><p>Meta page</p><img src="/slow-image">`);
+        res.end(`<meta http-equiv="refresh" content="0;url=${externalUrl}"><p>Meta page</p><img src="/probe"><iframe src="/probe"></iframe><link rel="stylesheet" href="/probe"><script>fetch("/probe"); location.href = ${JSON.stringify(externalUrl)};</script>`);
       } else if (req.url === "/docs/details") {
         guideVisits++;
+        automaticCookies.push(req.headers.cookie || "");
         res.end('<p>Visible second page.</p><a href="/help/third">Third guide</a>');
       } else if (req.url === "/help/third") {
+        automaticCookies.push(req.headers.cookie || "");
         res.end('<p>Visible third page.</p><a href="/help/fourth">Fourth guide</a>');
       } else {
         res.end(`<p id="selection">Visible fixture paragraph.</p>
@@ -1843,6 +1843,7 @@ async function selftest() {
           <p style="position:absolute;top:5000px">OFFSCREEN_FIXTURE</p>
           <form><label>FORM_FIXTURE<input value="INPUT_FIXTURE"></label><a href="/docs/form">Form link</a></form>
           <p contenteditable>EDITABLE_FIXTURE</p>
+          <div style="position:relative"><p>OCCLUDED_FIXTURE</p><div style="position:absolute;inset:0;background:black;pointer-events:none"></div></div>
           <p>https://example.test/help?secret=VISIBLE_URL_SECRET#fragment</p>
           <p><a href="/docs/details">Reading guide</a> <a href="/docs/redirect">Redirect guide</a>
           <a href="/docs/meta">Meta guide</a> <a href="/docs/archive">Archive guide</a>
@@ -1867,7 +1868,7 @@ async function selftest() {
       await open();
       await js(`assistantQuestion.value = "Synthetic question"; assistantButtons(); $("#assistant-${mode}").click()`);
     };
-    const reset = async () => { pageAssistant.manual(wc); await wc.loadURL(home); await ready(); };
+    const reset = async () => { await wc.loadURL(home); await ready(); };
     pageAssistant.setFixture((input, signal) => {
       requests.push(input); lastSignal = signal;
       return answerPolicy(input, signal);
@@ -1884,22 +1885,31 @@ async function selftest() {
       ok("page assistant sends bounded visible text and selection and renders the answer as text",
         await until(async () => (await result()) === "<b>plain text</b>") &&
         await js('!$("#assistant-result").querySelector("b")') && requests.at(-1)?.selection === "Visible fixture paragraph." &&
-        requests.at(-1)?.text.includes("Visible fixture paragraph.") && !/(?:HIDDEN|TRANSPARENT|OFFSCREEN|FORM|INPUT|EDITABLE|SIGNED)_FIXTURE|URL_SECRET|EXTERNAL_SECRET/.test(JSON.stringify(requests.at(-1))));
+        requests.at(-1)?.text.includes("Visible fixture paragraph.") && !/(?:HIDDEN|TRANSPARENT|OFFSCREEN|FORM|INPUT|EDITABLE|OCCLUDED|SIGNED)_FIXTURE|URL_SECRET|EXTERNAL_SECRET/.test(JSON.stringify(requests.at(-1))));
       await ask("ask", () => ({ answer: "", linkId: 1 }));
       ok("page assistant Ask cannot navigate even with a link ID",
         await until(() => js('!assistantBusy && $("#assistant-result").textContent.length > 0')) &&
         !requests.at(-1)?.links.length && wc.getURL() === home);
       await ask("navigate", input => input.text.includes("Visible second page") ? answer("Read the guide.") : choose("Reading guide")(input));
-      ok("page assistant follows a reading link in the active tab and displays the trail",
-        await until(async () => (await result()) === "Read the guide.") && wc.getURL().endsWith("/docs/details") &&
-        await js('$("#assistant-trail").children.length === 2') &&
+      ok("page assistant reads a public link and suggests opening it while leaving the original tab intact",
+        await until(async () => (await result()) === "Read the guide.") && wc.getURL() === home &&
+        await wc.executeJavaScript('document.cookie.includes("assistant_fixture=original") && !document.cookie.includes("public_fixture")') &&
+        await js('$("#assistant-trail").children.length === 2 && !$("#assistant-open-page").hidden') &&
+        await js('nav.pageAssistant("open", E.active, E.tabs.find(tab => tab.id === E.active).url)') === undefined &&
         requests.at(-2)?.links.map(link => link.label).join("|") === "Reading guide|Redirect guide|Meta guide|Archive guide|External guide");
       await reset();
       await ask("navigate", input => input.text.includes("Visible third page") ? answer(input.links.length ? "Too many links." : "Reading limit.")
         : choose(input.text.includes("Visible second page") ? "Third guide" : "Reading guide")(input));
       ok("page assistant offers no further links after two hops",
-        await until(async () => (await result()) === "Reading limit.") && wc.getURL().endsWith("/help/third") &&
+        await until(async () => (await result()) === "Reading limit.") && wc.getURL() === home &&
         await js('$("#assistant-trail").children.length === 3'));
+      ok("page assistant sends neither browser cookies nor response cookies on its public hops",
+        automaticCookies.length === 3 && automaticCookies.every(cookie => !cookie));
+      await js('$("#assistant-open-page").click()');
+      ok("page assistant opens the public result in a new tab only after an explicit click",
+        await until(() => activeTab() !== a && activeTab()?.url.endsWith("/help/third") && !activeTab().loading) && wc.getURL() === home);
+      if (activeTab() !== a) closeTab(activeTab().id);
+      activateTab(a.id);
       await reset();
       const beforeStop = guideVisits;
       await ask("navigate", choose("Reading guide"));
@@ -1914,14 +1924,14 @@ async function selftest() {
       ok("page assistant blocks an external HTTP redirect", await until(async () => /redirect/i.test(await result()) &&
         await js('!assistantBusy')) && externalVisits === 0);
       await reset();
-      await ask("navigate", choose("Meta guide"));
-      ok("page assistant blocks navigation initiated by a document during a hop",
-        await until(() => !a.loading && js('!assistantBusy')) && !wc.getURL().includes("/outside") && externalVisits === 0,
-        `url=${wc.getURL()} external=${externalVisits} result=${await result()}`);
+      await ask("navigate", input => input.text.includes("Meta page") ? answer("Read without running the page.") : choose("Meta guide")(input));
+      ok("page assistant reads inert HTML without scripts, meta refresh, or subresources",
+        await until(async () => (await result()) === "Read without running the page.") &&
+        wc.getURL() === home && externalVisits === 0 && subresourceVisits === 0);
       await reset();
       const downloadCount = downloads.length;
       await ask("navigate", choose("Archive guide"));
-      ok("page assistant blocks attachment downloads", await until(() => js('!assistantBusy')) && downloads.length === downloadCount,
+      ok("page assistant blocks attachment downloads", await until(async () => (await result()).includes("blocked a download")) && downloads.length === downloadCount,
         `downloads=${downloads.length - downloadCount} result=${await result()}`);
       await reset();
       const waiting = (_input, signal) => new Promise(resolve => signal.addEventListener("abort", () => resolve(answer("Stale answer")), { once: true }));

@@ -484,18 +484,32 @@ const suggestImprovementFromShell = issueDraftFromShell(suggestImprovement);
 ipcMain.handle("report-problem", reportProblemFromShell);
 ipcMain.handle("suggest-improvement", suggestImprovementFromShell);
 
+function runWindowShortcut(action) {
+  if (floating?.window.isFocused()) {
+    if (action === "close-tab") return floating.window.close();
+    activateTab(floating.tab.id);
+    if (!["back", "forward", "reload", "zoom-in", "zoom-out", "zoom-reset", "print-page", "bookmark-page", "pin-tab"].includes(action)) win.focus();
+  }
+  HANDLERS[action]();
+}
+
 function buildMenu() {
   // On Windows and Linux the browser shortcuts use Ctrl, and the terminal NEEDS Ctrl+R/L/D/W/F...: with a terminal focused the menu has no shortcuts (only the emergency exit applies).
   const inTerminal = !MAC && activeTab()?.kind === "terminal";
-  const items = Object.entries(cfg.keys || {}).map(([keyName, action]) => ({ label: action, ...(inTerminal ? {} : { accelerator: keyName }), click: HANDLERS[action] }));
+  const items = Object.entries(cfg.keys || {}).map(([accelerator, action]) => ({ label: action, accelerator, click: () => runWindowShortcut(action) }));
   const edit = MAC ? [{ role: "appMenu" }] : [];
   const emergency = { label: tr("Restore default settings"), accelerator: EMERGENCY_KEY, click: restoreConfig };   // pinned: keys.json does not touch it
-  Menu.setApplicationMenu(Menu.buildFromTemplate([...edit, { label: "Ownbrowse", submenu: [...items, { type: "separator" }, emergency] }, { role: "editMenu" },
+  const template = shortcuts => [...edit, { label: "Ownbrowse", submenu: [...shortcuts, { type: "separator" }, emergency] }, { role: "editMenu" },
     ...(MAC ? [{ id: "help", label: tr("Help"), submenu: [
       { id: "report-problem", label: tr("Report a problem"), click: reportProblem },
       { id: "suggest-improvement", label: tr("Suggest an improvement"), click: suggestImprovement },
     ] }] : []),
-  ]));
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template(inTerminal ? items.map(({ label, click }) => ({ label, click })) : items)));
+  if (!MAC && floating) {
+    floating.window.setMenu(Menu.buildFromTemplate(template(items)));
+    floating.window.setMenuBarVisibility(false);
+  }
 }
 
 // ---------------------------------------------------------------- tabs
@@ -506,16 +520,17 @@ function state() {
   syncPaletteContext();
   passwords?.refresh();
   const wc = activeWC(), history = wc && !wc.isDestroyed() ? wc.navigationHistory : undefined;
-  win?.webContents.send("tabs", { active, space, canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward(), splitView: splitView ? splitView.ids : null, spaces: spaces.map(({ id, name, color, private: priv }) => ({ id, name, color, private: !!priv })),
+  win?.webContents.send("tabs", { active, space, canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward(), floating: floating?.tab.id, splitView: splitView ? splitView.ids : null, spaces: spaces.map(({ id, name, color, private: priv }) => ({ id, name, color, private: !!priv })),
     tabs: tabs.map(a => ({ id: a.id, title: a.title, url: a.url, loading: a.loading, failure: a.failure?.kind, sleeping: a.sleeping, favicon: a.faviconData || "", kind: a.kind || "page", pinned: !!a.pinned, space: a.space, isBookmarked: bookmarked.has(a.url) })) });
 }
 // Which pages are in the window right now: none with the command bar open, one, or two side by side (split view).
+let floating;   // { tab, window }
 let splitView = null;   // { ids: [left, right] } or null
 const inWindow = new Set();
 let peeking = false;   // the collapsed sidebar is shown over a picture of the page (the page itself is hidden meanwhile)
 let peekRequest = 0, peekSelection;
 const visibleIds = () => palette || peeking ? [] : (splitView && splitView.ids.includes(active) ? splitView.ids : (active === null ? [] : [active]));
-const viewOf = id => { const a = tabs.find(a => a.id === id); return a?.failure ? undefined : a?.view; };
+const viewOf = id => { const a = tabs.find(a => a.id === id); return a?.failure || a === floating?.tab ? undefined : a?.view; };
 function position() {
   const ids = visibleIds(), GAP = 6, W = Math.round(area.width), X = Math.round(area.x), Y = Math.round(area.y), H = Math.round(area.height);
   if (ids.length === 2) {
@@ -537,9 +552,52 @@ function sync() {   // puts in the window exactly the pages that should be there
   if (!palette) viewOf(active)?.webContents.focus();
 }
 function detach(v) { if (v && inWindow.has(v)) { try { win.contentView.removeChildView(v); } catch { /* already removed */ } inWindow.delete(v); } }
+function canFloat(a) {
+  if (!a || (a.kind || "page") !== "page" || PRIVATE.isPrivateSpace(a.space) || a.failure) return false;
+  const wc = a.view?.webContents;
+  const url = wc && !wc.isDestroyed() && wc.getURL();
+  return !!url && url !== "about:blank" && isAllowed(url);
+}
+function releaseFloating() {
+  const { tab, window } = floating;
+  floating = undefined;
+  tab.lastUsed = Date.now();
+  window.contentView.removeChildView(tab.view);
+  window.destroy();
+}
+function floatTab(a) {
+  if (!canFloat(a) || a.space !== space) return false;
+  if (floating?.tab === a) { floating.window.focus(); return true; }
+  const window = new BrowserWindow({ width: 520, height: 360, minWidth: 320, minHeight: 220,
+    alwaysOnTop: true, resizable: true, show: false, title: "Ownbrowse",
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  if (floating) releaseFloating();
+  if (splitView?.ids.includes(a.id)) splitView = null;
+  detach(a.view);
+  floating = { tab: a, window };
+  if (!MAC) buildMenu();
+  window.contentView.addChildView(a.view);
+  a.view.setBorderRadius(0);
+  const resize = () => {
+    const [width, height] = window.getContentSize();
+    a.view.setBounds({ x: 0, y: 0, width, height });
+  };
+  window.on("resize", resize);
+  window.on("close", e => {
+    e.preventDefault();
+    releaseFloating();
+    if (win && !win.isDestroyed()) { win.show(); win.focus(); activateTab(a.id); }
+  });
+  resize();
+  sync(); state();
+  window.show();
+  a.view.webContents.focus();
+  return true;
+}
 function split(otherId) {
   const o = tabs.find(x => x.id === otherId), a = activeTab();
   if (!o || !a || o.id === a.id || o.space !== a.space) return;
+  if (floating && (floating.tab === o || floating.tab === a)) releaseFloating();
   if (o.sleeping) wake(o);
   splitView = { ids: [a.id, o.id] };
   sync(); state();
@@ -573,6 +631,7 @@ function createView(a) {
     if (a.view !== view || !tabs.includes(a) || !isAllowed(url)) return;
     a.failure = { kind, url };
     a.loading = false;
+    if (floating?.tab === a) releaseFloating();
     if (visibleIds().includes(a.id)) sync();
     state();
   };
@@ -719,7 +778,7 @@ ipcMain.on("welcome-action", (e, action) => {   // only the welcome tab, and onl
   HANDLERS[action]();
 });
 function closeInvalidPanels() { if (plugins) for (const a of [...tabs]) if (a.kind === "panel" && !plugins.panelOk(a.plugin, a.panel)) closeTab(a.id); }
-function sleepTab(a) { detach(a.view); if (a.view && !a.view.webContents.isDestroyed()) a.view.webContents.close(); a.view = null; a.failure = undefined; a.sleeping = true; if (splitView?.ids.includes(a.id)) splitView = null; }
+function sleepTab(a) { if (floating?.tab === a) releaseFloating(); detach(a.view); if (a.view && !a.view.webContents.isDestroyed()) a.view.webContents.close(); a.view = null; a.failure = undefined; a.sleeping = true; if (splitView?.ids.includes(a.id)) splitView = null; }
 function confirmTerminalClose() {
   return dialog.showMessageBox(win, {
     type: "warning", message: tr("Close this terminal and stop its running command?"),
@@ -751,6 +810,7 @@ function removeTab(a) {
     return;
   }
   if (splitView?.ids.includes(id)) splitView = null;   // closing a tab of the split undoes it
+  if (floating?.tab === a) releaseFloating();
   tabs.splice(i, 1);
   pageux.onClosed(a); save();
   if (a.view) { detach(a.view); a.view.webContents.close(); }
@@ -813,6 +873,7 @@ async function deleteSpace(id) {
   const others = spaces.filter(e => e.id !== id && !e.private); if (!others.length) return { ok: false, error: tr("the last space cannot be deleted") };
   if (tabs.some(a => a.space === id && a.kind === "terminal")) return { ok: false, error: tr("close the terminals of this space first") };
   if (space === id) activateSpace((others.find(e => e.id > id) || others[0]).id);
+  if (floating?.tab.space === id) releaseFloating();
   for (const a of tabs.filter(x => x.space === id)) { if (splitView?.ids.includes(a.id)) splitView = null; tabs.splice(tabs.indexOf(a), 1); if (a.view) { detach(a.view); try { a.view.webContents.close(); } catch { /* already gone */ } } }
   const ses = cfg.settings?.session_per_space === false ? null : session.fromPartition(partitionOf(id));   // with a shared session the cookies belong to every space: leave them
   spaces = spaces.filter(e => e.id !== id); sessionsOn.delete(ses);
@@ -988,7 +1049,21 @@ ipcMain.handle("ready", e => { const config = loadConfig(); state(); return { ..
 ipcMain.on("area", (_e, r) => { area = { x: r.x, y: r.y, width: Math.max(0, r.width), height: Math.max(0, r.height) }; position(); });
 ipcMain.on("new-tab", (_e, input) => newTab(typeof input === "string" ? input : undefined));
 ipcMain.on("close-tab", (_e, id) => closeTab(id));
-ipcMain.on("select-tab", (_e, id) => activateTab(id));
+ipcMain.on("select-tab", (e, id) => {
+  activateTab(id);
+  if (floating && floating.tab.id === id && builtInShell(e)) floating.window.focus();
+});
+ipcMain.handle("floating-tab", (e, id, menu, ...extra) => {
+  if (!builtInShell(e) || !Number.isSafeInteger(id) || typeof menu !== "boolean" || extra.length) return false;
+  const a = tabs.find(a => a.id === id && a.space === space);
+  if (!menu) return id === active && floatTab(a);
+  if (!canFloat(a)) return false;
+  Menu.buildFromTemplate([
+    { label: tr("Open in floating window"), click: () => { if (tabs.includes(a)) floatTab(a); } },
+    { label: a.pinned ? tr("Unpin this tab") : tr("Pin tab"), click: () => pinTab(id) },
+  ]).popup({ window: win });
+  return true;
+});
 ipcMain.on("reorder-tab", (_e, id, targetId, pin) => { if (Number.isInteger(id) && (targetId === null || Number.isInteger(targetId))) moveTab(id, targetId, typeof pin === "boolean" ? pin : null); });
 ipcMain.on("pin", (_e, id) => pinTab(id));
 ipcMain.on("space-select", (_e, id) => activateSpace(id));
@@ -1168,7 +1243,7 @@ ipcMain.on("open", (_e, input, mode) => {
   const u = resolve(String(input), cfg.settings?.search);
   if (!u) return;
   if (mode === "current" && activeWC()) activeWC().loadURL(u);
-  else if (mode === "split" && active !== null) { const before = active, n = newTab(u); active = before; splitView = { ids: [before, n.id] }; sync(); state(); }   // opens next to the current one
+  else if (mode === "split" && active !== null) { const before = active, n = newTab(u); active = before; split(n.id); }   // opens next to the current one
   else newTab(u);
 });
 ipcMain.on("action", (e, name) => { if (isUpdateInterface(e) && ["reload", "back", "forward", "inspect-interface", "reopen-tab", "bookmarks-page"].includes(name)) HANDLERS[name](); });
@@ -1179,7 +1254,7 @@ function sleepIdleTabs() {
   if (!min) return;
   let onChanged = false;
   for (const a of tabs) {
-    if ((a.kind || "page") !== "page" || a.id === active || splitView?.ids.includes(a.id) || a.sleeping || a.loading || a.failure || Date.now() - a.lastUsed < min * 60000) continue;
+    if ((a.kind || "page") !== "page" || a.id === active || a === floating?.tab || splitView?.ids.includes(a.id) || a.sleeping || a.loading || a.failure || Date.now() - a.lastUsed < min * 60000) continue;
     const wc = a.view.webContents;
     if (wc.isDestroyed() || wc.isCurrentlyAudible()) continue;   // does not put to sleep the one playing sound
     sleepTab(a); onChanged = true;
@@ -1189,7 +1264,7 @@ function sleepIdleTabs() {
 function archiveIdleTabs() {   // loose tabs idle for `archive_after_hours` leave the bar and go to the archive (reopen from the command bar); nothing is deleted
   const hours = cfg.settings?.archive_after_hours;
   if (!hours) return;
-  const v = ARCHIVE_RULES.chooseToArchive(tabs.filter(a => !PRIVATE.isPrivateSpace(a.space)), { now: Date.now(), hours, active, splitView: splitView?.ids || [], playing: a => { try { return !a.sleeping && a.view.webContents.isCurrentlyAudible(); } catch { return false; } } });
+  const v = ARCHIVE_RULES.chooseToArchive(tabs.filter(a => a !== floating?.tab && !PRIVATE.isPrivateSpace(a.space)), { now: Date.now(), hours, active, splitView: splitView?.ids || [], playing: a => { try { return !a.sleeping && a.view.webContents.isCurrentlyAudible(); } catch { return false; } } });
   if (!v.length) return;
   archiveHost.store(v.map(a => ({ url: a.url, title: a.title, at: Date.now() })));   // writes BEFORE closing: if it fails, the tab stays open
   for (const a of v) closeTab(a.id);
@@ -1347,7 +1422,14 @@ function startBrowser() {
     e.preventDefault();
     if (!quitting) app.quit();
   });
-  win.on("closed", () => { win = null; windowClosed = true; });   // otherwise the file watcher and other timers touch a destroyed object ("Object has been destroyed")
+  win.on("closed", () => {
+    win = null; windowClosed = true;
+    if (floating) {
+      const wc = floating.tab.view.webContents;
+      releaseFloating();
+      if (!wc.isDestroyed()) wc.close();
+    }
+  });   // otherwise the file watcher and other timers touch a destroyed object ("Object has been destroyed")
 }
 app.on("window-all-closed", () => app.quit());
 let quitting = false;
@@ -1769,6 +1851,121 @@ async function selftest() {
     try { await navigationHistoryChecks(); return exitApp(checks.every(Boolean) ? 0 : 1, "Navigation history selftest finished"); }
     catch (e) { return exitApp(1, String(e)); }
   }
+  // [selftest:floating-tab]
+  async function floatingTabChecks() {
+    let requests = 0;
+    const srv = require("node:http").createServer((_req, res) => {
+      requests++;
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end('<title>Floating tab fixture</title><input id="draft">');
+    });
+    await new Promise(r => srv.listen(0, "127.0.0.1", r));
+    const url = `http://127.0.0.1:${srv.address().port}/first`, originalSpace = space;
+    const a = newTab(url), view = a.view, wc = view.webContents, ses = wc.session;
+    const floatFromShell = tab => js(`nav.floatingTab(${tab.id})`);
+    let b, extraSpace, privateSpace;
+    try {
+      if (!await until(() => !a.loading && wc.getURL() === url)) throw new Error("Floating fixture did not load");
+      await wc.loadURL(new URL("/second", url).href);
+      await wc.executeJavaScript(`document.querySelector("#draft").value = "unsaved";
+        window.fixtureAudio = new AudioContext();
+        const tone = fixtureAudio.createOscillator(), gain = fixtureAudio.createGain();
+        gain.gain.value = 0.02;
+        tone.connect(gain).connect(fixtureAudio.destination);
+        tone.start();
+        fixtureAudio.resume();`, true);
+      ok("floating: the fixture is playing before the move", await until(() => wc.isCurrentlyAudible()));
+      await js('openPalette("current"); $("#palette-input").value = tr("Open in floating window"); renderList()');
+      ok("floating: command palette lists the command for the active site",
+        await js('items.some(item => item.label === tr("Open in floating window"))'));
+      await js('run(items.findIndex(item => item.label === tr("Open in floating window")))');
+      ok("floating: palette moves the existing sandboxed view into an always-on-top native window",
+        await until(() => floating?.tab === a) && floating.window.isAlwaysOnTop() && floating.window.isResizable()
+        && floating.window.contentView.children.includes(view) && !win.contentView.children.includes(view)
+        && wc.getLastWebPreferences().sandbox && wc.session === ses);
+      if (!floating) throw new Error("Floating window did not open");
+      const native = floating.window;
+      ok("floating: playback continues in the floating view", wc.isCurrentlyAudible());
+      native.setContentSize(570, 390);
+      ok("floating: resizing changes only the moved view's bounds",
+        await until(() => view.getBounds().width === native.getContentSize()[0] && view.getBounds().height === native.getContentSize()[1]));
+      const before = requests;
+      if (MAC) {
+        win.focus();
+        await js('$("#floating-status button").click()');
+        ok("floating: the main window can focus its detached tab", await until(() => native.isFocused()));
+        runWindowShortcut("close-tab");
+      } else native.close();
+      ok("floating: native close returns the same view, document and history without loading",
+        !floating && native.isDestroyed() && inWindow.has(view) && a.view.webContents === wc && wc.session === ses
+        && requests === before && wc.navigationHistory.canGoBack() && wc.isCurrentlyAudible()
+        && await wc.executeJavaScript('document.querySelector("#draft").value') === "unsaved");
+      await wc.executeJavaScript("fixtureAudio.close()");
+
+      b = newTab(url);
+      await until(() => !b.loading);
+      split(a.id);
+      activateTab(a.id);
+      await floatFromShell(a);
+      ok("floating: opening from split exits split and the same tab cannot get a second window",
+        floating?.tab === a && !splitView && await floatFromShell(a) && floating.window.contentView.children.includes(view));
+      activateTab(b.id);
+      const old = a.lastUsed;
+      a.lastUsed = 0;
+      const oldSettings = cfg.settings;
+      try {
+        cfg.settings = { ...oldSettings, sleep_after_min: 1, archive_after_hours: 1 };
+        sleepIdleTabs(); archiveIdleTabs();
+        ok("floating: an idle background floating tab is neither suspended nor archived", tabs.includes(a) && a.view === view && !a.sleeping);
+      } finally { a.lastUsed = old; cfg.settings = oldSettings; }
+
+      ok("floating: palette IPC rejects inactive tabs and invalid arguments",
+        !await floatFromShell(a) && !await js('nav.floatingTab("invalid")'));
+      const replaced = floating.window;
+      await floatFromShell(b);
+      ok("floating: a second floating tab replaces the window and keeps the first view alive",
+        replaced.isDestroyed() && floating?.tab === b && a.view === view && !wc.isDestroyed());
+      split(a.id);
+      ok("floating: splitting with a floating tab docks it and restores both panes",
+        !floating && splitView?.ids.includes(b.id) && inWindow.has(view) && inWindow.has(b.view));
+      await floatFromShell(b);
+      const removed = floating.window, removedWC = b.view.webContents;
+      closeTab(b.id);
+      ok("floating: closing the tab removes its native window and contents",
+        !floating && removed.isDestroyed() && await until(() => removedWC.isDestroyed()));
+
+      createSpace("Floating fixture");
+      extraSpace = space;
+      const c = newTab(url);
+      await until(() => !c.loading);
+      await floatFromShell(c);
+      const deleted = floating.window;
+      activateSpace(originalSpace);
+      ok("floating: deleting the owning space destroys its window",
+        (await deleteSpace(extraSpace)).ok && deleted.isDestroyed() && !floating);
+
+      const warned = privateWarned;
+      privateWarned = true;
+      createSpace("", true);
+      privateWarned = warned;
+      privateSpace = space;
+      const p = newTab(url);
+      await until(() => !p.loading);
+      ok("floating: private HTTP tabs cannot open a floating window",
+        !await floatFromShell(p) && !floating && !await p.view.webContents.executeJavaScript('typeof window.nav !== "undefined"'));
+    } finally {
+      if (floating) releaseFloating();
+      if (privateSpace) await closePrivateSpace(privateSpace);
+      if (extraSpace && spaces.some(s => s.id === extraSpace)) await deleteSpace(extraSpace);
+      if (b && tabs.includes(b)) closeTab(b.id);
+      closeTab(a.id);
+      srv.close();
+    }
+  }
+  if (process.argv.includes("--test-floating-tab")) {
+    try { await floatingTabChecks(); return exitApp(checks.every(Boolean) ? 0 : 1, "Floating tab selftest finished"); }
+    catch (e) { return exitApp(1, String(e)); }
+  }
   // [selftest:tab-recovery]
   async function tabRecoveryChecks() {
     let reject = true;
@@ -2182,6 +2379,7 @@ async function selftest() {
     }
     await reportProblemChecks();
     await tabRecoveryChecks();
+    await floatingTabChecks();
     await navigationHistoryChecks();
     await wait(4000);
     security.set(true);   // the review/approval tests below run as a person who turned the lock ON; automatic mode (the default) has its own block at the end

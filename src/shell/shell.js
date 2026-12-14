@@ -37,6 +37,9 @@ for (const [selected, pinned] of [["#favorites", true], ["#tabs", false]]) {   /
   $(selected).addEventListener("dragover", ev => { if (dragging !== null) ev.preventDefault(); });
   $(selected).addEventListener("drop", ev => { ev.preventDefault(); const id = dragging; clearDrag(); if (id !== null) nav.reorderTab(id, null, pinned); });
 }
+function canFloat(tab, space) {
+  return !space?.private && tab?.kind === "page" && !tab.sleeping && !tab.failure && /^https?:\/\//i.test(tab.url);
+}
 function render(e) {
   E = e;
   for (const id of ["#back", "#back2", "#back-collapsed"]) $(id).disabled = !e.canGoBack;
@@ -63,6 +66,11 @@ function render(e) {
   });
   if (panes.length === 1) content.querySelector('[data-recovery-pane="1"]')?.remove();
 
+  const floatingStatus = content.querySelector("#floating-status");
+  if (e.floating !== e.active) floatingStatus?.remove();
+  else if (!floatingStatus && e.floating != null) content.append(el("section", { className: "page-recovery", id: "floating-status" },
+    el("button", { textContent: tr("Focus floating window"), onclick: () => nav.selectTab(E.floating) })));
+
   // current address (the "pill"): only the domain, like in Arc; clicking opens the command bar
   for (const id of ["#pill", "#pill2"]) {
     const isTerm = currentTab?.kind === "terminal" || currentTab?.kind === "panel" || currentTab?.kind === "home" || currentTab?.kind === "library";
@@ -71,12 +79,17 @@ function render(e) {
     $(id).title = currentTab?.url || "";
   }
   for (const id of ["#star", "#star2"]) { $(id).classList.toggle("bookmarked", !!currentTab?.isBookmarked); const isSite = !currentTab || (currentTab.kind || "page") === "page"; $(id).disabled = !isSite; $(id).title = !isSite ? tr("Only web pages can be bookmarked") : currentTab?.isBookmarked ? tr("Remove from bookmarks") : tr("Bookmark this page"); }
+  const tabMenu = (ev, a) => {
+    ev.preventDefault();
+    if (canFloat(a, space)) nav.floatingTab(a.id, true);
+    else if (a.pinned) nav.pin(a.id);
+  };
   // #favorites is the legacy clone/style selector for pinned tabs.
   const withDrag = (elem, a, pinned) => { draggable(elem, a, pinned); return elem; };
   $("#favorites").replaceChildren(...inSpace.filter(a => a.pinned).map(a => withDrag(el("button", { "data-id": a.id, className: "fav" + (a.id === e.active ? " active" : "") + (a.sleeping ? " sleeping" : ""), title: a.title || a.url,
-    onclick: () => nav.selectTab(a.id), oncontextmenu: ev => { ev.preventDefault(); nav.pin(a.id); } }, favicon(a), el("span", { className: "fav-title", textContent: a.title || a.url }), a.loading && el("span", { className: "spin" })), a, true)));
+    onclick: () => nav.selectTab(a.id), oncontextmenu: ev => tabMenu(ev, a) }, favicon(a), el("span", { className: "fav-title", textContent: a.title || a.url }), a.loading && el("span", { className: "spin" })), a, true)));
   // the space's loose tabs
-  const lines = inSpace.filter(a => !a.pinned).map(a => withDrag(el("div", { "data-id": a.id, className: "tab" + (a.id === e.active ? " active" : "") + (e.splitView && e.splitView.includes(a.id) && a.id !== e.active ? " side" : "") + (a.sleeping ? " sleeping" : ""), title: (a.sleeping ? tr("Sleeping (no memory used) · ") : "") + a.url, onclick: () => nav.selectTab(a.id) },
+  const lines = inSpace.filter(a => !a.pinned).map(a => withDrag(el("div", { "data-id": a.id, className: "tab" + (a.id === e.active ? " active" : "") + (e.splitView && e.splitView.includes(a.id) && a.id !== e.active ? " side" : "") + (a.sleeping ? " sleeping" : ""), title: (a.sleeping ? tr("Sleeping (no memory used) · ") : "") + a.url, onclick: () => nav.selectTab(a.id), oncontextmenu: ev => tabMenu(ev, a) },
     a.loading ? el("span", { className: "spin" }) : favicon(a),
     el("span", { className: "title", textContent: a.title || a.url }),
     el("span", { className: "actions" },
@@ -898,6 +911,7 @@ function computeItems() {
     ...((currentTab?.kind || "page") === "page" ? [{ label: currentTab?.isBookmarked ? tr("Remove this page from bookmarks") : tr("Bookmark this page"), f: () => nav.bookmarkPage() }] : []),
     { label: tr("Clear the history"), f: () => nav.clearHistory() },
     ...(sitePerm.n ? [{ label: tr("Revoke the permissions of {0}", sitePerm.host), f: () => nav.revokePermissions() }] : []),
+    ...(canFloat(currentTab, E.spaces.find(s => s.id === E.space)) ? [{ label: tr("Open in floating window"), f: () => nav.floatingTab(currentTab.id) }] : []),
     { label: tr("Split the screen…"), f: () => openPalette("split") },
     ...(E.splitView ? [{ label: tr("Exit split view"), f: () => nav.exitSplitView() }] : []),
     { label: currentTab?.pinned ? tr("Unpin this tab") : tr("Pin this tab"), f: () => currentTab && nav.pin(currentTab.id) },

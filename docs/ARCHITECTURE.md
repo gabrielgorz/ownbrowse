@@ -58,6 +58,8 @@ an account, login or service of our own; built-in AI that sends data to a projec
 Each tab is a `WebContentsView`. Its page is drawn by the main process **on top of** a rectangle (`#content`) that the interface measures and reports
 (`area`). An important technical consequence: a native view covers anything in the interface, so the **command bar hides the page** while it is open.
 
+The built-in interface can move one loaded HTTP(S) tab from a regular space to a resizable, always-on-top window. Both windows use the tab's existing view and session. Closing the floating window returns the tab, and splitting with it docks it first. Idle suspension and archiving skip the floating tab.
+
 ## 3. Data and where it lives
 
 **[TODAY]**

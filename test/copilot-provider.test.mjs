@@ -107,7 +107,7 @@ test("Page Copilot sends context only after authenticated policy, hooks, MCP and
             getCurrentSnapshot: async () => fail === "snapshot" ? { ...policy, source: "server" } : policy },
           mcp: { listConfigured: async () => ({ servers: fail === "mcp" ? [{}] : [] }) },
           tools: { async initializeAndValidate() {}, getCurrentMetadata: async () => ({ tools: fail === "tools" ? [{}] : [] }) },
-        }, async abort() { events.push("abort"); }, async sendAndWait({ prompt }) {
+        }, async sendAndWait({ prompt }) {
           assert.equal(hookChecks, 2);
           assert.equal(prompt, "Synthetic page context");
           events.push("send");
@@ -117,13 +117,61 @@ test("Page Copilot sends context only after authenticated policy, hooks, MCP and
       }
       async deleteSession() { events.push("delete"); }
       async stop() { events.push("stop"); }
+      async forceStop() { events.push("forceStop"); }
     }
     const run = pageCopilot("Synthetic page context", "Fixed instructions", "/synthetic/work", signal.signal,
       { COPILOT_HOME: "/synthetic/login", GH_TOKEN: "ignored", GITHUB_TOKEN: "ignored" }, OfflineClient);
     if (fail.startsWith("cancel")) await assert.rejects(run, { name: "AbortError" });
     else assert.deepEqual(await run, fail ? undefined : { answer: "Fixture", linkId: 0 });
     const created = !["auth", "startup", "account", "hook"].includes(fail);
-    const send = fail === "cancel-sending" ? ["send", "abort"] : fail ? [] : ["send"];
-    assert.deepEqual(events, [...(created ? ["create", ...send, "delete"] : []), "stop"], fail);
+    const lifecycle = fail.startsWith("cancel")
+      ? ["create", ...(fail === "cancel-sending" ? ["send"] : []), "forceStop"]
+      : [...(created ? ["create", ...(fail ? [] : ["send"]), "delete"] : []), "stop"];
+    assert.deepEqual(events, lifecycle, fail);
+  }
+});
+
+test("Page Copilot force-stops a pending startup or preflight before it can progress", { timeout: 5000 }, async () => {
+  const { pageCopilot } = await import("../src/main/pagecopilot.mjs");
+  const stages = ["start", "auth", "policy"];
+  for (const stage of stages) {
+    const controller = new AbortController();
+    const entered = Promise.withResolvers(), pending = Promise.withResolvers(), shutdown = Promise.withResolvers();
+    const events = [];
+    const phase = async (name, result) => {
+      events.push(name);
+      if (name === stage) {
+        entered.resolve();
+        await pending.promise;
+      }
+      return result;
+    };
+    class OfflineClient {
+      start() { return phase("start"); }
+      getAuthStatus() { return phase("auth", { isAuthenticated: true }); }
+      internalRpc = { managedSettings: { resolveStartupPolicy: () => phase("policy") } };
+      async forceStop() {
+        events.push("forceStop");
+        await shutdown.promise;
+        events.push("disposed");
+      }
+      async stop() { events.push("stop"); }
+    }
+    const run = pageCopilot("Synthetic page context", "Fixed instructions", "/synthetic/work",
+      controller.signal, {}, OfflineClient);
+    let finished = false;
+    const rejected = assert.rejects(run, { name: "AbortError" }).then(() => { finished = true; });
+    await entered.promise;
+    controller.abort();
+    const prefix = stages.slice(0, stages.indexOf(stage) + 1);
+    assert.deepEqual(events, [...prefix, "forceStop"]);
+    // Simulate a late SDK result while transport shutdown is still in progress.
+    pending.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(finished, false);
+    assert.deepEqual(events, [...prefix, "forceStop"]);
+    shutdown.resolve();
+    await rejected;
+    assert.deepEqual(events, [...prefix, "forceStop", "disposed"]);
   }
 });

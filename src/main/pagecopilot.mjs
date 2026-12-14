@@ -22,14 +22,21 @@ export async function pageCopilot(context, instructions, cwd, signal, env, Clien
     ...loginPaths,
   };
   const cleanHooks = async () => {
+    signal.throwIfAborted();
     const found = await client.rpc.hooks.discover({ excludeHostHooks: true, projectPaths: [cwd] });
     return empty(found?.hooks) && empty(found?.warnings) && empty(found?.errors);
   };
   let session, cancellation;
-  const abort = () => { cancellation = session.abort().catch(() => {}); };
+  // Force shutdown also disposes the transport of a pending startup or policy RPC.
+  const abort = () => {
+    cancellation = client.forceStop();
+    void cancellation.catch(() => {}); // The pending SDK call may settle after shutdown rejects.
+  };
+  signal.throwIfAborted();
+  signal.addEventListener("abort", abort, { once: true });
   try {
-    signal.throwIfAborted();
     await client.start();
+    signal.throwIfAborted();
     if ((await client.getAuthStatus())?.isAuthenticated !== true) return;
     signal.throwIfAborted();
     // The pinned SDK exposes the startup verdict through its internal RPC only.
@@ -38,6 +45,7 @@ export async function pageCopilot(context, instructions, cwd, signal, env, Clien
       userAgent: "Ownbrowse", platform: process.platform, homeDirectory: homedir(),
       environment: loginPaths,
     });
+    signal.throwIfAborted();
     if (startup?.serverResolution !== "live" || startup.serverFetchFailed !== false ||
         startup.deviceLoadFailed !== false || startup.policyHelperLoadFailed !== false ||
         startup.policyUndetermined !== false || startup.permissionPolicyUndetermined !== false ||
@@ -76,16 +84,23 @@ export async function pageCopilot(context, instructions, cwd, signal, env, Clien
     await session.rpc.tools.initializeAndValidate();
     if (!empty((await session.rpc.tools.getCurrentMetadata())?.tools) || !await cleanHooks()) return;
     signal.throwIfAborted();
-    signal.addEventListener("abort", abort, { once: true });
     const result = await session.sendAndWait({ prompt: context }, 30000);
     signal.throwIfAborted();
     const raw = result?.data?.content;
     if (typeof raw === "string" && raw.length <= 64 * 1024) return JSON.parse(raw);
   } finally {
-    signal.removeEventListener("abort", abort);
     try {
+      if (!cancellation) {
+        try {
+          if (session) await client.deleteSession(session.sessionId);
+        } finally {
+          if (!cancellation) await client.stop();
+        }
+      }
+    } finally {
+      signal.removeEventListener("abort", abort);
       await cancellation;
-      if (session) await client.deleteSession(session.sessionId);
-    } finally { await client.stop(); }
+      signal.throwIfAborted();
+    }
   }
 }

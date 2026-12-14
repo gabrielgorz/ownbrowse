@@ -1045,7 +1045,7 @@ let assistantSuggestion;
 let assistantBusy = false, assistantHasKey = false, assistantAvailable = false, assistantRequest = 0, assistantTrigger;
 function translatePageAssistant() {
   $("#assistant-title").textContent = tr("Page assistant");
-  $("#assistant-disclosure").textContent = tr("Ask and Navigate send your question, visible text and selection from this tab to OpenAI. Navigate can also send text and link labels from up to two public pages on the same site. This tab and its sign-in session stay separate.");
+  $("#assistant-disclosure").textContent = tr("Ask and Navigate send your question, visible text and selection from this tab to OpenAI. Navigate can also read the public HTML of up to two pages on the same site without using this tab’s sign-in session or running site scripts or styles. It sends extracted text and link labels to OpenAI. This text may differ from what the browser displays.");
 }
 function assistantButtons() {
   const disabled = !assistantHasKey || !assistantAvailable || assistantBusy || !assistantQuestion.value.trim();

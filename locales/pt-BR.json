@@ -1,6 +1,6 @@
 {
   "Page assistant": "Assistente de página",
-  "Ask and Navigate send your question, visible text and selection from this tab to OpenAI. Navigate can also send text and link labels from up to two public pages on the same site. This tab and its sign-in session stay separate.": "Perguntar e Navegar enviam à OpenAI a sua pergunta, o texto visível e a seleção desta aba. Navegar também pode enviar texto e rótulos de links de até duas páginas públicas do mesmo site. Esta aba e sua sessão ficam separadas do percurso.",
+  "Ask and Navigate send your question, visible text and selection from this tab to OpenAI. Navigate can also read the public HTML of up to two pages on the same site without using this tab’s sign-in session or running site scripts or styles. It sends extracted text and link labels to OpenAI. This text may differ from what the browser displays.": "Perguntar e Navegar enviam à OpenAI a sua pergunta, o texto visível e a seleção desta aba. Navegar também pode ler o HTML público de até duas páginas do mesmo site, sem usar a sessão desta aba, executar scripts ou aplicar estilos do site. O texto extraído e os rótulos dos links são enviados à OpenAI. Esse texto pode diferir do que o navegador exibe.",
   "Open the last page read in a new tab": "Abrir a última página lida em nova aba",
   "The link did not return a public HTML page.": "O link não retornou uma página HTML pública.",
   "The public page is too large to read.": "A página pública é grande demais para leitura.",

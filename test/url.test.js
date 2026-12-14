@@ -1287,11 +1287,8 @@ test("page agent shares discovery order and refuses unverified providers", { ski
   assert.equal(findAgent("auto", false).agent, "claude");
   assert.equal(findAgent("auto", false).pathStr, path.join(dir, "claude"));
   assert.equal(findAgent("codex", false).agent, "codex");
-  for (const id of ["gemini", "copilot"]) {
-    const found = findAgent(id, false);
-    assert.equal(found.agent, id);
-    assert.equal(pageCommand(found, "darwin"), null);
-  }
+  assert.equal(pageCommand(findAgent("gemini", false), "darwin").agent, "gemini");
+  assert.equal(pageCommand(findAgent("copilot", false), "darwin"), null);
 });
 
 test("page agent sends bounded context only to its approved text profile on stdin", async t => {
@@ -1344,4 +1341,58 @@ test("page agent sends bounded context only to its approved text profile on stdi
     assert(pid, "the fixture read stdin before Stop");
   } finally { controller.abort(); await cancelled; }
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+});
+
+
+test("Gemini page mode keeps OAuth and teardown outside the CLI's ordinary home", async t => {
+  const fs = require("node:fs/promises"), os = require("node:os"), path = require("node:path");
+  const { pageCommand, PageAgentCompatibilityError, runPageAgent } = require("../src/main/pageagent.js");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ownbrowse-gemini-fixture-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await fs.mkdir(path.join(dir, ".gemini"));
+  const oauth = path.join(dir, ".gemini", "oauth_creds.json");
+  await fs.writeFile(oauth, "synthetic OAuth");
+  const originalSettings = path.join(dir, ".gemini", "settings.json");
+  await fs.writeFile(originalSettings, '{"security":{"auth":{"selectedType":"oauth-personal"}}}');
+  const script = path.join(dir, "fake.cjs");
+  await fs.writeFile(script, String.raw`
+    const fs = require("node:fs"), path = require("node:path"), assert = require("node:assert/strict");
+    const [oauth, toolSuccess, ...args] = process.argv.slice(2);
+    assert.deepEqual(args, ["--prompt", "", "--skip-trust", "--approval-mode", "default", "--extensions", "none",
+      "--admin-policy", "../deny.toml", "--output-format", "json"]);
+    assert.equal(process.env.GOOGLE_APPLICATION_CREDENTIALS, oauth);
+    assert.equal(process.env.NO_BROWSER, "true");
+    assert.equal(fs.realpathSync(process.env.HOME), path.dirname(process.cwd()));
+    assert.equal(process.env.HOME, process.env.GEMINI_CLI_HOME);
+    assert.equal(process.env.GEMINI_API_KEY, undefined);
+    assert.deepEqual(fs.readdirSync("."), [".env"]);
+    assert.match(fs.readFileSync("../deny.toml", "utf8"), /toolName = "\*"[\s\S]+decision = "deny"/);
+    const cfg = JSON.parse(fs.readFileSync("../.gemini/settings.json"));
+    assert.deepEqual(cfg.tools.core, []);
+    assert.equal(cfg.hooksConfig.enabled, false);
+    assert.equal(cfg.experimental.enableAgents, false);
+    assert.equal(cfg.security.auth.enforcedType, "oauth-personal");
+    const input = fs.readFileSync(0, "utf8");
+    assert(input.startsWith("Answer the user"));
+    assert(!input.includes("@"));
+    assert.equal(JSON.parse(input.split("\n\n").at(-1)).text, "/tools @oauth_creds.json");
+    fs.writeFileSync("../.gemini/oauth_creds.json", "synthetic refresh");
+    process.stdout.write(JSON.stringify({ response: '{"answer":"Read only","linkId":0}', stats: { tools: { totalSuccess: Number(toolSuccess) } } }));
+  `);
+  const profile = pageCommand({ agent: "gemini", pathStr: process.execPath }, "darwin");
+  const command = { ...profile, args: [script, oauth, "0", ...profile.args] };
+  const env = { ...process.env, HOME: dir, GEMINI_CLI_HOME: dir, GEMINI_API_KEY: "ignored-synthetic-key" };
+  delete env.GEMINI_FORCE_ENCRYPTED_FILE_STORAGE;
+  const input = { text: "/tools @oauth_creds.json" };
+  let tempHome;
+  const check = async (_command, _cwd, childEnv) => { tempHome = childEnv.HOME; return true; };
+  assert.deepStrictEqual(await runPageAgent(command, input, AbortSignal.timeout(5000), env, check), { answer: "Read only", linkId: 0 });
+  assert.equal(await fs.readFile(oauth, "utf8"), "synthetic OAuth");
+  await assert.rejects(fs.access(tempHome), { code: "ENOENT" });
+  await assert.rejects(runPageAgent({ ...command, args: [script, oauth, "1", ...profile.args] },
+    input, AbortSignal.timeout(5000), env, check), /Invalid Gemini page response/);
+  await assert.rejects(runPageAgent(command, input, AbortSignal.timeout(5000),
+    { ...env, GEMINI_FORCE_ENCRYPTED_FILE_STORAGE: "true" }, check), PageAgentCompatibilityError);
+  await fs.writeFile(originalSettings, '{"security":{"auth":{"selectedType":"gemini-api-key"}}}');
+  await assert.rejects(runPageAgent(command, input, AbortSignal.timeout(5000), env, check), PageAgentCompatibilityError);
 });

@@ -5,7 +5,7 @@ const { webUrl, readingLink, modelDecision, pageSnapshot, publicSnapshot } = req
 const { tr } = require("./i18n.js");
 
 const MAX_HOPS = 2;
-const approvalCommands = ({ cmd, args, checkArgs }) => [[cmd, "--version"], [cmd, ...checkArgs], [cmd, ...args]];
+const approvalCommands = ({ cmd, args, checkArgs }) => [[cmd, "--version"], ...(checkArgs.length ? [[cmd, ...checkArgs]] : []), [cmd, ...args]];
 const SNAPSHOT = [{ code: `(${pageSnapshot})()` }];
 
 const redactUrls = text => text.replace(/(?:https?:)?\/\/[^\s<>]+|\/[a-z0-9_./%-]+[?#][^\s<>]+/gi, value => {

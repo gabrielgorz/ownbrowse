@@ -260,6 +260,7 @@ function savePermissions() { try { fs.writeFileSync(PERMISSIONS_FILE(), JSON.str
 function showRequest() {
   if (currentRequest || !requests.length) return;
   currentRequest = requests.shift();
+  if (floating?.tab.view.webContents === currentRequest.wc) win?.show();
   win?.webContents.send("permission-request", { id: currentRequest.id, text: currentRequest.text });
 }
 function replyRequest(allow, remember) {
@@ -384,8 +385,7 @@ function indexBookmarks() {
 const BOOKMARKS_FILE = () => path.join(app.getPath("userData"), "bookmarks.json");
 function loadBookmarks() { try { ({ items: bookmarks, folders: bookFolders } = cleanBookmarks(JSON.parse(fs.readFileSync(BOOKMARKS_FILE(), "utf8")))); } catch { bookmarks = []; bookFolders = []; } indexBookmarks(); bookmarkSidebarChanged(); }
 const bookmarkSidebarChanged = origin => win?.webContents.send("bookmark-sidebar-changed", origin);
-function toggleBookmark() {   // always the page of the active tab: the interface does not choose which
-  const a = activeTab();
+function toggleBookmark(a = activeTab()) {
   if (!a || (a.kind || "page") !== "page" || !/^https?:\/\//.test(a.url)) return;
   const f = bookmarked.has(a.url) ? { folders: bookFolders, id: "" } : BM.ensurePath(bookFolders, BM.UNSORTED);
   const r = toggle(bookmarks, { url: a.url, title: a.title, folder: f.id }, Date.now());
@@ -433,15 +433,26 @@ function writeState() {
 function save() { clearTimeout(saving); saving = setTimeout(writeState, 400); }
 
 // ---------------------------------------------------------------- menu = keys.json
+const PAGE_SHORTCUTS = {
+  "zoom-in": a => pageux.zoomBy(1, a?.view.webContents),
+  "zoom-out": a => pageux.zoomBy(-1, a?.view.webContents),
+  "zoom-reset": a => pageux.zoomBy(0, a?.view.webContents),
+  "print-page": a => pageux.printPage(a?.view.webContents),
+  "bookmark-page": a => toggleBookmark(a),
+  "pin-tab": (a = activeTab()) => { if (a) pinTab(a.id); },
+  "reload": a => { const tab = a || activeTab(); if (tab?.failure) retryPage(tab); else (a?.view.webContents || activeWC())?.reload(); },
+  "back": a => (a?.view.webContents || activeWC())?.navigationHistory.goBack(),
+  "forward": a => (a?.view.webContents || activeWC())?.navigationHistory.goForward(),
+};
 const HANDLERS = {
   "new-tab": () => newTab(), "close-tab": () => active && closeTab(active),
   "focus-address": () => openPalette("current"), "palette-address": () => openPalette("current"), "palette-new-tab": () => openPalette("new", true),
   "toggle-sidebar": () => win?.webContents.send("sidebar-toggle"),
   "split-screen": () => openPalette("split"), "exit-split": () => exitSplit(),
-  "bookmark-page": () => toggleBookmark(), "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "passwords": () => { focusInterface(); win?.webContents.send("passwords-open"); }, "bookmarks-page": () => openLibrary("bookmarks"), "history-page": () => openLibrary("history"), "downloads-page": () => openLibrary("downloads"), "settings": () => { focusInterface(); win?.webContents.send("settings-open"); }, "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
-  "pin-tab": () => active && pinTab(active), "find-in-page": () => { focusInterface(); win.webContents.send("find-open"); }, "next-space": () => goSpace(1), "new-private-space": () => createSpace("", true),
-  "zoom-in": () => pageux.zoomBy(1), "zoom-out": () => pageux.zoomBy(-1), "zoom-reset": () => pageux.zoomBy(0), "print-page": () => pageux.printPage(), "reopen-tab": () => pageux.reopen(),
-  "reload": () => { const a = activeTab(); if (a?.failure) retryPage(a); else activeWC()?.reload(); }, "back": () => activeWC()?.navigationHistory.goBack(), "forward": () => activeWC()?.navigationHistory.goForward(),
+  "new-terminal": () => openPalette("terminals"), "boosts": () => openPalette("boosts"), "archived-tabs": () => openPalette("file"), "notes": () => openPalette("notes"), "welcome": () => openWelcome(), "passwords": () => { focusInterface(); win?.webContents.send("passwords-open"); }, "bookmarks-page": () => openLibrary("bookmarks"), "history-page": () => openLibrary("history"), "downloads-page": () => openLibrary("downloads"), "settings": () => { focusInterface(); win?.webContents.send("settings-open"); }, "ask-agent": () => openPalette("agent"), "import-data": () => openPalette("import"), "manage-plugins": () => openPalette("plugins"), "install-plugin": () => openPalette("plugin-install"),
+  "find-in-page": () => { focusInterface(); win.webContents.send("find-open"); }, "next-space": () => goSpace(1), "new-private-space": () => createSpace("", true),
+  ...PAGE_SHORTCUTS,
+  "reopen-tab": () => pageux.reopen(),
   "next-tab": () => go(1), "previous-tab": () => go(-1), "inspect-interface": () => win.webContents.toggleDevTools(),
 };
 function reportProblem() {
@@ -487,8 +498,12 @@ ipcMain.handle("suggest-improvement", suggestImprovementFromShell);
 function runWindowShortcut(action) {
   if (floating?.window.isFocused()) {
     if (action === "close-tab") return floating.window.close();
-    activateTab(floating.tab.id);
-    if (!["back", "forward", "reload", "zoom-in", "zoom-out", "zoom-reset", "print-page", "bookmark-page", "pin-tab"].includes(action)) win.focus();
+    if (Object.hasOwn(PAGE_SHORTCUTS, action)) return PAGE_SHORTCUTS[action](floating.tab);
+    if (action === "find-in-page") {
+      const { tab, window } = floating;
+      window.close();
+      activateTab(tab.id);
+    } else win.show();
   }
   HANDLERS[action]();
 }
@@ -586,7 +601,7 @@ function floatTab(a) {
   window.on("close", e => {
     e.preventDefault();
     releaseFloating();
-    if (win && !win.isDestroyed()) { win.show(); win.focus(); activateTab(a.id); }
+    if (win && !win.isDestroyed()) { win.show(); sync(); state(); }
   });
   resize();
   sync(); state();
@@ -643,9 +658,12 @@ function createView(a) {
   wc.on("dom-ready", () => boosts?.apply(wc));   // Boosts: the CSS approved for this site (CSS only; goes away on navigation and comes back here)
   wc.on("did-navigate", (_e, u) => { if (!isAllowed(u)) return; a.url = u; if (a.failure) { a.failure = undefined; sync(); } passwords?.navigated(wc); state(); save(); });
   wc.on("did-navigate-in-page", (_e, u, isMainFrame) => { if (!isMainFrame || !isAllowed(u)) return; a.url = u; state(); save(); });
-  pageux.attach(wc);
+  const openFromPage = u => {
+    if (a.view === view && tabs.includes(a) && !wc.isDestroyed()) newTab(u, a.space, a.space === space);
+  };
+  pageux.attach(wc, openFromPage, () => floating?.tab === a ? floating.window : win);
   wc.on("will-navigate", (e, u) => { if (!isAllowed(u)) e.preventDefault(); });
-  wc.setWindowOpenHandler(({ url: u }) => { if (isAllowed(u)) setImmediate(() => newTab(u)); return { action: "deny" }; });
+  wc.setWindowOpenHandler(({ url: u }) => { if (isAllowed(u)) setImmediate(() => openFromPage(u)); return { action: "deny" }; });
   return view;
 }
 function retryPage(a) {
@@ -662,12 +680,13 @@ function retryFromShell(e, id, ...extra) {
   return retryPage(tabs.find(a => a.id === id && a.space === space));
 }
 ipcMain.on("retry-page", retryFromShell);
-function newTab(input, tabSpace = space) {
+function newTab(input, tabSpace = space, select = true) {
   const url = resolve(input, cfg.settings?.search) || cfg.settings?.home || "about:blank";
   const a = { id: nextId++, view: null, title: tr("New tab"), url, favicon: "", loading: true, lastUsed: Date.now(), sleeping: false, pinned: false, space: tabSpace };
   createView(a);
   tabs.push(a);
-  activateTab(a.id);
+  if (select) activateTab(a.id);
+  else state();
   a.view.webContents.loadURL(url);
   save();
   return a;
@@ -1053,16 +1072,9 @@ ipcMain.on("select-tab", (e, id) => {
   activateTab(id);
   if (floating && floating.tab.id === id && builtInShell(e)) floating.window.focus();
 });
-ipcMain.handle("floating-tab", (e, id, menu, ...extra) => {
-  if (!builtInShell(e) || !Number.isSafeInteger(id) || typeof menu !== "boolean" || extra.length) return false;
-  const a = tabs.find(a => a.id === id && a.space === space);
-  if (!menu) return id === active && floatTab(a);
-  if (!canFloat(a)) return false;
-  Menu.buildFromTemplate([
-    { label: tr("Open in floating window"), click: () => { if (tabs.includes(a)) floatTab(a); } },
-    { label: a.pinned ? tr("Unpin this tab") : tr("Pin tab"), click: () => pinTab(id) },
-  ]).popup({ window: win });
-  return true;
+ipcMain.handle("floating-tab", (e, id, ...extra) => {
+  if (!builtInShell(e) || !Number.isSafeInteger(id) || id !== active || extra.length) return false;
+  return floatTab(tabs.find(a => a.id === id));
 });
 ipcMain.on("reorder-tab", (_e, id, targetId, pin) => { if (Number.isInteger(id) && (targetId === null || Number.isInteger(targetId))) moveTab(id, targetId, typeof pin === "boolean" ? pin : null); });
 ipcMain.on("pin", (_e, id) => pinTab(id));
@@ -1372,7 +1384,7 @@ function startBrowser() {
   notes = createNotes({ DATA_DIR: app.getPath("userData") });
   passwords = createPasswords({ DATA_DIR: app.getPath("userData"), TEST_MODE, enabled: wc => cfg.settings?.password_manager !== false && !PRIVATE.isPrivateSpace(wc ? tabs.find(a => a.view?.webContents === wc)?.space : space), shell: () => win?.webContents, isPage: wc => tabs.some(a => (a.kind || "page") === "page" && a.view?.webContents === wc), activeWC });
   archiveHost = createArchive({ DATA_DIR: app.getPath("userData"), openIt: u => newTab(u) });
-  pageux = createPageUx({ DATA_DIR: app.getPath("userData"), settings: () => cfg.settings, activeWC, newTab: u => newTab(u), notify: (plugin, text) => win?.webContents.send("plugin-message", { plugin, text }),
+  pageux = createPageUx({ DATA_DIR: app.getPath("userData"), settings: () => cfg.settings, activeWC, notify: (plugin, text) => win?.webContents.send("plugin-message", { plugin, text }),
     openIn: (u, sp) => { if (spaces.some(e => e.id === sp)) space = sp; newTab(u); } });
   terminals = createTerminals({ CONFIG, automatic, DATA_DIR: app.getPath("userData"), TEST_MODE, key: () => sealKey(true), createTab: (view, meta) => openTerminalTab(view, meta) });
   win = new BrowserWindow({ width: 1280, height: 820, minWidth: 720, minHeight: 440, title: "Ownbrowse", backgroundColor: "#14141a",
@@ -1904,6 +1916,12 @@ async function selftest() {
 
       b = newTab(url);
       await until(() => !b.loading);
+      pinTab(a.id);
+      const favorite = `#favorites [data-id="${a.id}"]`;
+      if (await until(() => js(`!!$(${JSON.stringify(favorite)})`))) {
+        await js(`$(${JSON.stringify(favorite)}).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))`);
+      }
+      ok("floating: right-click still unpins a favorite", await until(() => !a.pinned));
       split(a.id);
       activateTab(a.id);
       await floatFromShell(a);
@@ -1938,6 +1956,75 @@ async function selftest() {
       extraSpace = space;
       const c = newTab(url);
       await until(() => !c.loading);
+      await floatFromShell(c);
+      const auxiliary = floating.window, cView = c.view, cWC = cView.webContents;
+      activateSpace(originalSpace);
+      activateTab(a.id);
+      const mainSelection = () => space === originalSpace && active === a.id && inWindow.has(view);
+      const inOrigin = u => tabs.some(t => t.url === u && t.space === extraSpace && t.view?.webContents.session === cWC.session);
+      const address = suffix => new URL(suffix, url).href;
+      await cWC.executeJavaScript('window.open("/popup"); void 0', true);
+      ok("floating: window.open uses the originating space and session", await until(() => inOrigin(address("/popup"))) && mainSelection());
+      const popup = pageux.popup, print = pageux.print, settings = cfg.settings;
+      try {
+        let menu, owner, printed;
+        pageux.popup = (m, window) => { menu = m; owner = window; };
+        pageux.print = target => { printed = target; };
+        cfg.settings = { ...settings, search: address("/search?q=%s") };
+        for (const [params, label, target] of [
+          [{ linkURL: address("/link") }, tr("Open link in a new tab"), address("/link")],
+          [{ srcURL: address("/image"), mediaType: "image" }, tr("Open image in a new tab"), address("/image")],
+          [{ selectionText: "fixture" }, tr('Search the web for "{0}"', "fixture"), address("/search?q=fixture")],
+        ]) {
+          cWC.emit("context-menu", {}, { x: 1, y: 1, editFlags: {}, ...params });
+          menu.items.find(i => i.label === label).click();
+          ok(`floating: context menu action uses the originating window and space (${target})`,
+            owner === auxiliary && inOrigin(target) && mainSelection());
+        }
+        await cWC.loadURL(address("/shortcut"));
+        auxiliary.focus();
+        if (!await until(() => auxiliary.isFocused())) throw new Error("Floating shortcut window did not focus");
+        runWindowShortcut("back");
+        ok("floating: back navigates the floating view and preserves the main selection",
+          await until(() => cWC.getURL() === url) && mainSelection());
+        runWindowShortcut("forward");
+        ok("floating: forward navigates the floating view and preserves the main selection",
+          await until(() => cWC.getURL() === address("/shortcut")) && mainSelection());
+        runWindowShortcut("zoom-in");
+        ok("floating: zoom changes the floating view", cWC.getZoomFactor() > 1 && mainSelection());
+        runWindowShortcut("zoom-reset");
+        const reloaded = new Promise(resolve => cWC.once("did-finish-load", resolve));
+        runWindowShortcut("reload");
+        ok("floating: reload targets the floating view", await Promise.race([reloaded.then(() => true), wait(3000).then(() => false)]) && mainSelection());
+        runWindowShortcut("print-page");
+        ok("floating: print targets the floating view", printed === cWC && mainSelection());
+      } finally { pageux.popup = popup; pageux.print = print; cfg.settings = settings; }
+      await js("setSidebar(true)");
+      const permission = cWC.executeJavaScript("Notification.requestPermission()");
+      ok("floating: permission request is shown in the focused main window without switching spaces",
+        await until(async () => currentRequest?.wc === cWC && win.isFocused() && await js('$("#permission").getClientRects().length > 0')) && mainSelection());
+      await js('$("#permission-remember").checked = false; $("#permission-deny").click()');
+      ok("floating: explicit denial resolves the permission request", await permission === "denied");
+      auxiliary.focus();
+      if (!await until(() => auxiliary.isFocused())) throw new Error("Floating close window did not focus");
+      runWindowShortcut("close-tab");
+      ok("floating: closing the auxiliary preserves the main selection and keeps the original view",
+        !floating && auxiliary.isDestroyed() && mainSelection() && c.view === cView && !cWC.isDestroyed());
+      activateTab(c.id);
+      ok("floating: selecting the returned tab reattaches the original view", inWindow.has(cView) && cWC.getURL() === address("/shortcut"));
+      await cWC.executeJavaScript('document.body.append("floating-search-fixture")');
+      await floatFromShell(c);
+      const findWindow = floating.window;
+      activateTab(a.id);
+      findWindow.focus();
+      if (!await until(() => findWindow.isFocused())) throw new Error("Floating find window did not focus");
+      runWindowShortcut("find-in-page");
+      ok("floating: Find docks and selects the original view in the main window",
+        !floating && findWindow.isDestroyed() && space === extraSpace && active === c.id && inWindow.has(cView)
+        && await until(() => js('!$("#find-bar").hidden && document.activeElement === $("#find-input")')));
+      await js('$("#find-input").value = "floating-search-fixture"; $("#find-input").dispatchEvent(new Event("input"))');
+      ok("floating: Find matches content in the returned view", await until(() => js('$("#find-count").textContent === "1/1"')));
+      await js('$("#find-input").value = ""; $("#find-close").click()');
       await floatFromShell(c);
       const deleted = floating.window;
       activateSpace(originalSpace);
@@ -3492,7 +3579,7 @@ async function selftest() {
     ok("session state: a successful backup permits a new valid snapshot", !!cleanState(JSON.parse(fs.readFileSync(sessionFile, "utf8"))) && !!preservedSession && fs.readFileSync(path.join(path.dirname(sessionFile), preservedSession)).equals(corruptSession));
     // back to the real state: the later blocks run as before
     for (const a of tabs.filter(x => x.space === 90)) { a.pinned = false; closeTab(a.id); }
-    tabs.length = 0; tabs.push(...pxBefore.filter(x => x.space !== 90)); spaces.length = 0; spaces.push(...pxSpaces); space = pxSpace; cfg.settings = pxCfg; pageux.popup = m => m.popup(); pageux.print = wc => wc.print();
+    tabs.length = 0; tabs.push(...pxBefore.filter(x => x.space !== 90)); spaces.length = 0; spaces.push(...pxSpaces); space = pxSpace; cfg.settings = pxCfg; pageux.popup = (m, window) => m.popup({ window }); pageux.print = wc => wc.print();
     active = tabs.find(a => a.space === space && !a.sleeping)?.id ?? active; writeState(); srvP.close();
     // ================= TAB ARCHIVE (phase 6): idle loose tabs leave the bar and stay recoverable; nothing is deleted
     const archiveFile = archiveHost.FILE, srvA = require("node:http").createServer((_q, r) => { r.writeHead(200, { "content-type": "text/html" }); r.end(tr("<html><title>Idle</title><body>x</body></html>")); }); await new Promise(r => srvA.listen(0, "127.0.0.1", r));

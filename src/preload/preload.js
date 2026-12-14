@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld("nav", {
   showDownload: id => ipcRenderer.send("download-show", id), cancelDownload: id => ipcRenderer.send("download-cancel", id),
   findInPageAction: (text, direction) => ipcRenderer.send("find-page", text, direction), findInPageEnd: () => ipcRenderer.send("find-page-end"),
   retryPage: id => ipcRenderer.send("retry-page", id),
-  floatingTab: (id, menu = false) => ipcRenderer.invoke("floating-tab", id, menu),
+  floatingTab: id => ipcRenderer.invoke("floating-tab", id),
   split: id => ipcRenderer.send("split", id), exitSplitView: () => ipcRenderer.send("exit-split"),
   answerPermission: (id, allow, remember) => ipcRenderer.send("permission-answer", id, allow, remember), sitePermissions: () => ipcRenderer.invoke("permissions-site"), revokePermissions: () => ipcRenderer.send("permission-revoke"),
   reorderTab: (id, targetId, pin) => ipcRenderer.send("reorder-tab", id, targetId, pin),

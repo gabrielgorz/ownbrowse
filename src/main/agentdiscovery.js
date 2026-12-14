@@ -23,9 +23,9 @@ function findAgent(pref, TEST_MODE) {
     if (process.platform !== "win32") {   // an app opened from Finder does not inherit the terminal's PATH (nvm, global npm): ask the login shell
       try {
         const name = A.AGENTS[id].names[0];
-        const command = id === "copilot" ? `command -v ${name} && printf '%s\\n' "$PATH"` : `command -v ${name}`;
+        const command = `command -v ${name} && printf '%s\\n' "$PATH"`;
         const lines = execFileSync(process.env.SHELL || "/bin/zsh", ["-lic", command], { timeout: 6000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trimEnd().split("\n");
-        const loginPath = id === "copilot" ? lines.pop() : undefined, pathStr = lines.pop();
+        const loginPath = lines.pop(), pathStr = lines.pop();
         if (path.isAbsolute(pathStr || "") && isExecutable(pathStr)) return { agent: id, pathStr, ...(loginPath ? { loginPath } : {}) };
       } catch { /* no login shell or not installed */ }
     }

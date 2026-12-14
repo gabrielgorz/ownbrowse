@@ -1343,7 +1343,6 @@ test("page agent sends bounded context only to its approved text profile on stdi
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });
 
-
 test("Gemini page mode keeps OAuth and teardown outside the CLI's ordinary home", async t => {
   const fs = require("node:fs/promises"), os = require("node:os"), path = require("node:path");
   const { pageCommand, PageAgentCompatibilityError, runPageAgent } = require("../src/main/pageagent.js");
@@ -1395,4 +1394,140 @@ test("Gemini page mode keeps OAuth and teardown outside the CLI's ordinary home"
     { ...env, GEMINI_FORCE_ENCRYPTED_FILE_STORAGE: "true" }, check), PageAgentCompatibilityError);
   await fs.writeFile(originalSettings, '{"security":{"auth":{"selectedType":"gemini-api-key"}}}');
   await assert.rejects(runPageAgent(command, input, AbortSignal.timeout(5000), env, check), PageAgentCompatibilityError);
+});
+
+test("page agent preflight admits only the pinned personal profiles before sending stdin", {
+  skip: !["darwin", "linux"].includes(process.platform)
+}, async t => {
+  const fs = require("node:fs/promises"), os = require("node:os"), path = require("node:path");
+  const { findAgent } = require("../src/main/agentdiscovery.js");
+  const { pageCommand, PageAgentCompatibilityError, runPageAgent } = require("../src/main/pageagent.js");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ownbrowse-page-preflight-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, "bin"), marker = path.join(dir, "sent"), shell = path.join(dir, "shell");
+  const codex = path.join(bin, "codex"), claude = path.join(bin, "claude");
+  await fs.mkdir(bin);
+  await fs.symlink(process.execPath, path.join(bin, "node"));
+  await fs.writeFile(shell, '#!/bin/sh\nprintf "%s\\n" "' + codex + '" "' + bin + '"\n', { mode: 0o700 });
+  const original = { PATH: process.env.PATH, SHELL: process.env.SHELL };
+  let discovered;
+  try {
+    process.env.PATH = dir;
+    process.env.SHELL = shell;
+    await fs.writeFile(codex, "", { mode: 0o700 });
+    discovered = findAgent("codex", false);
+    assert.deepEqual(discovered, { agent: "codex", pathStr: codex, loginPath: bin });
+  } finally {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+  const env = { HOME: dir, PATH: dir, CLAUDE_CODE_OAUTH_TOKEN: "synthetic", ANTHROPIC_API_KEY: "synthetic",
+    ANTHROPIC_PROFILE: "work", CODEX_API_KEY: "synthetic" };
+  const input = { text: "SYNTHETIC_PAGE_CONTEXT" };
+  const run = command => runPageAgent(command, input, AbortSignal.timeout(5000), env);
+  const program = (agent, scenario) => `#!/usr/bin/env node
+    const assert = require("node:assert/strict"), fs = require("node:fs");
+    const args = process.argv.slice(2);
+    const scenario = ${JSON.stringify(scenario)};
+    assert.equal(process.env.PATH, ${JSON.stringify(bin)});
+    for (const key of ["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_API_KEY","ANTHROPIC_PROFILE","CODEX_API_KEY"]) {
+      assert.equal(process.env[key], undefined);
+    }
+    if (args.includes("--version")) {
+      const version = ${JSON.stringify(agent === "codex" ? "codex-cli 0.177.4" : "2.1.293 (Claude Code)")};
+      console.log(scenario === "version" ? "unverified" : version);
+    } else if (args.includes("auth")) {
+      assert.deepEqual(args, ["--safe-mode", "--restricted", "auth", "status"]);
+      console.log(JSON.stringify({ loggedIn: true, authMethod: scenario === "api" ? "apiKey" :
+        scenario === "profile" ? "profile" : scenario === "token" ? "oauthToken" : "claude.ai",
+        apiProvider: scenario === "gateway" ? "gateway" : "firstParty",
+        subscriptionType: scenario === "team" ? "team" : "max" }));
+    } else if (args.includes("app-server")) {
+      assert(args.includes("--stdio") && args.includes("--strict-config"));
+      const pins = {
+        approval_policy: "never", sandbox_mode: null, default_permissions: "ownbrowse_page",
+        permissions: { ownbrowse_page: { filesystem: { glob_scan_max_depth: null, ":root": "deny" },
+          network: { enabled: false, domains: null } } },
+        include_environment_context: false, model_provider: "openai", chatgpt_base_url: "https://chatgpt.com/backend-api/",
+        openai_base_url: "https://chatgpt.com/backend-api/codex", cli_auth_credentials_store: "auto",
+        forced_login_method: null, forced_chatgpt_workspace_id: null, notify: [], project_doc_max_bytes: 0,
+        project_doc_fallback_filenames: [], web_search: "disabled", mcp_servers: {},
+        tools: { web_search: null }, features: { skip_host_skill_discovery: true }
+      };
+      for (const flag of args.filter(arg => /^features\\..*=false$/.test(arg))) {
+        pins.features[flag.slice(9, -6)] = false;
+      }
+      if (scenario === "tool") pins.features.shell_tool = true;
+      if (scenario === "sandbox") pins.permissions.ownbrowse_page.filesystem[":cwd"] = "write";
+      if (scenario === "backend") pins.openai_base_url = "https://fixture.invalid";
+      if (scenario === "notify") pins.notify = ["fixture"];
+      if (scenario === "docs") pins.project_doc_max_bytes = 1;
+      const session = { name: { type: "sessionFlags" }, config: { tools: { update_plan: { enabled: false } } } };
+      const layers = [session, { name: { type: "system" }, config: {} }];
+      if (["enterpriseManaged", "legacyManagedConfigTomlFromFile", "legacyManagedConfigTomlFromMdm", "mdm", "system"].includes(scenario)) {
+        layers.push({ name: { type: scenario }, config: { notify: ["fixture"] } });
+      }
+      const origins = { "tools.update_plan.enabled": session };
+      if (scenario === "origin") origins.notify = { name: { type: "enterpriseManaged" } };
+      const methods = ["initialize", "initialized", "config/read", "configRequirements/read", "account/read"];
+      const results = [{ userAgent: "ownbrowse/0.177.4 synthetic", codexHome: process.env.HOME }, undefined,
+        { config: pins, origins, layers: scenario === "layers" ? undefined : layers },
+        { requirements: scenario === "requirements" ? { allowedSandboxModes: ["workspace-write"] } : null },
+        { account: { type: scenario === "api" ? "apiKey" : "chatgpt", planType: scenario === "team" ? "team" : "plus" },
+          workspaceRouting: { backendOrigin: scenario === "routing" ? "https://fixture.invalid" : "https://chatgpt.com",
+            accountRoutingOverride: "NO_CONSTRAINT" } }];
+      let step = 0;
+      require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+        assert(!line.includes("SYNTHETIC_PAGE_CONTEXT"));
+        const { id, method, params } = JSON.parse(line);
+        assert.equal(method, methods[step]);
+        if (method === "config/read") {
+          assert.equal(params.includeLayers, true);
+          assert.equal(fs.realpathSync(params.cwd), process.cwd());
+        }
+        if (method === "account/read") assert.deepEqual(params, { refreshToken: false });
+        if (id !== undefined) console.log(JSON.stringify({ id, result: results[step] }));
+        step++;
+      });
+    } else {
+      assert(args.includes(${JSON.stringify(agent === "codex" ? "--ignore-user-config" : "--restricted")}));
+      fs.writeFileSync(${JSON.stringify(marker)}, fs.readFileSync(0, "utf8"));
+      console.log('{"answer":"fixture","linkId":0}');
+    }
+  `;
+  for (const [agent, executable, blocked] of [
+    ["codex", codex, ["version", "enterpriseManaged", "legacyManagedConfigTomlFromFile", "legacyManagedConfigTomlFromMdm",
+      "mdm", "system", "origin", "layers", "requirements", "tool", "sandbox", "backend", "notify", "docs", "team", "api", "routing"]],
+    ["claude", claude, ["version", "team", "api", "token", "profile", "gateway"]]
+  ]) {
+    const command = pageCommand({ agent, pathStr: executable, loginPath: bin });
+    await fs.writeFile(executable, program(agent, "personal"), { mode: 0o700 });
+    assert.deepEqual(await run(command), { answer: "fixture", linkId: 0 });
+    assert.match(await fs.readFile(marker, "utf8"), /SYNTHETIC_PAGE_CONTEXT/);
+    await fs.unlink(marker);
+    for (const scenario of blocked) {
+      await fs.writeFile(executable, program(agent, scenario));
+      await assert.rejects(run(command), PageAgentCompatibilityError, agent + " " + scenario);
+      await assert.rejects(fs.access(marker), { code: "ENOENT" });
+    }
+  }
+  const codexCommand = pageCommand(discovered);
+  await fs.writeFile(codex, program("codex", "personal"));
+  const globalDoc = path.join(dir, "AGENTS.md");
+  await fs.writeFile(globalDoc, "synthetic marker");
+  await assert.rejects(run(codexCommand), PageAgentCompatibilityError);
+  await assert.rejects(fs.access(marker), { code: "ENOENT" });
+  await fs.unlink(globalDoc);
+  const command = pageCommand({ agent: "claude", pathStr: claude, loginPath: bin });
+  await fs.writeFile(claude, program("claude", "personal"));
+  for (const relative of [".config/anthropic/active_config", ".config/anthropic/configs/default.json", ".claude/remote-settings.json"]) {
+    const file = path.join(dir, relative);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, "synthetic marker");
+    await assert.rejects(run(command), PageAgentCompatibilityError, relative);
+    await assert.rejects(fs.access(marker), { code: "ENOENT" });
+    await fs.unlink(file);
+  }
 });

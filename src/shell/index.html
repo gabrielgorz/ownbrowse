@@ -80,12 +80,8 @@
         <aside id="page-assistant" aria-label="Page assistant" hidden>
           <div class="assistant-controls"><strong id="assistant-title"></strong><button id="assistant-close" class="icon" title="Close" aria-label="Close"></button></div>
           <p id="assistant-disclosure"></p>
-          <button id="assistant-configure">Configure OpenAI key</button>
-          <div id="assistant-key-settings" hidden>
-            <input id="assistant-key" type="password" maxlength="243" autocomplete="off" spellcheck="false" aria-label="OpenAI API key" placeholder="OpenAI API key">
-            <button id="assistant-key-save">Save key</button>
-          </div>
-          <p id="assistant-key-status" role="status"></p>
+          <p id="assistant-agent" role="status"></p>
+          <p id="assistant-context"></p>
           <textarea id="assistant-question" rows="3" maxlength="2000" aria-label="Ask about this page" placeholder="Ask about this page"></textarea>
           <div class="assistant-controls">
             <button id="assistant-ask">Ask</button>

@@ -1021,7 +1021,16 @@ ipcMain.handle("update-state", () => ({ configured: !!UPDATE_REPO(), info: updat
 ipcMain.handle("update-check", () => checkUpdates());   // pressing "Check now" is the person's own action: it works even with the automatic check off
 const isUpdateInterface = e => !!win && !win.isDestroyed() && e.sender === win.webContents && e.senderFrame === win.webContents.mainFrame;
 const pageAssistant = createPageAssistant({
-  dataDir: app.getPath("userData"), test: TEST_MODE,
+  test: TEST_MODE,
+  preferred: () => cfg.settings?.agent || "auto",
+  approve: async (agent, commands) => {
+    const { response } = await dialog.showMessageBox(win, {
+      type: "question", title: tr("Page assistant"), message: tr("Allow {0} to answer about pages?", agent),
+      detail: tr("This command receives your question and page context through standard input.") + "\n\n" + commands.map(command => JSON.stringify(command)).join("\n"),
+      buttons: [tr("Cancel"), tr("Allow")], defaultId: 0, cancelId: 0
+    });
+    return response === 1;
+  },
   current: () => {
     const a = activeTab(), wc = activeWC();
     if (!wc || wc.isDestroyed() || palette || peeking || a.failure || a === floating?.tab || PRIVATE.isPrivateSpace(a.space)) return null;
@@ -1031,8 +1040,7 @@ const pageAssistant = createPageAssistant({
 });
 ipcMain.handle("page-assistant", (e, action, ...args) => {
   if (!builtInShell(e)) return;
-  if (action === "status" && !args.length) return pageAssistant.hasKey();
-  if (action === "key" && args.length === 1) return pageAssistant.configure(args[0]);
+  if (action === "status" && !args.length) return pageAssistant.status();
   if (action === "stop" && !args.length) return pageAssistant.stop(tr("Stopped."));
   if (action === "close" && !args.length) return pageAssistant.stop();
   if (action === "open" && args.length === 2 && pageAssistant.suggested(...args)) { newTab(args[1]); return true; }
@@ -1869,10 +1877,13 @@ async function selftest() {
       await js(`assistantQuestion.value = "Synthetic question"; assistantButtons(); $("#assistant-${mode}").click()`);
     };
     const reset = async () => { await wc.loadURL(home); await ready(); };
-    pageAssistant.setFixture((input, signal) => {
+    const showApproval = dialog.showMessageBox;
+    let allowPageAgent = false, pageApproval;
+    dialog.showMessageBox = async (_win, options) => { pageApproval = options; return { response: allowPageAgent ? 1 : 0 }; };
+    pageAssistant.setFixture({ found: { agent: "claude", pathStr: "/synthetic/claude" }, answer: (input, signal) => {
       requests.push(input); lastSignal = signal;
       return answerPolicy(input, signal);
-    });
+    } });
     try {
       await open();
       ok("page assistant panel reduces the native page rectangle", await until(async () => {
@@ -1880,6 +1891,12 @@ async function selftest() {
         const bounds = a.view.getBounds();
         return panelX > 0 && bounds.x + bounds.width <= panelX + 1;
       }));
+      await ask("ask", () => answer("Unexpected answer."));
+      ok("page assistant requires its own exact-command approval and sends no context when declined",
+        await until(() => js('!assistantBusy')) && requests.length === 0 &&
+        JSON.parse(pageApproval.detail.split("\n").at(-1))[0] === "/synthetic/claude" &&
+        pageApproval.defaultId === pageApproval.cancelId);
+      allowPageAgent = true;
       await wc.executeJavaScript(`const r = document.createRange(); r.selectNodeContents(document.querySelector("#selection")); getSelection().addRange(r)`);
       await ask("ask", () => answer("<b>plain text</b>"));
       ok("page assistant sends bounded visible text and selection and renders the answer as text",
@@ -1980,6 +1997,7 @@ async function selftest() {
     } finally {
       pageAssistant.stop();
       pageAssistant.setFixture(undefined);
+      dialog.showMessageBox = showApproval;
       closeTab(a.id);
       activateTab(previous.id);
       for (const fixture of [server, external]) { fixture.close(); fixture.closeAllConnections(); }

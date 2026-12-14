@@ -1274,3 +1274,74 @@ test("page assistant accepts only bounded model decisions and ordinary same-orig
   assert.deepStrictEqual(modelDecision({ answer: "", linkId: 1 }), { answer: "", linkId: 1 });
   assert.deepStrictEqual(modelDecision({ answer: "<b>plain text</b>", linkId: 0 }), { answer: "<b>plain text</b>", linkId: 0 });
 });
+
+test("page agent shares discovery order and refuses unverified providers", { skip: process.platform === "win32" }, async t => {
+  const fs = require("node:fs/promises"), os = require("node:os"), path = require("node:path");
+  const { findAgent } = require("../src/main/agentdiscovery.js");
+  const { pageCommand } = require("../src/main/pageagent.js");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ownbrowse-page-discovery-"));
+  const oldPath = process.env.PATH;
+  t.after(async () => { process.env.PATH = oldPath; await fs.rm(dir, { recursive: true, force: true }); });
+  process.env.PATH = dir;
+  for (const id of ["claude", "codex", "gemini", "copilot"]) await fs.writeFile(path.join(dir, id), "", { mode: 0o700 });
+  assert.equal(findAgent("auto", false).agent, "claude");
+  assert.equal(findAgent("auto", false).pathStr, path.join(dir, "claude"));
+  assert.equal(findAgent("codex", false).agent, "codex");
+  for (const id of ["gemini", "copilot"]) {
+    const found = findAgent(id, false);
+    assert.equal(found.agent, id);
+    assert.equal(pageCommand(found, "darwin"), null);
+  }
+});
+
+test("page agent sends bounded context only to its approved text profile on stdin", async t => {
+  const fs = require("node:fs/promises"), os = require("node:os"), path = require("node:path");
+  const { setTimeout: delay } = require("node:timers/promises");
+  const { pageCommand, PageAgentCompatibilityError, runPageAgent } = require("../src/main/pageagent.js");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ownbrowse-page-fixture-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const script = path.join(dir, "agent.cjs"), marker = path.join(dir, "started");
+  const context = { question: "Synthetic question", mode: "navigate", text: "Untrusted @private.txt", selection: "Visible", links: [{ id: 2, label: "Guide", external: false }] };
+  await fs.writeFile(script, `
+    const assert = require("node:assert/strict"), fs = require("node:fs");
+    const [mode, marker, agent, ...args] = process.argv.slice(2);
+    const flags = agent === "claude" ? ["--safe-mode", "--restricted", "--tools", "", "--disallowedTools", "*",
+      "--no-session-persistence", "--strict-mcp-config"] : ["--ignore-user-config", "--ignore-rules", "--ephemeral",
+      "features.shell_tool=false", 'permissions.ownbrowse_page.filesystem={":root"="deny"}', "-"];
+    assert(flags.every(flag => args.includes(flag)));
+    assert(!args.includes("--bare") && !args.some(arg => arg.includes("Synthetic question")));
+    assert(!process.env.NODE_OPTIONS && !process.env.OWNBROWSE_UNRELATED_TEST_TOKEN);
+    assert.deepEqual(fs.readdirSync("."), []);
+    let data = "";
+    process.stdin.setEncoding("utf8").on("data", chunk => data += chunk).on("end", () => {
+      const content = data.slice(data.lastIndexOf("\\n\\n") + (agent === "codex" ? 2 : 1));
+      assert(!content.includes("@"));
+      assert.deepEqual(JSON.parse(content), ${JSON.stringify(context)});
+      if (mode === "pause") { fs.writeFileSync(marker, String(process.pid)); setInterval(() => {}, 1000); return; }
+      if (mode === "invalid") return process.stdout.write('{"answer":"partial"');
+      process.stdout.write(JSON.stringify({ answer: "", linkId: 2 }));
+    });
+  `);
+  const fixture = (agent, mode = "normal") => {
+    const profile = pageCommand({ agent, pathStr: process.execPath }, "darwin");
+    return { ...profile, args: [script, mode, marker, agent, ...profile.args] };
+  };
+  const env = { ...process.env, NODE_OPTIONS: "--invalid", OWNBROWSE_UNRELATED_TEST_TOKEN: "synthetic" };
+  for (const agent of ["claude", "codex"]) {
+    const answer = await runPageAgent(fixture(agent), context, AbortSignal.timeout(5000), env, async () => true);
+    assert.deepStrictEqual(answer, { answer: "", linkId: 2 });
+  }
+  await assert.rejects(runPageAgent(fixture("claude"), context, AbortSignal.timeout(5000), env, async () => false), PageAgentCompatibilityError);
+  await assert.rejects(runPageAgent(fixture("claude", "invalid"), context, AbortSignal.timeout(5000), env, async () => true), SyntaxError);
+
+  const controller = new AbortController();
+  const cancelled = assert.rejects(runPageAgent(fixture("codex", "pause"), context, controller.signal, env, async () => true), { name: "AbortError" });
+  let pid;
+  try {
+    for (let i = 0; i < 100; ++i) {
+      try { pid = Number(await fs.readFile(marker, "utf8")); break; } catch { await delay(20); }
+    }
+    assert(pid, "the fixture read stdin before Stop");
+  } finally { controller.abort(); await cancelled; }
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+});

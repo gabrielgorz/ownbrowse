@@ -713,6 +713,11 @@ function renderDownloads(list) {
 }
 let currentLanguage = "en", currentLogo = "";
 function applyConfig({ settings, css, errors, language, catalog, logo, factory }) {
+  if (settings && settings.agent !== assistantPreference) {
+    assistantPreference = settings.agent;
+    if (assistantPanel.hidden) ++assistantRequest;
+    else closePageAssistant();
+  }
   const previousLayout = document.body.dataset.tabLayout;
   if (typeof factory === "boolean" && factory !== currentFactory) { currentFactory = factory; render(E); }   // the footer shows when it is on
   if ((logo || "") !== currentLogo) { currentLogo = logo || ""; render(E); }   // the logo (a data: URL from the main process) changed
@@ -1040,15 +1045,21 @@ for (const id of ["#star", "#star2"]) {
 // ---------------------------------------------------------------- page assistant
 const assistantPanel = $("#page-assistant"), assistantToggles = [...document.querySelectorAll(".assistant-toggle")];
 const assistantQuestion = $("#assistant-question"), assistantResult = $("#assistant-result"), assistantTrail = $("#assistant-trail");
-const assistantKey = $("#assistant-key"), assistantKeySettings = $("#assistant-key-settings");
 let assistantSuggestion;
-let assistantBusy = false, assistantHasKey = false, assistantAvailable = false, assistantRequest = 0, assistantTrigger;
+let assistantAgent, assistantPreference;
+let assistantBusy = false, assistantAvailable = false, assistantRequest = 0, assistantTrigger;
 function translatePageAssistant() {
   $("#assistant-title").textContent = tr("Page assistant");
-  $("#assistant-disclosure").textContent = tr("Ask and Navigate send your question, visible text and selection from this tab to OpenAI. Navigate can also read the public HTML of up to two pages on the same site without using this tab’s sign-in session or running site scripts or styles. It sends extracted text and link labels to OpenAI. This text may differ from what the browser displays.");
+  $("#assistant-disclosure").textContent = tr("Ask sends your question, visible text and selection to the selected agent. Navigate can also send link labels and text from up to two public pages on this site. Public pages are read outside the tab’s signed-in session.");
+  showAssistantAgent();
+}
+function showAssistantAgent() {
+  $("#assistant-agent").textContent = !assistantAgent?.agent ? tr("Choose and sign in to an AI agent in Settings.")
+    : assistantAgent.compatible ? tr("Agent: {0} (text only)", assistantAgent.agent)
+    : tr("Agent: {0} (no compatible text-only mode for this setup)", assistantAgent.agent);
 }
 function assistantButtons() {
-  const disabled = !assistantHasKey || !assistantAvailable || assistantBusy || !assistantQuestion.value.trim();
+  const disabled = !assistantAgent?.compatible || !assistantAvailable || assistantBusy || !assistantQuestion.value.trim();
   $("#assistant-ask").disabled = $("#assistant-navigate").disabled = disabled;
   $("#assistant-stop").disabled = !assistantBusy;
 }
@@ -1065,7 +1076,6 @@ function closePageAssistant(restoreFocus = false) {
   if (assistantPanel.hidden) return;
   ++assistantRequest;
   assistantPanel.hidden = true;
-  assistantKey.value = "";
   assistantQuestion.value = "";
   for (const button of assistantToggles) button.setAttribute("aria-expanded", "false");
   updateAssistant({ text: "", trail: [] });
@@ -1090,53 +1100,36 @@ for (const button of assistantToggles) {
     if (!assistantPanel.hidden) { closePageAssistant(true); return; }
     if (isPeeking() || peekWanted) finishPeek();
     const request = ++assistantRequest;
-    const configured = await nav.pageAssistant("status");
-    if (request !== assistantRequest || typeof configured !== "boolean") return;
+    const status = await nav.pageAssistant("status");
+    if (request !== assistantRequest || !status) return;
     assistantTrigger = button;
-    assistantHasKey = configured;
-    assistantKeySettings.hidden = configured;
-    $("#assistant-key-status").textContent = "";
+    assistantAgent = status;
+    showAssistantAgent();
+    $("#assistant-context").textContent = tr("Context: {0}", new URL(E.tabs.find(tab => tab.id === E.active).url).hostname);
     assistantPanel.hidden = false;
     for (const toggle of assistantToggles) toggle.setAttribute("aria-expanded", "true");
     assistantButtons();
-    (configured ? assistantQuestion : assistantKey).focus();
+    (status.compatible ? assistantQuestion : $("#assistant-close")).focus();
   };
 }
 $("#assistant-close").replaceChildren(icon("close"));
 $("#assistant-close").onclick = () => closePageAssistant(true);
-$("#assistant-configure").onclick = () => {
-  assistantKeySettings.hidden = !assistantKeySettings.hidden;
-  assistantKey.value = "";
-  if (!assistantKeySettings.hidden) assistantKey.focus();
-};
-$("#assistant-key-save").onclick = async () => {
-  const value = assistantKey.value.trim(), request = assistantRequest;
-  assistantKey.value = "";
-  const result = await nav.pageAssistant("key", value);
-  if (request !== assistantRequest) return;
-  const saved = result === "saved" || result === "memory";
-  assistantHasKey ||= saved;
-  if (saved) { assistantKeySettings.hidden = true; assistantQuestion.focus(); }
-  $("#assistant-key-status").textContent = result === "saved" ? tr("OpenAI key saved.") : result === "memory"
-    ? tr("Secure storage is unavailable. The key will be kept until you quit.")
-    : tr("Could not save the OpenAI key.");
-  assistantButtons();
-};
 assistantQuestion.oninput = assistantButtons;
 async function startPageAssistant(mode) {
   const tab = E.tabs.find(tab => tab.id === E.active);
-  if (!tab || !assistantAvailable || assistantBusy || !assistantHasKey) return;
+  if (!tab || !assistantAvailable || assistantBusy || !assistantAgent?.compatible) return;
   const request = ++assistantRequest;
   assistantBusy = true;
   assistantButtons();
   const result = await nav.pageAssistant("start", mode, assistantQuestion.value, tab.id, tab.url, E.assistantDocument);
   if (request !== assistantRequest || result === "started") return;
-  if (result === "key") {
-    assistantHasKey = false;
-    assistantKeySettings.hidden = false;
-    assistantKey.focus();
+  if (result === "incompatible") {
+    assistantAgent = await nav.pageAssistant("status");
+    if (request !== assistantRequest) return;
+    showAssistantAgent();
   }
-  updateAssistant({ text: result === "key" ? tr("Configure an OpenAI key to continue.") : tr("The page is unavailable. Try again when it finishes loading."), trail: [] });
+  updateAssistant({ text: result === "declined" || result === "incompatible" ? "" :
+    tr("The page is unavailable. Try again when it finishes loading."), trail: [] });
 }
 $("#assistant-ask").onclick = () => startPageAssistant("ask");
 $("#assistant-navigate").onclick = () => startPageAssistant("navigate");

@@ -290,5 +290,4 @@ body.sidebar-collapsed[data-tab-layout="arc"] #page-assistant { margin-top: 38px
 #assistant-question { resize: vertical; min-height: 50px; }
 #page-assistant button:not(.icon) { padding: 5px 8px; background: var(--glass); border-radius: 6px; }
 #page-assistant button:disabled { opacity: .45; cursor: default; }
-#assistant-key-save { margin-top: 6px; }
 #assistant-result { white-space: pre-wrap; user-select: text; -webkit-user-select: text; }

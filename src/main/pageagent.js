@@ -37,6 +37,9 @@ const CODEX_ARGS = [
 ];
 
 function pageCommand(found, platform = process.platform) {
+  if (found?.agent === "copilot" && ["darwin", "linux", "win32"].includes(platform)) {
+    return { agent: "copilot", cmd: found.pathStr };
+  }
   // Managed configuration discovery is limited to the Unix CLI layouts.
   if (!["darwin", "linux"].includes(platform) || !["claude", "codex", "gemini"].includes(found?.agent)) return null;
   if (found.agent === "gemini") return { agent: "gemini", cmd: found.pathStr, args: [...GEMINI_PAGE_ARGS], loginPath: found.loginPath, checkArgs: [] };
@@ -213,6 +216,12 @@ async function runPageAgent(command, input, signal, env, check = compatible) {
   signal.throwIfAborted();
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "ownbrowse-page-agent-"));
   try {
+    if (command.agent === "copilot") {
+      const { pageCopilot } = await import("./pagecopilot.mjs");
+      const output = await pageCopilot(JSON.stringify(input).replaceAll("@", "\\u0040"), INSTRUCTIONS, cwd, signal, env);
+      if (output === undefined) throw new PageAgentCompatibilityError();
+      return output;
+    }
     const gemini = command.agent === "gemini";
     const inherited = command.loginPath ? { ...env, PATH: command.loginPath } : env;
     const runtime = gemini ? await geminiPageEnvironment(cwd, inherited)

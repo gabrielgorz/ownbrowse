@@ -1023,10 +1023,12 @@ const isUpdateInterface = e => !!win && !win.isDestroyed() && e.sender === win.w
 const pageAssistant = createPageAssistant({
   test: TEST_MODE,
   preferred: () => cfg.settings?.agent || "auto",
-  approve: async (agent, commands) => {
+  approve: async (agent, commands, provider) => {
     const { response } = await dialog.showMessageBox(win, {
       type: "question", title: tr("Page assistant"), message: tr("Allow {0} to answer about pages?", agent),
-      detail: tr("This command receives your question and page context through standard input.") + "\n\n" + commands.map(command => JSON.stringify(command)).join("\n"),
+      detail: (provider === "copilot"
+        ? tr("The bundled GitHub Copilot SDK uses your existing Copilot CLI sign-in and sends your question and page context to GitHub Copilot.")
+        : tr("This command receives your question and page context through standard input.") + "\n\n" + commands.map(command => JSON.stringify(command)).join("\n")),
       buttons: [tr("Cancel"), tr("Allow")], defaultId: 0, cancelId: 0
     });
     return response === 1;
@@ -1969,6 +1971,21 @@ async function selftest() {
       await wc.loadURL(home);
       ok("page assistant manual reload invalidates even a request for the same URL",
         await until(() => lastSignal?.aborted && js('!assistantBusy && !$("#assistant-result").textContent')));
+      pageAssistant.setFixture({ found: { agent: "copilot", pathStr: "/synthetic/copilot" }, answer: input => {
+        requests.push(input);
+        return answer("Copilot fixture answer");
+      } });
+      allowPageAgent = false;
+      const beforeCopilot = requests.length;
+      await ask("ask", () => answer(""));
+      ok("page assistant discloses the bundled Copilot SDK and requires its own approval",
+        await until(() => js('!assistantBusy')) && requests.length === beforeCopilot &&
+        pageApproval.message.includes("GitHub Copilot CLI") && pageApproval.detail.includes("SDK") &&
+        !pageApproval.detail.includes("/synthetic/copilot"));
+      allowPageAgent = true;
+      await ask("ask", () => answer(""));
+      ok("page assistant sends context after Copilot approval",
+        await until(async () => (await result()) === "Copilot fixture answer") && requests.length === beforeCopilot + 1);
       await js("closePageAssistant()");
       cloneInterface();
       try {

@@ -1288,7 +1288,9 @@ test("page agent shares discovery order and refuses unverified providers", { ski
   assert.equal(findAgent("auto", false).pathStr, path.join(dir, "claude"));
   assert.equal(findAgent("codex", false).agent, "codex");
   assert.equal(pageCommand(findAgent("gemini", false), "darwin").agent, "gemini");
-  assert.equal(pageCommand(findAgent("copilot", false), "darwin"), null);
+  assert.deepEqual(pageCommand(findAgent("copilot", false), "darwin"), {
+    agent: "copilot", cmd: path.join(dir, "copilot")
+  });
 });
 
 test("page agent sends bounded context only to its approved text profile on stdin", async t => {

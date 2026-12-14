@@ -58,3 +58,72 @@ test("Copilot FFI wiring uses only the explicit PAT, denies tools and returns te
   echoToken = true;
   assert.equal(await copilotProposal(token, "change accent", undefined, OfflineClient), null);
 });
+
+test("Page Copilot sends context only after authenticated policy, hooks, MCP and tool checks", async () => {
+  const { pageCopilot } = await import("../src/main/pagecopilot.mjs");
+  const policy = { source: "none", managedKeys: [], failClosed: false, deviceManaged: false,
+    serverManaged: false, clientManaged: false, policyHelperManaged: false };
+  const startup = { serverResolution: "live", serverFetchFailed: false, deviceLoadFailed: false,
+    policyHelperLoadFailed: false, policyUndetermined: false, permissionPolicyUndetermined: false,
+    managedPolicyPresent: false, warnings: [], forceLoginOrgs: { allowed: true, enforced: false, policyDiagnostics: [] } };
+  for (const fail of ["auth", "startup", "account", "hook", "hook-error", "refresh", "snapshot", "mcp", "tools", "cancel", "cancel-sending", ""]) {
+    const signal = new AbortController();
+    const events = [];
+    let hookChecks = 0;
+    class OfflineClient {
+      constructor(options) {
+        assert.deepEqual(options.github, { useLoggedInUser: true });
+        assert.equal(options.mode, "coding-agent");
+      }
+      async start() { assert.deepEqual(this.resolvedEnv, { COPILOT_HOME: "/synthetic/login" }); }
+      async getAuthStatus() { return { isAuthenticated: fail !== "auth" }; }
+      internalRpc = { managedSettings: { resolveStartupPolicy: async request => {
+        assert.equal(request.retainAndApply, false);
+        assert.equal(request.bypassCacheRead, true);
+        return fail === "startup" ? { ...startup, managedPolicyPresent: true } : startup;
+      } } };
+      rpc = {
+        managedSettings: { resolve: async () => ({
+          account: fail === "account" ? undefined : "opaque-fixture", resolved: policy, diagnostics: [],
+          layers: [{ source: "device" }, { source: "server" }],
+        }) },
+        hooks: { discover: async ({ excludeHostHooks }) => {
+          assert.equal(excludeHostHooks, true);
+          if (++hookChecks === 2 && fail === "cancel") signal.abort();
+          return { hooks: fail === "hook" ? [{ origin: "policy" }] : [], warnings: [],
+            errors: hookChecks === 2 && fail === "hook-error" ? ["incomplete"] : [] };
+        } },
+      };
+      async createSession(options) {
+        events.push("create");
+        assert.equal(options.model, undefined);
+        assert.equal(options.enableConfigDiscovery, false);
+        assert.deepEqual(options.hooks, { enableHostHooks: false, enableRepositoryHooks: false });
+        assert.deepEqual(options.tools.availableTools, []);
+        assert.equal(options.systemMessage.content, "Fixed instructions");
+        assert(!JSON.stringify(options).includes("Synthetic page context"));
+        return { sessionId: "fixture", rpc: {
+          managedSettings: { refresh: async () => fail === "refresh" ? undefined : policy,
+            getCurrentSnapshot: async () => fail === "snapshot" ? { ...policy, source: "server" } : policy },
+          mcp: { listConfigured: async () => ({ servers: fail === "mcp" ? [{}] : [] }) },
+          tools: { async initializeAndValidate() {}, getCurrentMetadata: async () => ({ tools: fail === "tools" ? [{}] : [] }) },
+        }, async abort() { events.push("abort"); }, async sendAndWait({ prompt }) {
+          assert.equal(hookChecks, 2);
+          assert.equal(prompt, "Synthetic page context");
+          events.push("send");
+          if (fail === "cancel-sending") signal.abort();
+          return { data: { content: '{"answer":"Fixture","linkId":0}' } };
+        } };
+      }
+      async deleteSession() { events.push("delete"); }
+      async stop() { events.push("stop"); }
+    }
+    const run = pageCopilot("Synthetic page context", "Fixed instructions", "/synthetic/work", signal.signal,
+      { COPILOT_HOME: "/synthetic/login", GH_TOKEN: "ignored", GITHUB_TOKEN: "ignored" }, OfflineClient);
+    if (fail.startsWith("cancel")) await assert.rejects(run, { name: "AbortError" });
+    else assert.deepEqual(await run, fail ? undefined : { answer: "Fixture", linkId: 0 });
+    const created = !["auth", "startup", "account", "hook"].includes(fail);
+    const send = fail === "cancel-sending" ? ["send", "abort"] : fail ? [] : ["send"];
+    assert.deepEqual(events, [...(created ? ["create", ...send, "delete"] : []), "stop"], fail);
+  }
+});

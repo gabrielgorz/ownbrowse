@@ -5,7 +5,8 @@ const { webUrl, readingLink, modelDecision, pageSnapshot, publicSnapshot } = req
 const { tr } = require("./i18n.js");
 
 const MAX_HOPS = 2;
-const approvalCommands = ({ cmd, args, checkArgs }) => [[cmd, "--version"], ...(checkArgs.length ? [[cmd, ...checkArgs]] : []), [cmd, ...args]];
+const approvalCommands = ({ agent, cmd, args, checkArgs }) => agent === "copilot"
+  ? [[agent, cmd]] : [[cmd, "--version"], ...(checkArgs.length ? [[cmd, ...checkArgs]] : []), [cmd, ...args]];
 const SNAPSHOT = [{ code: `(${pageSnapshot})()` }];
 
 const redactUrls = text => text.replace(/(?:https?:)?\/\/[^\s<>]+|\/[a-z0-9_./%-]+[?#][^\s<>]+/gi, value => {
@@ -154,7 +155,7 @@ module.exports = function createPageAssistant({ preferred, approve, current, sen
     const identity = JSON.stringify(approvalCommands(command));
     try {
       if (approvedCommand !== identity) {
-        const accepted = await approve(agent, approvalCommands(command));
+        const accepted = await approve(agent, approvalCommands(command), command.agent);
         if (run !== r || current()?.wc !== ctx.wc || documentOf(ctx.wc) !== document) return "unavailable";
         if (!accepted) return "declined";
         const latest = selected().command;

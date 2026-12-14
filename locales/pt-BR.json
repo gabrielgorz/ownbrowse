@@ -6,6 +6,7 @@
   "Context: {0}": "Contexto: {0}",
   "Allow {0} to answer about pages?": "Permitir que {0} responda sobre páginas?",
   "This command receives your question and page context through standard input.": "Este comando recebe sua pergunta e o contexto da página pela entrada padrão.",
+  "The bundled GitHub Copilot SDK uses your existing Copilot CLI sign-in and sends your question and page context to GitHub Copilot.": "O SDK integrado do GitHub Copilot usa sua sessão existente no Copilot CLI e envia sua pergunta e o contexto da página ao GitHub Copilot.",
   "The selected CLI could not start in text-only mode. Check its version and existing sign-in.": "O programa selecionado não pôde iniciar no modo somente texto. Verifique a versão e o login existente.",
   "Page assistant": "Assistente de página",
   "Open the last page read in a new tab": "Abrir a última página lida em nova aba",
